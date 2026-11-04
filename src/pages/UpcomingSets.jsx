@@ -81,7 +81,6 @@ export default function UpcomingSetsPage() {
   const today = todayIso()
 
   useEffect(() => {
-    document.title = 'Upcoming Magic Sets — DeckLoom'
     let cancelled = false
     fetchUpcomingSets(today)
       .then(list => { if (!cancelled) setSets(list) })

@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import pkg from './package.json'
 import { execSync } from 'node:child_process'
+import { PUBLIC_PAGES, htmlFileFor, renderPageHtml, buildSitemapXml } from './src/lib/seoRoutes.js'
 
 /**
  * Short commit SHA for the build stamp.
@@ -21,10 +22,39 @@ function buildSha() {
   }
 }
 
+/**
+ * Writes `<path>.html` for every public page plus sitemap.xml, both from
+ * src/lib/seoRoutes.js. GitHub Pages answers a URL with no file behind it from
+ * 404.html *with a 404 status*, which search engines treat as "page does not
+ * exist"; `/sets` served from `sets.html` is a 200 with its own head tags.
+ * Runs after Vite has rendered index.html so the copies carry the real asset
+ * URLs. public/404.html and the redirect script in index.html are untouched —
+ * they still catch every route that has no file.
+ */
+function seoPages() {
+  return {
+    name: 'deckloom-seo-pages',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      const index = bundle['index.html']
+      if (!index || index.type !== 'asset') this.error('deckloom-seo-pages: index.html not found in the bundle')
+      const indexHtml = String(index.source)
+      for (const page of PUBLIC_PAGES) {
+        const html = renderPageHtml(indexHtml, page)
+        if (page.path === '/') index.source = html
+        else this.emitFile({ type: 'asset', fileName: htmlFileFor(page.path), source: html })
+      }
+      this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: buildSitemapXml() })
+    },
+  }
+}
+
 export default defineConfig({
   base: '/',
   plugins: [
     react(),
+    seoPages(),
     // Replaces the old hand-rolled public/sw.js (image cache only). Adds app
     // shell precaching so repeat visits load from disk, keeps the Scryfall
     // image runtime cache, and auto-updates on new deploys.

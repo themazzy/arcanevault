@@ -10,6 +10,7 @@ import { ToastProvider } from './components/ToastContext'
 import { queryClient } from './lib/queryClient'
 import { handleChunkLoadError, isChunkLoadError } from './lib/chunkRecovery'
 import { builderDeckIdFromPath } from './lib/builderRoute'
+import { applyRouteHead } from './lib/seoRoutes'
 import { isDeckPubliclyViewable } from './lib/deckViewData'
 import { AppBootSkeleton } from './components/Skeletons'
 import Layout from './components/Layout'
@@ -135,6 +136,16 @@ function SignedOutBuilderDeck({ deckId }) {
   return <LoginPage />
 }
 
+// Keeps the document head on the current route. The prerendered page a
+// visitor lands on (see src/lib/seoRoutes.js) carries its own title and
+// canonical, and without this they would stick through SPA navigation.
+// Rendered before <Routes> so a page that sets its own title wins.
+function RouteHeadSync() {
+  const { pathname } = useLocation()
+  useEffect(() => { applyRouteHead(pathname) }, [pathname])
+  return null
+}
+
 function PrivateApp() {
   const { user, authEvent } = useAuth()
   const { pathname } = useLocation()
@@ -193,6 +204,7 @@ export default function App() {
         <AuthProvider>
           <QueryClientProvider client={queryClient}>
             <ToastProvider>
+              <RouteHeadSync />
               <Suspense fallback={null}>
                 <Routes>
                   <Route path="/legal" element={<LegalPage />} />

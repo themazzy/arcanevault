@@ -716,6 +716,7 @@ export function LoginPage({ forcedMode = null }) {
             <a href="#build-assist">Build Assist</a>
             <a href="#core-tools">Scanner & collection</a>
             <a href="#more">More tools</a>
+            <Link to="/sets">Upcoming sets</Link>
             <button type="button" onClick={() => showForm('login')}>Sign in</button>
           </nav>
         </div>
@@ -847,7 +848,8 @@ export function LoginPage({ forcedMode = null }) {
       <footer className={styles.footer}>
         <Brand compact />
         <p>Deck building, scanning, collection management, and play tools for Magic: The Gathering.</p>
-        <nav aria-label="Legal">
+        <nav aria-label="Site">
+          <Link to="/sets">Upcoming sets</Link>
           <Link to="/terms">Terms</Link>
           <Link to="/privacy">Privacy</Link>
           <Link to="/storage">Storage</Link>

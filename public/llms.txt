@@ -1,0 +1,29 @@
+# DeckLoom
+
+> DeckLoom is a free, all-in-one Magic: The Gathering companion app at https://deckloom.app. It has no premium tier, no scan caps and no export paywall. It is unofficial fan content and is not affiliated with Wizards of the Coast.
+
+What it does, for signed-in users:
+
+- Card scanner: identify cards with the phone or laptop camera and add them to a collection, with no limit on scans.
+- Collection tracking: binders, collection decks and wishlists, with exact printings, finishes, languages, conditions and quantities.
+- Prices and P&L: daily Cardmarket (EUR) and TCGplayer (USD) market prices, collection value over time, and profit and loss against purchase price.
+- Deck builder: Commander and other formats, Auto Build and Guided Build from a commander, format legality and colour identity checks, Commander bracket estimates, and a goldfish playtester.
+- Trading: a public trade post per user and a tool that compares both sides of a trade against owned cards.
+- Play tools: a multiplayer life tracker with join codes, a tournament manager, and the comprehensive rules.
+
+The app is a single-page web app and an Android app; most of it requires an account.
+
+## Public pages
+
+- [Home](https://deckloom.app/): what DeckLoom does and how to sign up
+- [Upcoming sets](https://deckloom.app/sets): release calendar for upcoming Magic sets, with a spoiler page per set at https://deckloom.app/sets/<set-code>
+- [Legal overview](https://deckloom.app/legal)
+- [Terms of Service](https://deckloom.app/terms)
+- [Privacy Policy](https://deckloom.app/privacy)
+- [Cookies and local storage](https://deckloom.app/storage)
+- [Credits and fan content notice](https://deckloom.app/credits)
+
+## Shared content
+
+- Public decks are shared as https://deckloom.app/d/<deck-id>.
+- A plain-text decklist of any public deck is at https://deckloom.app/api/decklist/<deck-id>.txt, one "1 Card Name" line per card with // Commander and // Sideboard sections.

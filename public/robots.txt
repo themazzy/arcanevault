@@ -1,0 +1,29 @@
+# DeckLoom — https://deckloom.app
+#
+# The public pages are listed in the sitemap. Every path disallowed below is
+# the signed-in app, which only ever shows a crawler the login page.
+# Shared decks (/d/) stay crawlable: the og-worker serves crawlers their
+# preview card.
+
+User-agent: *
+Allow: /
+Disallow: /?/
+Disallow: /api/
+Disallow: /admin
+Disallow: /binders
+Disallow: /builder
+Disallow: /collection
+Disallow: /decks
+Disallow: /help
+Disallow: /join/
+Disallow: /join-tournament/
+Disallow: /life
+Disallow: /lists
+Disallow: /rules
+Disallow: /scanner
+Disallow: /settings
+Disallow: /stats
+Disallow: /tournaments
+Disallow: /trading
+
+Sitemap: https://deckloom.app/sitemap.xml

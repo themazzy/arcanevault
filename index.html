@@ -60,7 +60,7 @@
 </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>DeckLoom</title>
+    <title>DeckLoom — free MTG collection tracker and deck builder</title>
     <meta name="description" content="DeckLoom is a free Magic: The Gathering collection tracker. Scan unlimited cards with your camera — no scan caps, no paywalls — then build decks, organise binders and wishlists, and follow daily EUR and USD market prices." />
     <link rel="canonical" href="https://deckloom.app/" />
 
@@ -79,6 +79,37 @@
     <meta name="twitter:title" content="DeckLoom — free MTG collection tracker and deck builder" />
     <meta name="twitter:description" content="Scan unlimited Magic cards with your camera — no scan caps, no paywalls. Auto-build Commander decks, track collection value, and trade." />
     <meta name="twitter:image" content="https://deckloom.app/android-chrome-512x512.png" />
+
+    <!-- Structured data for the homepage. The build strips it from the other
+         prerendered pages (src/lib/seoRoutes.js): it describes the site, not a
+         privacy policy. -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebApplication",
+          "@id": "https://deckloom.app/#app",
+          "name": "DeckLoom",
+          "url": "https://deckloom.app/",
+          "description": "Free Magic: The Gathering companion: scan cards with your camera, track your collection and its value, build and playtest decks, and trade.",
+          "applicationCategory": "GameApplication",
+          "operatingSystem": "Web",
+          "image": "https://deckloom.app/android-chrome-512x512.png",
+          "isAccessibleForFree": true,
+          "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+          "publisher": { "@id": "https://deckloom.app/#org" }
+        },
+        {
+          "@type": "Organization",
+          "@id": "https://deckloom.app/#org",
+          "name": "DeckLoom",
+          "url": "https://deckloom.app/",
+          "logo": "https://deckloom.app/android-chrome-512x512.png"
+        }
+      ]
+    }
+    </script>
 
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />

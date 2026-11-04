@@ -127,6 +127,33 @@ curl -s https://deckloom.app/assets/<chunk>.js | grep -c '<a string you just add
 
 Moving the origin to Cloudflare Pages retires this too: a `_headers` file sets `/sw.js` → `Cache-Control: no-cache` directly, with no dashboard rule and no cross-provider cache chain.
 
+### Search engines — public pages are prerendered, because Pages 404s everything else
+
+GitHub Pages has no SPA fallback: a URL with no file behind it is answered by `public/404.html`
+**with HTTP 404**, then JS-redirected. Browsers never notice; search engines read the status and
+drop the page. Until 2026-11-04 the homepage was the only indexable URL on the site, and every
+route also shipped the homepage's hard-coded canonical, declaring itself a duplicate of `/`.
+
+- `src/lib/seoRoutes.js` → `PUBLIC_PAGES` is the one list of indexable pages (`/`, `/sets`, the
+  five legal pages) with each page's title and description. **Add a public page there, not in
+  `index.html`.**
+- The `deckloom-seo-pages` plugin (`vite.config.js`) writes `dist/<path>.html` per page from the
+  built `index.html`, with title, description, canonical and og/twitter text swapped in, and emits
+  `sitemap.xml` from the same list. It is `sets.html`, **not** `sets/index.html`: Pages serves
+  `/sets` from `sets.html` directly, but 301s a directory to its trailing-slash form. A tag the
+  plugin can't find fails the build rather than shipping the homepage's head.
+- `404.html` and the redirect script still catch every route without a file — including
+  `/sets/:code`, which is dynamic and so still answers 404 to a crawler. Serving those with a 200
+  would mean a worker route on `/sets/*`; not done yet.
+- `RouteHeadSync` (`App.jsx`) re-applies title/description/canonical on every client navigation;
+  a page that computes its own title (`SetSpoiler`) sets it in its own effect, which runs later.
+- The homepage's JSON-LD (`WebApplication` + `Organization`) lives in `index.html`; the plugin
+  strips it from the other pages.
+- `public/robots.txt` disallows the signed-in app's paths (crawlers only ever see the login page
+  there) and `/?/` (the 404 redirect's intermediate URL). A test fails if a rule would block a
+  public page. Cloudflare's managed content-signals block may be prepended at the edge.
+- `public/llms.txt` is a plain description of the app and its public URLs.
+
 ### Email links
 
 `src/components/Auth.jsx` passes `emailRedirectTo: 'https://deckloom.app/'` in `signUp()` to ensure Supabase confirmation emails link to prod, not localhost. Production-URL helpers live in `src/lib/publicUrl.js` (`getPublicBaseUrl()`, `getPublicAppUrl(path)`) — always use those instead of hardcoding `deckloom.app`.
