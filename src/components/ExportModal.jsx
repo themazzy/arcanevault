@@ -3,6 +3,7 @@ import { CheckIcon, CopyIcon, TableViewIcon, TextViewIcon } from '../icons'
 import { cardsToCSV, cardsToText, cardsToArena, cardsToMtgoDek, downloadFile, copyToClipboard, canNativeShare, shareOrCopy } from '../lib/exportUtils'
 import { Modal } from './UI'
 import styles from './ExportModal.module.css'
+import uiStyles from './UI.module.css'
 
 // ── ExportModal ───────────────────────────────────────────────────────────────
 // Props:
@@ -123,11 +124,13 @@ export default function ExportModal({
             {/* ── Primary actions ── */}
             <div className={styles.actions}>
               <button
-                className={`${styles.btn} ${styles.btnCopy} ${copied ? styles.btnCopied : ''}`}
+                className={`${styles.btn} ${styles.btnCopy} ${copied ? `${styles.btnCopied} ${uiStyles.btnConfirmed}` : ''}`}
                 onClick={handleCopy}
                 disabled={!content}
               >
-                {copied ? <><CheckIcon size={12} /> Copied</> : <><CopyIcon size={12} /> Copy</>}
+                {copied
+                  ? <span className={`${uiStyles.btnSwap} ${uiStyles.btnSwapIn}`}><CheckIcon size={12} /> Copied</span>
+                  : <><CopyIcon size={12} /> Copy</>}
               </button>
               <button
                 className={`${styles.btn} ${styles.btnDownload}`}

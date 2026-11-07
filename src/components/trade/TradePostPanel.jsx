@@ -124,7 +124,7 @@ export function TradePostManager() {
         {nickname && (
           <div className={styles.linkRow}>
             <input readOnly value={url} className={styles.linkInput} onFocus={e => e.target.select()} />
-            <Button size="sm" variant="secondary" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
+            <Button size="sm" variant="secondary" onClick={copy} confirmed={copied}>{copied ? 'Copied' : 'Copy'}</Button>
             <a className={styles.previewLink} href={url} target="_blank" rel="noreferrer">Preview</a>
           </div>
         )}

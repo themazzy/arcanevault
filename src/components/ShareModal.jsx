@@ -49,7 +49,7 @@ export default function ShareModal({ folder, onClose }) {
               flex: 1, background: 'var(--s2)', border: '1px solid var(--s-border2)',
               borderRadius: 3, padding: '9px 12px', color: 'var(--text)', fontSize: '0.85rem', outline: 'none'
             }} />
-            <Button onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
+            <Button onClick={copy} confirmed={copied}>{copied ? 'Copied' : 'Copy'}</Button>
           </div>
         </>
       )}

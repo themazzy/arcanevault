@@ -35,6 +35,12 @@
   --radius-2xl:  16px;  /* exceptional showcase surfaces */
   --radius-pill: 999px; /* chips, status pills and capsules */
 
+  /* Motion — see DESIGN.md §1 Motion. Entrances ease out, exits ease in. */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);      /* anything appearing */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);       /* anything leaving */
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1); /* things moving on screen */
+  --press-scale: 0.97;                         /* :active on tappable controls */
+
   /* Design tokens — spacing scale (8px grid) */
   --space-1: 4px;
   --space-2: 8px;
@@ -472,6 +478,22 @@
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
+}
+
+/* The OS setting (Android "Remove animations", iOS/macOS "Reduce motion",
+ * Windows "Animation effects" off) gets the same treatment as the in-app
+ * toggle. The toggle only applies to signed-in users, so without this a
+ * visitor on a public page, or anyone who never found the toggle, got every
+ * animation regardless of what their device asked for. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }

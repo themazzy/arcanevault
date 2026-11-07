@@ -32,6 +32,7 @@ import {
 import { SearchIcon, CloseIcon, CheckIcon } from '../icons'
 import BRAND_MARK from '../icons/DeckLoom_logo.png'
 import styles from './Settings.module.css'
+import uiStyles from '../components/UI.module.css'
 import { useNow } from '../hooks/useNow'
 
 const APP_VERSION = __APP_VERSION__
@@ -1573,7 +1574,7 @@ export default function SettingsPage() {
             {!nicknameError && nicknameStatus === 'checking'  && <span className={styles.usernameHint}>Checking…</span>}
             {!nicknameError && nicknameStatus === 'available' && <span className={styles.usernameOk}>✓ Available</span>}
             {!nicknameError && nicknameStatus === 'taken'     && <span className={styles.usernameTaken}>Taken</span>}
-            {!nicknameError && nicknameStatus === 'saved'     && <span className={styles.usernameOk}>✓ Saved</span>}
+            {!nicknameError && nicknameStatus === 'saved'     && <span className={`${styles.usernameOk} ${uiStyles.btnSwapIn}`}>✓ Saved</span>}
           </div>
         </SettingRow>
         {settings.nickname && (

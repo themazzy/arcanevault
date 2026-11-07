@@ -3310,8 +3310,10 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
                 <>
                   {buyGap.toBuy.length > 0 && (
                     <div className={styles.gapActions}>
-                      <button className={styles.themeChip} onClick={handleCopyBuyList}>
-                        {copiedGap ? 'Copied!' : `Copy buy list (${buyGap.toBuy.length})`}
+                      <button className={`${styles.themeChip}${copiedGap ? ` ${uiStyles.btnConfirmed}` : ''}`} onClick={handleCopyBuyList}>
+                        {copiedGap
+                          ? <span className={`${uiStyles.btnSwap} ${uiStyles.btnSwapIn}`}>Copied!</span>
+                          : `Copy buy list (${buyGap.toBuy.length})`}
                       </button>
                       <a
                         className={`${styles.themeChip} ${styles.chipLink}`}

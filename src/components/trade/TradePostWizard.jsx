@@ -353,7 +353,7 @@ export default function TradePostWizard({ onClose, onSaved }) {
               {nickname ? (
                 <div className={styles.linkRow}>
                   <input readOnly value={url} className={styles.linkInput} onFocus={e => e.target.select()} />
-                  <Button size="sm" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
+                  <Button size="sm" onClick={copy} confirmed={copied}>{copied ? 'Copied' : 'Copy'}</Button>
                   <a className={styles.previewLink} href={url} target="_blank" rel="noreferrer">Preview</a>
                 </div>
               ) : (

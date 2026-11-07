@@ -27,8 +27,21 @@ export function Button({
   block = false,
   icon = false,
   style,
+  // Pass the success flag of a Save/Copy-style button ("Copied", "Saved").
+  // Turning it on pulses the button once and fades the new label in;
+  // turning it off swaps back instantly. Leave undefined on ordinary buttons —
+  // it adds a wrapper span around the children.
+  confirmed,
   ...props
 }) {
+  const content = confirmed === undefined ? children : (
+    <span
+      key={confirmed ? 'confirmed' : 'idle'}
+      className={`${styles.btnSwap}${confirmed ? ` ${styles.btnSwapIn}` : ''}`}
+    >
+      {children}
+    </span>
+  )
   return (
     <button
       type={type}
@@ -39,6 +52,7 @@ export function Button({
         active ? styles.active : '',
         block ? styles.block : '',
         icon ? styles.iconOnly : '',
+        confirmed ? styles.btnConfirmed : '',
         className,
       ].filter(Boolean).join(' ')}
       onClick={onClick}
@@ -46,7 +60,7 @@ export function Button({
       style={style}
       {...props}
     >
-      {children}
+      {content}
     </button>
   )
 }
@@ -805,6 +819,11 @@ export function ResponsiveMenu({
           ? availableAbove >= 180 || availableAbove >= availableBelow
           : availableBelow < 180 && availableAbove > availableBelow
 
+        // A portaled panel flips here rather than through the Up/Left
+        // classes, so the grow-from-trigger origin has to follow it here too.
+        nextStyle['--menu-origin-y'] = openUp ? 'bottom' : 'top'
+        nextStyle['--menu-shift'] = openUp ? '6px' : '-6px'
+
         if (openUp) {
           nextStyle.bottom = Math.max(bottomGap, Math.floor(window.innerHeight - wrapRect.top + gap))
           nextStyle.top = 'auto'
@@ -824,6 +843,8 @@ export function ResponsiveMenu({
         const openLeft = align === 'left'
           ? availableRight >= panelWidth || availableRight >= availableLeft
           : availableLeft < panelWidth && availableRight > availableLeft
+
+        nextStyle['--menu-origin-x'] = openLeft ? 'left' : 'right'
 
         if (openLeft) {
           nextStyle.left = Math.min(
@@ -857,9 +878,11 @@ export function ResponsiveMenu({
       if (align === 'left' && rect.right > window.innerWidth - sideGap) {
         nextStyle.left = 'auto'
         nextStyle.right = '0'
+        nextStyle['--menu-origin-x'] = 'right'
       } else if (align !== 'left' && rect.left < sideGap) {
         nextStyle.left = '0'
         nextStyle.right = 'auto'
+        nextStyle['--menu-origin-x'] = 'left'
       }
 
       setDesktopPanelStyle(nextStyle)

@@ -111,9 +111,21 @@ All three carry `text-transform: uppercase` + `letter-spacing: var(--label-track
 
 ### Motion
 
-`[data-reduce-motion="true"]` (set on `<html>` by `SettingsContext` from the `reduce_motion` setting) flattens every animation and transition globally in `index.css`. **You do not need to handle reduce-motion per component** — write the animation and it's covered.
+Reduced motion is handled globally in `index.css`, from two sources: `[data-reduce-motion="true"]` (set on `<html>` by `SettingsContext` from the in-app `reduce_motion` setting — signed-in users only) **and** `@media (prefers-reduced-motion: reduce)` (the device's own setting, e.g. Android "Remove animations"). Both flatten every animation and transition. **You do not need to handle reduce-motion per component** — write the animation and it's covered. Before 2026-11-07 only the in-app toggle counted, so the device setting was ignored on every public page and for anyone who never found the toggle.
 
-Prefer transitions that fade or slide *in response to input*. A permanently pulsing element reads as an alert, not an affordance.
+```css
+var(--ease-out)     /* cubic-bezier(0.2,0,0,1)  — anything appearing */
+var(--ease-in)      /* cubic-bezier(0.4,0,1,1)  — anything leaving */
+var(--ease-in-out)  /* cubic-bezier(0.4,0,0.2,1) — things moving on screen */
+var(--press-scale)  /* 0.97 — :active on tappable controls */
+```
+
+- **Entrances ease out, exits ease in, and exits are ~20% shorter.** Menus: 150 ms in, 120 ms out. Modals: 250 ms in.
+- **Popovers start at scale 0.97, grow out of their trigger and shrink back into it.** `ResponsiveMenu` drives this with `--menu-origin-x` / `--menu-origin-y` / `--menu-shift` — the Up/Left classes set them for in-place panels, and the layout effect sets them inline for portaled panels, which flip at runtime. A new panel that flips needs the same.
+- **Tappable controls scale to `--press-scale` on `:active`**, going in fast (80 ms) and coming back on the slower base transition. Phones have no hover and the global tap highlight is off, so this is the only sign a tap landed. `.btn` and `.headerMenuBtn` have it.
+- **Success is acknowledged once, not looped.** `<Button confirmed={flag}>` pulses the button once and fades the new label in; for a raw button use `uiStyles.btnConfirmed` + a `btnSwap btnSwapIn` span around the confirmed label. A permanently pulsing element reads as an alert, not an affordance.
+- **Animate `transform` and `opacity` only.** Animated `filter: blur()`, `height`/`width` and `box-shadow` cost real frames in the Android WebView.
+- **Don't stagger rows in the card grids.** They are virtualised and hold hundreds of tiles, so a stagger delays cards on every scroll and filter change. No bounce/spring on everyday UI, and no animation library — there isn't one in the bundle and decoration doesn't justify adding one.
 
 ### Z-index
 

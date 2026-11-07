@@ -1381,8 +1381,10 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
 
               <div className={styles.editActionRow}>
                 <div className={styles.editSaveRow}>
-                  <button className={`${uiStyles.btn} ${uiStyles.sm} ${uiStyles.green}`} onClick={handleSave} disabled={saving || saved}>
-                    {saving ? 'Saving...' : saved ? '✓ Saved' : 'Save Changes'}
+                  <button className={`${uiStyles.btn} ${uiStyles.sm} ${uiStyles.green}${saved ? ` ${uiStyles.btnConfirmed}` : ''}`} onClick={handleSave} disabled={saving || saved}>
+                    {saved
+                      ? <span className={`${uiStyles.btnSwap} ${uiStyles.btnSwapIn}`}>✓ Saved</span>
+                      : saving ? 'Saving...' : 'Save Changes'}
                   </button>
                   {saveError && <span className={styles.detailError}>{saveError}</span>}
                 </div>

@@ -12,7 +12,7 @@
   text-transform: none;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: border-color 0.18s, background 0.18s, color 0.18s, box-shadow 0.18s, transform 0.18s;
+  transition: border-color 0.18s, background 0.18s, color 0.18s, box-shadow 0.18s, transform 0.18s var(--ease-out);
   border: 1px solid var(--btn-border);
   white-space: nowrap;
   display: inline-flex;
@@ -39,6 +39,49 @@
   outline-offset: 2px;
 }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; transform: none; }
+
+/* Press feedback. Phones have no hover, and the global tap highlight is off,
+   so without this a tap gives no sign it landed. The press goes in fast and
+   comes back on the slower base transition — a held press must not lag behind
+   the finger. Declared after :hover, which resets transform at the same
+   specificity. */
+.btn:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+  transition-duration: 0.08s;
+}
+
+/* Success acknowledgement ("Saved", "Copied") — see Button's `confirmed` prop.
+   One pulse, never a loop: a repeating pulse reads as an alert. A confirmed
+   button is often also disabled so it can't be pressed twice; it must not
+   look greyed-out while it is telling the user something succeeded. */
+.btnConfirmed {
+  animation: confirmPulse 0.32s var(--ease-out);
+}
+.btnConfirmed:disabled { opacity: 1; }
+
+@keyframes confirmPulse {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+/* Content swap inside a button (Copy -> Copied, icon included). Opacity and
+   scale only: the reel this came from also blurs, but an animated filter is
+   the one effect here that costs real frames on mid-range Android. */
+.btnSwap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+}
+.btnSwapIn {
+  animation: swapIn 0.18s var(--ease-out);
+}
+
+@keyframes swapIn {
+  from { opacity: 0; transform: scale(0.85); }
+  to   { opacity: 1; transform: scale(1); }
+}
 
 /* sizes */
 .sm  { min-height: var(--control-height); font-size: var(--control-font-size); padding: 6px var(--control-padding-x); }
@@ -623,9 +666,9 @@
   margin: auto;
   box-shadow: 0 32px 80px rgba(0,0,0,0.75), 0 0 0 1px rgba(255,255,255,0.04) inset;
   background-image: linear-gradient(to bottom, rgba(201,168,76,0.05) 0px, transparent 80px);
-  transition: height 0.22s ease-in-out;
+  transition: height 0.22s var(--ease-in-out);
   overflow: hidden;
-  animation: modalSlideIn 0.25s cubic-bezier(0.2, 0, 0, 1);
+  animation: modalSlideIn 0.25s var(--ease-out);
 }
 
 @keyframes modalSlideIn {
@@ -738,7 +781,7 @@
   justify-content: center;
   gap: 3px;
   cursor: pointer;
-  transition: border-color 0.18s, background 0.18s, color 0.18s;
+  transition: border-color 0.18s, background 0.18s, color 0.18s, transform 0.18s var(--ease-out);
   color: var(--text-dim);
 }
 
@@ -746,6 +789,11 @@
   border-color: rgba(201,168,76,0.35);
   background: var(--s4);
   color: var(--gold);
+}
+
+.headerMenuBtn:active {
+  transform: scale(var(--press-scale));
+  transition-duration: 0.08s;
 }
 
 .headerMenuBtn span {
@@ -779,11 +827,12 @@
   overflow-y: auto;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  animation: dropdownIn 0.15s cubic-bezier(0.2, 0, 0, 1);
+  transform-origin: top right;
+  animation: dropdownIn 0.15s var(--ease-out);
 }
 
 .headerMenuPanelClosing {
-  animation: dropdownOut 0.14s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: dropdownOut 0.12s var(--ease-in) forwards;
   pointer-events: none;
 }
 
@@ -1108,17 +1157,27 @@
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
-  animation: dropdownIn 0.15s cubic-bezier(0.2, 0, 0, 1);
+  /* Grow out of the trigger and shrink back into it. The panel sits under the
+     trigger's right edge by default; the Up/Left classes (in-place menus) and
+     ResponsiveMenu's computed style (portaled menus, which flip at runtime)
+     move the origin and the slide direction to match. */
+  --menu-origin-x: right;
+  --menu-origin-y: top;
+  --menu-shift: -6px;
+  transform-origin: var(--menu-origin-x) var(--menu-origin-y);
+  animation: dropdownIn 0.15s var(--ease-out);
 }
 
+/* --menu-shift defaults to sliding down from above; a panel that opens upward
+   sets it positive so it rises out of its trigger instead of dropping onto it. */
 @keyframes dropdownIn {
-  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
-  to   { opacity: 1; transform: translateY(0)    scale(1);    }
+  from { opacity: 0; transform: translateY(var(--menu-shift, -6px)) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes dropdownOut {
-  from { opacity: 1; transform: translateY(0)    scale(1);    }
-  to   { opacity: 0; transform: translateY(-6px) scale(0.97); }
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to   { opacity: 0; transform: translateY(var(--menu-shift, -6px)) scale(0.97); }
 }
 
 @keyframes responsiveMenuBackdropIn {
@@ -1141,15 +1200,18 @@
 .responsiveMenuPanelUp {
   top: auto;
   bottom: calc(100% + 6px);
+  --menu-origin-y: bottom;
+  --menu-shift: 6px;
 }
 
 .responsiveMenuPanelLeft {
   left: 0;
   right: auto;
+  --menu-origin-x: left;
 }
 
 .responsiveMenuPanelClosing {
-  animation: dropdownOut 0.14s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: dropdownOut 0.12s var(--ease-in) forwards;
   pointer-events: none;
 }
 
