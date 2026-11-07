@@ -28,6 +28,7 @@ import {
 } from 'recharts'
 import setIconManifest from '../data/setIconManifest.json'
 import styles from './Stats.module.css'
+import uiStyles from '../components/UI.module.css'
 
 // ── Colour palettes ───────────────────────────────────────────────────────────
 const RARITY_COLORS = {
@@ -1630,6 +1631,8 @@ export default function StatsPage() {
         ))}
       </div>
 
+      {/* Keyed on the tab so switching remounts and fades the new tab in. */}
+      <div key={tab} className={uiStyles.tabSwap}>
       {tab === 'history' ? (
         <GameHistorySection
           rows={historyRows}
@@ -1902,6 +1905,7 @@ export default function StatsPage() {
         )}
 
       </>}
+      </div>
     </div>
   )
 }

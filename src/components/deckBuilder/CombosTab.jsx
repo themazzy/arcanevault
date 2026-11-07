@@ -3,6 +3,7 @@ import { ChevronDownIcon } from '../../icons'
 import { normalizeBoard } from '../../lib/deckBuilderHelpers'
 import { ComboResultCard } from './combos'
 import styles from '../../pages/DeckBuilder.module.css'
+import uiStyles from '../UI.module.css'
 
 /**
  * Combos tab in the right panel. Renders Commander Spellbook combo results
@@ -30,7 +31,7 @@ export default function CombosTab({
     [deckCards],
   )
   return (
-    <div className={`${styles.analysisTabPane} ${styles.comboTabPane}`}>
+    <div className={`${styles.analysisTabPane} ${styles.comboTabPane} ${uiStyles.tabSwap}`}>
       {deckCards.length === 0 && (
         <div className={styles.comboState}>
           Add cards to this deck first, then find combos.

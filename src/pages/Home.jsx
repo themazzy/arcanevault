@@ -17,6 +17,7 @@ import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
 import { FloatingPreview } from '../components/deckBuilder/FloatingPreview'
 import styles from './Home.module.css'
+import uiStyles from '../components/UI.module.css'
 import { EMPTY_FILTERS, FilterBar } from '../components/CardComponents'
 import { getHomeMode } from '../lib/homeLayout'
 import { fetchUpcomingSets, setTypeLabel, formatReleaseDate } from '../lib/upcomingSets'
@@ -437,7 +438,7 @@ function CardView({ card: initialCard, onClose, badge }) {
             ))}
           </div>
           {tab === 'rules' && (
-            <div className={styles.tabContent}>
+            <div className={`${styles.tabContent} ${uiStyles.tabSwap}`}>
               <div className={styles.oracleBox}><OracleText text={oracle} /></div>
               {flavor && <div className={styles.flavorText}>{renderWithSymbols(flavor)}</div>}
               {card.artist && <div className={styles.artistLine}>Illustrated by <em>{card.artist}</em></div>}
@@ -447,7 +448,7 @@ function CardView({ card: initialCard, onClose, badge }) {
             </div>
           )}
           {tab === 'prices' && (
-            <div className={styles.tabContent}>
+            <div className={`${styles.tabContent} ${uiStyles.tabSwap}`}>
               <div className={styles.pricesGrid}>
                 {[
                   { label: 'EUR (Non-foil)', val: prices.eur },
@@ -474,7 +475,7 @@ function CardView({ card: initialCard, onClose, badge }) {
             </div>
           )}
           {tab === 'legality' && (
-            <div className={styles.tabContent}>
+            <div className={`${styles.tabContent} ${uiStyles.tabSwap}`}>
               <div className={styles.legalGrid}>
                 {[
                   ['standard','Standard'],['pioneer','Pioneer'],['explorer','Explorer'],
@@ -504,7 +505,7 @@ function CardView({ card: initialCard, onClose, badge }) {
             </div>
           )}
           {tab === 'rulings' && (
-            <div className={styles.tabContent}>
+            <div className={`${styles.tabContent} ${uiStyles.tabSwap}`}>
               {rulings === null
                 ? <p className={styles.oracleEmpty}>Loading rulings…</p>
                 : rulings.length === 0

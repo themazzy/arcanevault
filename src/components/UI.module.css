@@ -83,6 +83,38 @@
   to   { opacity: 1; transform: scale(1); }
 }
 
+/* Tab content switch. Put it on the element that mounts when a tab is chosen
+   (or key a wrapper on the tab id). It fades the new content in rather than
+   cross-fading with the old: keeping both tabs mounted for the overlap would
+   double the render cost of heavy tabs like Stats. Opacity only — a transform
+   here would make the panel the containing block for any position: fixed
+   descendant (non-portaled mobile menu sheets) while it runs. */
+.tabSwap {
+  animation: tabSwapIn 0.16s var(--ease-out);
+}
+
+@keyframes tabSwapIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* Details settling into place, one after another: for a short block of
+   content that appears as a unit (a wizard step). 40 ms apart, capped at the
+   5th child so nothing waits more than 160 ms. Never on lists that can be
+   long or virtualised — a stagger there delays content on every scroll. */
+.staggerChildren > * {
+  animation: settleIn 0.2s var(--ease-out) backwards;
+}
+.staggerChildren > :nth-child(2) { animation-delay: 40ms; }
+.staggerChildren > :nth-child(3) { animation-delay: 80ms; }
+.staggerChildren > :nth-child(4) { animation-delay: 120ms; }
+.staggerChildren > :nth-child(n+5) { animation-delay: 160ms; }
+
+@keyframes settleIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
 /* sizes */
 .sm  { min-height: var(--control-height); font-size: var(--control-font-size); padding: 6px var(--control-padding-x); }
 .md  { min-height: 34px; font-size: 0.78rem; padding: 7px 14px; }
@@ -1173,6 +1205,25 @@
 @keyframes dropdownIn {
   from { opacity: 0; transform: translateY(var(--menu-shift, -6px)) scale(0.97); }
   to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Menu rows arrive 30 ms apart as the panel opens, capped at the 6th row so a
+   long menu never waits more than 150 ms. Opacity only: rows must not move
+   while the panel itself is scaling out of its trigger. Off for filterable
+   lists (.responsiveMenuListNoStagger), where rows remount on each keystroke. */
+.responsiveMenuList > .responsiveMenuAction {
+  animation: menuRowIn 0.16s var(--ease-out) backwards;
+}
+.responsiveMenuList > .responsiveMenuAction:nth-child(2) { animation-delay: 30ms; }
+.responsiveMenuList > .responsiveMenuAction:nth-child(3) { animation-delay: 60ms; }
+.responsiveMenuList > .responsiveMenuAction:nth-child(4) { animation-delay: 90ms; }
+.responsiveMenuList > .responsiveMenuAction:nth-child(5) { animation-delay: 120ms; }
+.responsiveMenuList > .responsiveMenuAction:nth-child(n+6) { animation-delay: 150ms; }
+.responsiveMenuListNoStagger > .responsiveMenuAction { animation: none; }
+
+@keyframes menuRowIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 
 @keyframes dropdownOut {

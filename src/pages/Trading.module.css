@@ -209,6 +209,14 @@
 }
 
 /* The post tab is the whole async side: your listing, then what it produced. */
+/* Wraps whichever tab is showing; repeats .page's column gap so the wrapper
+   adds no spacing of its own. */
+.tabPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
 .postTab {
   display: flex;
   flex-direction: column;

@@ -35,6 +35,7 @@ import {
 } from '../lib/tradeProposals'
 import { isTradeBinder } from '../lib/tradeBinder'
 import styles from './Trading.module.css'
+import uiStyles from '../components/UI.module.css'
 
 const SEARCH_LIMIT = 8
 // Two tabs, because there are only two activities here:
@@ -1384,6 +1385,8 @@ export default function TradingPage() {
         ))}
       </div>
 
+      {/* Keyed on the tab so switching remounts and fades the new tab in. */}
+      <div key={tab} className={`${styles.tabPanel} ${uiStyles.tabSwap}`}>
       {tab === 'post' ? (
         <div className={styles.postTab}>
           <TradePostManager />
@@ -1731,6 +1734,7 @@ export default function TradingPage() {
         />
       )}
       </>}
+      </div>
     </div>
   )
 }

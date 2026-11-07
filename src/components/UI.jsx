@@ -179,7 +179,7 @@ function SelectBody({ options, value, handleSelect, close, searchable }) {
           onClick={e => e.stopPropagation()}
         />
       )}
-      <div className={styles.responsiveMenuList}>
+      <div className={`${styles.responsiveMenuList}${searchable ? ` ${styles.responsiveMenuListNoStagger}` : ''}`}>
         {visible.map((option, index) => option.isGroup ? (
           <div key={`group:${option.label}:${index}`} className={styles.selectGroupLabel}>{option.label}</div>
         ) : (

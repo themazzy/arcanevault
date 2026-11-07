@@ -6158,7 +6158,7 @@ export default function DeckBuilderPage() {
 
         {/* Search panel */}
         {leftTab === 'search' && (
-          <div className={styles.searchPanel}>
+          <div className={`${styles.searchPanel} ${uiStyles.tabSwap}`}>
             <div className={styles.searchInputRow}>
               <SearchInput
                 className={styles.searchInput}
@@ -6212,7 +6212,7 @@ export default function DeckBuilderPage() {
 
         {/* Recommendations panel */}
         {leftTab === 'recs' && (
-          <div className={styles.recsPanel}>
+          <div className={`${styles.recsPanel} ${uiStyles.tabSwap}`}>
             {!isEDH && <div className={styles.recsError}>Recommendations are available for Commander / EDH format.</div>}
             {isEDH && !commanderCard && <div className={styles.recsEmpty}>Pick a commander first to see recommendations.</div>}
             {isEDH && commanderCard && (
@@ -6348,7 +6348,9 @@ export default function DeckBuilderPage() {
         {/* Deck list tab */}
         <div
           ref={deckListScrollRef}
-          className={`${styles.deckList}${rightTab !== 'deck' ? ' ' + styles.tabPaneHidden : ''}`}
+          // tabSwap replays on every display:none -> visible flip, so the
+          // list stays mounted (scroll kept) and still fades back in.
+          className={`${styles.deckList} ${uiStyles.tabSwap}${rightTab !== 'deck' ? ' ' + styles.tabPaneHidden : ''}`}
         >
             {/* Unified deck banner — identity first, commander context second */}
             <div className={`${styles.cmdArt}${commanderCards.length === 0 ? ' ' + styles.cmdArtNoCmdr : ''}`}>
@@ -6968,7 +6970,7 @@ export default function DeckBuilderPage() {
 
         {/* Stats tab */}
         {rightTab === 'stats' && (
-          <div className={styles.analysisTabPane}>
+          <div className={`${styles.analysisTabPane} ${uiStyles.tabSwap}`}>
 
             {/* ── Winrate section ── */}
             <DeckWinrateMini results={deckGameResults} loading={deckGameResultsLoading} deckName={deckName} />

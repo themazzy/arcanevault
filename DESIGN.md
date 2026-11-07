@@ -125,7 +125,9 @@ var(--press-scale)  /* 0.97 — :active on tappable controls */
 - **Tappable controls scale to `--press-scale` on `:active`**, going in fast (80 ms) and coming back on the slower base transition. Phones have no hover and the global tap highlight is off, so this is the only sign a tap landed. `.btn` and `.headerMenuBtn` have it.
 - **Success is acknowledged once, not looped.** `<Button confirmed={flag}>` pulses the button once and fades the new label in; for a raw button use `uiStyles.btnConfirmed` + a `btnSwap btnSwapIn` span around the confirmed label. A permanently pulsing element reads as an alert, not an affordance.
 - **Animate `transform` and `opacity` only.** Animated `filter: blur()`, `height`/`width` and `box-shadow` cost real frames in the Android WebView.
-- **Don't stagger rows in the card grids.** They are virtualised and hold hundreds of tiles, so a stagger delays cards on every scroll and filter change. No bounce/spring on everyday UI, and no animation library — there isn't one in the bundle and decoration doesn't justify adding one.
+- **Tab switches fade the new content in** with `uiStyles.tabSwap` (160 ms, opacity only) on the element that mounts for the tab, or on a wrapper keyed on the tab id (Trading, Stats). It is a fade-in, not a true cross-fade: keeping both tabs mounted would double the render of heavy tabs. A pane hidden with `display: none` (DeckBuilder's deck list) replays it on every show. CardDetail's tabs keep their own `tabContentIn`.
+- **Stagger only short, fixed content.** `ResponsiveMenu` rows arrive 30 ms apart (capped at the 6th row, off for searchable `Select`s via `responsiveMenuListNoStagger`); `uiStyles.staggerChildren` settles a block's children 40 ms apart (capped at the 5th; used on Setup Wizard steps). **Never stagger the card grids** — they are virtualised and hold hundreds of tiles, so a stagger delays cards on every scroll and filter change. Reduced motion zeroes all animation/transition delays, so staggered content never sits invisible.
+- No bounce/spring on everyday UI, and no animation library — there isn't one in the bundle and decoration doesn't justify adding one.
 
 ### Z-index
 

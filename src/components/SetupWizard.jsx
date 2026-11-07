@@ -3,6 +3,7 @@ import { useSettings, THEMES, PREMIUM_THEMES } from './SettingsContext'
 import { PRICE_SOURCES, sfGet } from '../lib/scryfall'
 import BRAND_MARK from '../icons/DeckLoom_logo.png'
 import styles from './SetupWizard.module.css'
+import uiStyles from './UI.module.css'
 import { CheckIcon } from '../icons'
 import { PAYMENTS_ENABLED } from '../lib/premiumCheckout'
 
@@ -107,7 +108,7 @@ function SetupWizardModal({ onClose }) {
 
 function WelcomeStep() {
   return (
-    <div className={styles.stepContent}>
+    <div className={`${styles.stepContent} ${uiStyles.staggerChildren}`}>
       <div className={styles.welcomeGlyph}>⬡</div>
       <h2 className={styles.stepTitle}>Personalize DeckLoom</h2>
       <p className={styles.stepDesc}>
@@ -146,7 +147,7 @@ function ThemeStep({ settings }) {
   const current = settings.theme || 'shadow'
   const isLight = THEMES[current]?.mode === 'light'
   return (
-    <div className={styles.stepContent}>
+    <div className={`${styles.stepContent} ${uiStyles.staggerChildren}`}>
       <h2 className={styles.stepTitle}>Choose your theme</h2>
       <p className={styles.stepDesc}>Pick a colour palette. Changes are applied instantly and synced across devices.</p>
       <div className={styles.themeGrid}>
@@ -258,7 +259,7 @@ function TextStep({ settings }) {
   const displayFamily = font === 'sans' ? 'Inter, system-ui, sans-serif' : 'Cinzel, Georgia, serif'
   const density = settings.grid_density || 'comfortable'
   return (
-    <div className={styles.stepContent}>
+    <div className={`${styles.stepContent} ${uiStyles.staggerChildren}`}>
       <h2 className={styles.stepTitle}>Display &amp; readability</h2>
       <p className={styles.stepDesc}>Adjust font style, weight, size, and how many cards appear per row.</p>
 
@@ -367,7 +368,7 @@ function TextStep({ settings }) {
 
 function PriceStep({ settings }) {
   return (
-    <div className={styles.stepContent}>
+    <div className={`${styles.stepContent} ${uiStyles.staggerChildren}`}>
       <h2 className={styles.stepTitle}>Pick your price market</h2>
       <p className={styles.stepDesc}>Where should collection values be sourced from? You can change this any time in Settings.</p>
       <div className={styles.priceList}>
@@ -392,7 +393,7 @@ function PriceStep({ settings }) {
 
 function DoneStep() {
   return (
-    <div className={styles.stepContent}>
+    <div className={`${styles.stepContent} ${uiStyles.staggerChildren}`}>
       <div className={styles.doneGlyph}>✦</div>
       <h2 className={styles.stepTitle}>Preferences updated</h2>
       <p className={styles.stepDesc}>
