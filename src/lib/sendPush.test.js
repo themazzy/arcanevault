@@ -9,7 +9,6 @@ import {
   isDeadTokenResponse,
   parseServiceAccount,
   routeFor,
-  secretsMatch,
   signServiceAccountJwt,
 } from '../../supabase/functions/send-push/push.ts'
 
@@ -76,15 +75,6 @@ describe('dead tokens', () => {
   })
 })
 
-describe('the webhook secret', () => {
-  it('matches only the exact value, and never an empty one', () => {
-    expect(secretsMatch('abc', 'abc')).toBe(true)
-    expect(secretsMatch('abc', 'abd')).toBe(false)
-    expect(secretsMatch('', '')).toBe(false)
-    expect(secretsMatch('abc', 'abcd')).toBe(false)
-  })
-})
-
 describe('service-account sign-in', () => {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   const pem = privateKey.export({ type: 'pkcs8', format: 'pem' })
@@ -133,6 +123,11 @@ describe('the database trigger', () => {
   it('keeps the secret and URL out of the repo', () => {
     expect(sql).toContain("vault.decrypted_secrets where name = 'push_webhook_secret'")
     expect(sql).not.toMatch(/https:\/\/[a-z0-9]{20}\.supabase\.co/)
+  })
+
+  it('lets only service_role check the webhook secret', () => {
+    expect(sql).toContain('revoke execute on function public.verify_push_secret(text) from public, anon, authenticated')
+    expect(sql).toContain('grant execute on function public.verify_push_secret(text) to service_role')
   })
 
   it('gives clients no direct access to the token table', () => {

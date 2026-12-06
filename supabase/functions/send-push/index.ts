@@ -5,15 +5,21 @@
 // or trade notification row is written (migration 20261206120000).
 //
 // Deployed with verify_jwt = false because the caller is pg_net, which has no
-// user JWT. The x-push-secret header is what authenticates it instead; the
-// database reads the same value from Vault (push_webhook_secret).
+// user JWT. The x-push-secret header is what authenticates it instead: the
+// database sends the Vault value push_webhook_secret, and this function asks
+// verify_push_secret() whether that is what it got. The secret therefore exists
+// in one place only.
 //
 // It takes only an id and looks everything else up itself with service_role,
 // so a forged call could at most re-send a real notification to its real
 // recipient — and even that needs the secret.
 //
-// Secrets: FCM_SERVICE_ACCOUNT (the Firebase service-account JSON, whole),
-// PUSH_WEBHOOK_SECRET. SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are built in.
+// Secret: FCM_SERVICE_ACCOUNT (the Firebase service-account JSON, whole).
+// SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are built in.
+//
+// A body of { "check": true } (still behind the secret) sends nothing: it signs
+// in to Google and asks FCM to validate a message to a dummy token, so the
+// whole credential chain can be tested before any phone is registered.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import {
@@ -21,14 +27,12 @@ import {
   buildFcmMessage,
   isDeadTokenResponse,
   parseServiceAccount,
-  secretsMatch,
   signServiceAccountJwt,
   type ServiceAccount,
 } from './push.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-const PUSH_WEBHOOK_SECRET = Deno.env.get('PUSH_WEBHOOK_SECRET') ?? ''
 const SERVICE_ACCOUNT = parseServiceAccount(Deno.env.get('FCM_SERVICE_ACCOUNT'))
 
 // Google access tokens last an hour; reuse one across warm invocations rather
@@ -58,22 +62,48 @@ function reply(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
+async function checkCredentials(sa: ServiceAccount) {
+  const accessToken = await googleAccessToken(sa)
+  const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      validate_only: true,
+      message: { token: 'deckloom-credential-check', notification: { title: 'check', body: 'check' } },
+    }),
+  })
+  const body = await res.json().catch(() => null)
+  // A 400 about the dummy token means sign-in AND the FCM API both work; a
+  // 401/403 means the key or the API is the problem.
+  return { project: sa.project_id, google_token: 'ok', fcm_status: res.status, fcm_error: body?.error?.status ?? null }
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return reply(405, { error: 'method not allowed' })
-  if (!secretsMatch(req.headers.get('x-push-secret') ?? '', PUSH_WEBHOOK_SECRET)) {
-    return reply(401, { error: 'unauthorized' })
-  }
-  if (!SERVICE_ACCOUNT) return reply(503, { error: 'FCM_SERVICE_ACCOUNT is not set' })
 
-  let notificationId: string | undefined
+  const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+  const { data: authorized } = await sb.rpc('verify_push_secret', {
+    p_secret: req.headers.get('x-push-secret') ?? '',
+  })
+  if (authorized !== true) return reply(401, { error: 'unauthorized' })
+  if (!SERVICE_ACCOUNT) return reply(503, { error: 'FCM_SERVICE_ACCOUNT is not set or not valid JSON' })
+
+  let payload: { notification_id?: string; check?: boolean } | null = null
   try {
-    notificationId = (await req.json())?.notification_id
+    payload = await req.json()
   } catch {
     // handled below
   }
-  if (!notificationId) return reply(400, { error: 'notification_id required' })
+  if (payload?.check === true) {
+    try {
+      return reply(200, await checkCredentials(SERVICE_ACCOUNT))
+    } catch (e) {
+      return reply(502, { error: String((e as Error)?.message ?? e).slice(0, 500) })
+    }
+  }
 
-  const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+  const notificationId = payload?.notification_id
+  if (!notificationId) return reply(400, { error: 'notification_id required' })
 
   const { data: row } = await sb
     .from('notifications')

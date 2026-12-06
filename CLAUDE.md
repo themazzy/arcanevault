@@ -410,8 +410,10 @@ Three paths:
   `src/lib/pushNotifications.js` (`PushRegistrar` in `App.jsx`), via the `register_push_token` /
   `unregister_push_token` RPCs — clients have no direct table access, and an account holds at most
   5 tokens. The function URL and secret live in **Vault** (`push_function_url`,
-  `push_webhook_secret`); without them the trigger does nothing. Function secrets:
-  `FCM_SERVICE_ACCOUNT` (whole JSON), `PUSH_WEBHOOK_SECRET`. Likes/follows from the same actor on
+  `push_webhook_secret`); without them the trigger does nothing. The secret exists only there:
+  send-push checks a caller's header with the service_role-only `verify_push_secret()` RPC.
+  Function secret: `FCM_SERVICE_ACCOUNT` (whole JSON). POST `{"check": true}` (with the header)
+  tests Google sign-in and FCM without sending anything. Likes/follows from the same actor on
   the same deck push at most once an hour, so unlike/like can't spam a phone.
   **`android/app/google-services.json` must ship with the push plugin** — `register()` crashes
   the app on a build without Firebase, so `build-android.yml` refuses to build without the file.

@@ -91,7 +91,31 @@ grant execute on function public.unregister_push_token(text) to authenticated;
 -- before Firebase is set up.
 --
 --   select vault.create_secret('https://<ref>.supabase.co/functions/v1/send-push', 'push_function_url');
---   select vault.create_secret('<random>', 'push_webhook_secret');   -- = PUSH_WEBHOOK_SECRET
+--   select vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'push_webhook_secret');
+--
+-- The secret never leaves the database: send-push checks a caller's header by
+-- asking verify_push_secret() below, so there is no copy to keep in step.
+create or replace function public.verify_push_secret(p_secret text)
+returns boolean
+language sql
+stable
+security definer
+set search_path to ''
+as $$
+  select coalesce(
+    (select s.decrypted_secret = p_secret
+     from vault.decrypted_secrets s
+     where s.name = 'push_webhook_secret'
+       and length(coalesce(p_secret, '')) >= 32),
+    false
+  );
+$$;
+
+-- service_role only — and granted explicitly, because revoking from PUBLIC
+-- takes service_role with it (see CLAUDE.md, admin_user_activity_summary).
+revoke execute on function public.verify_push_secret(text) from public, anon, authenticated;
+grant execute on function public.verify_push_secret(text) to service_role;
+
 create or replace function private.push_on_notification()
 returns trigger
 language plpgsql
