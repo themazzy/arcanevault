@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "283085462531",
+    "project_id": "deckloom-90fa7",
+    "storage_bucket": "deckloom-90fa7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:283085462531:android:32a5f558f8d638fc5e0236",
+        "android_client_info": {
+          "package_name": "com.arcanevault.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC6kZGbGlZ67QatFuVzmjwK2lOhBstPxrM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
