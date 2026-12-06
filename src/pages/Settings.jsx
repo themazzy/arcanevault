@@ -18,6 +18,7 @@ import {
   phoneNotificationRow,
   requestNotificationPermission,
 } from '../lib/nativeNotifications'
+import { PHONE_NOTIFICATIONS_CHANGED, releaseDeviceNotifications } from '../lib/pushNotifications'
 import { deleteLocalFoldersAndPlacements, getDbStats } from '../lib/db'
 import { pruneUnplacedCards } from '../lib/collectionOwnership'
 import { downloadCollectionBackup, restoreCollectionBackup, validateBackupFile, summarizeBackup } from '../lib/backup'
@@ -1104,6 +1105,9 @@ export default function SettingsPage() {
     if (result === 'granted' && !settings.phone_notifications_enabled) {
       set('phone_notifications_enabled', true)
     }
+    // The setting defaults to on, so a fresh install's first grant changes no
+    // setting at all — tell the push registrar directly.
+    if (result === 'granted') window.dispatchEvent(new Event(PHONE_NOTIFICATIONS_CHANGED))
   }
 
   const handleManualSync = () => settings.syncNow()
@@ -1661,7 +1665,7 @@ export default function SettingsPage() {
           {pwMsg && <div className={styles.pwMsg}>{pwMsg}</div>}
         </SettingRow>
         <SettingRow label="Sign Out Everywhere" description="Ends this DeckLoom session on all devices where you are currently signed in.">
-          <Button variant="danger" size="sm" onClick={() => sb.auth.signOut({ scope: 'global' })}>
+          <Button variant="danger" size="sm" onClick={async () => { await releaseDeviceNotifications(); await sb.auth.signOut({ scope: 'global' }) }}>
             Sign Out All
           </Button>
         </SettingRow>

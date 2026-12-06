@@ -7,6 +7,7 @@ import { useAuth } from './Auth'
 import { maskEmailAddress, useSettings } from './SettingsContext'
 import { useToast } from './ToastContext'
 import { SW_UPDATE_EVENT } from '../lib/swUpdate'
+import { releaseDeviceNotifications } from '../lib/pushNotifications'
 import FeedbackModal from './FeedbackModal'
 import FeedbackNudge from './FeedbackNudge'
 import NotificationBell from './community/NotificationBell'
@@ -190,6 +191,8 @@ export default function Layout({ children }) {
   }, [isNative])
 
   const signOut = async () => {
+    // Before signOut: removing the push token needs the session.
+    await releaseDeviceNotifications()
     await sb.auth.signOut()
     navigate('/')
   }

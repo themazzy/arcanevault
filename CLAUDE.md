@@ -400,13 +400,27 @@ The tab badge comes from `countActionable()`, which is why proposal state lives 
 
 ### Phone notifications (Android)
 
-Two paths, both local notifications — there is no FCM push:
+Three paths:
 
+- **Push (social, instant):** a `notifications` INSERT of type like/comment/follow/trade_* fires
+  `private.push_on_notification()`, which queues a `pg_net` POST of the row id to the
+  **`send-push` Edge Function** (`verify_jwt = false`, authenticated by `x-push-secret`). It
+  looks the row up with service_role and sends FCM HTTP v1 to every `push_tokens` row of the
+  recipient, deleting tokens FCM reports `UNREGISTERED`. Phones register through
+  `src/lib/pushNotifications.js` (`PushRegistrar` in `App.jsx`), via the `register_push_token` /
+  `unregister_push_token` RPCs — clients have no direct table access, and an account holds at most
+  5 tokens. The function URL and secret live in **Vault** (`push_function_url`,
+  `push_webhook_secret`); without them the trigger does nothing. Function secrets:
+  `FCM_SERVICE_ACCOUNT` (whole JSON), `PUSH_WEBHOOK_SECRET`. Likes/follows from the same actor on
+  the same deck push at most once an hour, so unlike/like can't spam a phone.
+  **`android/app/google-services.json` must ship with the push plugin** — `register()` crashes
+  the app on a build without Firebase, so `build-android.yml` refuses to build without the file.
 - **App open:** `PriceAlertWatcher` checks `card_price_moves` ~6 s after launch and raises any
   move it has not raised before (`src/lib/nativeNotifications.js`).
-- **App closed:** `@capacitor/background-runner` runs `public/runners/notifications.js` every
-  6 h (`capacitor.config.json`), Android permitting. It reads price moves with the anon key and
-  social activity via `get_notification_digest(notification_key)` — never a session.
+- **App closed (prices):** `@capacitor/background-runner` runs `public/runners/notifications.js`
+  every 6 h (`capacitor.config.json`), Android permitting. It reads price moves with the anon key,
+  and social activity via `get_notification_digest(notification_key)` **only on a phone without a
+  push token** — otherwise the runner would re-announce hours later what push already delivered.
 
 The runner has its own JS context and key-value store, and **the only way the app can write that
 store is `BackgroundRunner.dispatchEvent`** — the plugin has no `putKV`. Until 2026-12 the app

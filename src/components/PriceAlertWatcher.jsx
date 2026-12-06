@@ -7,6 +7,7 @@ import { fetchRecordedKeys, recordPriceAlertNotifications } from '../lib/communi
 import { historySource } from '../lib/priceHistory'
 import { notifyPriceAlerts } from '../lib/nativeNotifications'
 import { clearBackgroundAlerts, syncBackgroundAlerts } from '../lib/backgroundAlerts'
+import { pushActiveOnDevice } from '../lib/pushNotifications'
 
 /**
  * Today's cached market price per printing, as a lookup.
@@ -113,7 +114,9 @@ export default function PriceAlertWatcher() {
               price_source: priceSource,
               ...thresholds,
               price_alert_days: days,
-              notification_key: notificationKey,
+              // With push registered, social notifications arrive within
+              // seconds; the runner checking them too would buzz again hours later.
+              notification_key: pushActiveOnDevice() ? '' : notificationKey,
             },
             supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
             anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY,

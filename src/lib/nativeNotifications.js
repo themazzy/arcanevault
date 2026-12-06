@@ -113,13 +113,13 @@ export async function requestNotificationPermission() {
  */
 export function phoneNotificationRow(enabled, permission) {
   const on = !!enabled && permission === 'granted'
-  let description = 'Also raise price alerts as notifications on this device.'
+  let description = 'Price alerts, likes, comments, follows and trades as notifications on this device.'
   if (permission === 'denied') {
     description = 'Blocked in Android settings. Allow notifications for DeckLoom there, then come back here.'
   } else if (permission === 'unavailable') {
     description = 'This version of the app cannot post notifications. Install the latest APK to turn this on.'
   } else if (!on) {
-    description = 'Also raise price alerts as notifications on this device. Android will ask for permission.'
+    description = 'Price alerts, likes, comments, follows and trades as notifications on this device. Android will ask for permission.'
   }
   return { on, description }
 }

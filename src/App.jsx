@@ -17,6 +17,7 @@ import Layout from './components/Layout'
 import MilestoneWatcher from './components/MilestoneWatcher'
 import AnnouncementWatcher from './components/AnnouncementWatcher'
 import PriceAlertWatcher from './components/PriceAlertWatcher'
+import PushRegistrar from './components/PushRegistrar'
 
 class ChunkErrorBoundary extends Component {
   constructor(props) {
@@ -164,6 +165,7 @@ function PrivateApp() {
       <MilestoneWatcher />
       <AnnouncementWatcher />
       <PriceAlertWatcher />
+      <PushRegistrar />
       <Layout>
         <Suspense fallback={null}>
           <Routes>

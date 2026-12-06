@@ -20,6 +20,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # @capacitor/push-notifications crashes the app on register() when
+      # Firebase is not configured, and Gradle only logs a note when this file
+      # is missing — so refuse to build an APK that would crash instead.
+      - name: Require Firebase config
+        run: test -s android/app/google-services.json || { echo "::error::android/app/google-services.json is missing (Firebase console → Project settings → Your apps)"; exit 1; }
+
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
