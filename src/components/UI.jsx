@@ -733,6 +733,14 @@ export function ResponsiveHeaderActions({ primary = null, children, menuLabel = 
   )
 }
 
+function sameStyle(a, b) {
+  if (a === b) return true
+  if (!a || !b) return false
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  return keys.every(key => a[key] === b[key])
+}
+
 export function ResponsiveMenu({
   title = 'Menu',
   trigger,
@@ -748,7 +756,16 @@ export function ResponsiveMenu({
 }) {
   const [rendered, setRendered] = useState(false)
   const [closing, setClosing] = useState(false)
-  const [desktopPanelStyle, setDesktopPanelStyle] = useState(null)
+  const [desktopPanelStyle, setDesktopPanelStyleState] = useState(null)
+  const desktopPanelStyleRef = useRef(null)
+  // Page scroll and resize re-measure continuously. Setting a fresh object
+  // each time re-rendered the panel and every option in it per frame, so an
+  // unchanged measurement is dropped before it reaches state.
+  const setDesktopPanelStyle = useCallback((next) => {
+    if (sameStyle(desktopPanelStyleRef.current, next)) return
+    desktopPanelStyleRef.current = next
+    setDesktopPanelStyleState(next)
+  }, [])
   const ref = useRef(null)
   const panelRef = useRef(null)
   const backdropRef = useRef(null)
@@ -865,21 +882,34 @@ export function ResponsiveMenu({
       }
 
       const panelEl = panelRef.current
-      if (!panelEl) return
-      const rect = panelEl.getBoundingClientRect()
+      const wrapEl = ref.current
+      if (!panelEl || !wrapEl) return
+      // Measure the panel's layout box, not getBoundingClientRect(): this
+      // first runs on the opening frame of `dropdownIn`, whose translate +
+      // scale(0.97) would shift the box by ~6px and narrow it 3%. The next
+      // scroll event then measured the settled box and resized the panel
+      // mid-scroll — the hitch on a dropdown's first scroll. offsetTop/
+      // offsetWidth ignore transforms (the wrap is the offsetParent).
+      // Horizontal edges are taken from the CSS default position rather than
+      // the current one, so a flipped panel doesn't flip back on the next
+      // measure and oscillate.
+      const wrapRect = wrapEl.getBoundingClientRect()
+      const panelTop = wrapRect.top + panelEl.offsetTop
+      const panelBottom = panelTop + panelEl.offsetHeight
+      const panelWidth = panelEl.offsetWidth
       const bottomGap = 16
       const topGap = 16
       const sideGap = 8
-      const availableBelow = Math.max(180, Math.floor(window.innerHeight - rect.top - bottomGap))
-      const availableAbove = Math.max(180, Math.floor(rect.bottom - topGap))
+      const availableBelow = Math.max(180, Math.floor(window.innerHeight - panelTop - bottomGap))
+      const availableAbove = Math.max(180, Math.floor(panelBottom - topGap))
       const available = direction === 'up' ? availableAbove : availableBelow
       const nextStyle = { maxHeight: `${Math.min(360, available)}px` }
 
-      if (align === 'left' && rect.right > window.innerWidth - sideGap) {
+      if (align === 'left' && wrapRect.left + panelWidth > window.innerWidth - sideGap) {
         nextStyle.left = 'auto'
         nextStyle.right = '0'
         nextStyle['--menu-origin-x'] = 'right'
-      } else if (align !== 'left' && rect.left < sideGap) {
+      } else if (align !== 'left' && wrapRect.right - panelWidth < sideGap) {
         nextStyle.left = '0'
         nextStyle.right = 'auto'
         nextStyle['--menu-origin-x'] = 'left'
@@ -888,15 +918,23 @@ export function ResponsiveMenu({
       setDesktopPanelStyle(nextStyle)
     }
 
+    // Capture-phase, so it also hears scrolls of the menu's own option list.
+    // Those never move the trigger or the panel, and re-measuring on them
+    // forced a layout and re-rendered every option on every scroll frame.
+    const onScroll = (e) => {
+      if (panelRef.current && e.target instanceof Node && panelRef.current.contains(e.target)) return
+      updateDesktopBounds()
+    }
+
     updateDesktopBounds()
     window.addEventListener('resize', updateDesktopBounds)
-    window.addEventListener('scroll', updateDesktopBounds, true)
+    window.addEventListener('scroll', onScroll, true)
 
     return () => {
       window.removeEventListener('resize', updateDesktopBounds)
-      window.removeEventListener('scroll', updateDesktopBounds, true)
+      window.removeEventListener('scroll', onScroll, true)
     }
-  }, [rendered, align, direction, portal])
+  }, [rendered, align, direction, portal, setDesktopPanelStyle])
 
   // Attach touchstart as non-passive so preventDefault actually works,
   // preventing the synthetic click that would otherwise activate elements beneath

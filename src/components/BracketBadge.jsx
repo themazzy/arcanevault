@@ -64,12 +64,18 @@ export default function BracketBadge({ analysis, bracket, isOverridden, onOverri
       else style.top = Math.min(rect.bottom + 6, window.innerHeight - 12 - maxHeight)
       setPopoverStyle(style)
     }
+    // Scrolling the popover's own content never moves its anchor; skip it so
+    // a scroll there doesn't force a layout and re-render on every frame.
+    const onScroll = (e) => {
+      if (popoverRef.current && e.target instanceof Node && popoverRef.current.contains(e.target)) return
+      updatePosition()
+    }
     updatePosition()
     window.addEventListener('resize', updatePosition)
-    window.addEventListener('scroll', updatePosition, true)
+    window.addEventListener('scroll', onScroll, true)
     return () => {
       window.removeEventListener('resize', updatePosition)
-      window.removeEventListener('scroll', updatePosition, true)
+      window.removeEventListener('scroll', onScroll, true)
     }
   }, [open])
 

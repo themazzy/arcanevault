@@ -354,3 +354,40 @@ describe('useModalKeys overlay stacking', () => {
     expect(modalClose).toHaveBeenCalledTimes(1)
   })
 })
+
+// The panel used to re-measure on every capture-phase scroll — including
+// scrolls of its own option list — and store a fresh style object each time,
+// re-rendering every option per scroll frame. Inner scrolls are now ignored and
+// an unchanged measurement keeps the old object, so neither re-renders.
+describe('ResponsiveMenu scrolling', () => {
+  afterEach(cleanup)
+
+  for (const portal of [false, true]) {
+    it(`does not re-render the options on scroll (portal=${portal})`, () => {
+      let renders = 0
+      render(
+        <ResponsiveMenu
+          title="Scroll menu"
+          portal={portal}
+          trigger={({ toggle }) => <button onClick={toggle}>Open scroll menu</button>}
+        >
+          {() => {
+            renders += 1
+            return <div data-testid="option-list">{Array.from({ length: 40 }, (_, i) => <div key={i}>Option {i}</div>)}</div>
+          }}
+        </ResponsiveMenu>,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open scroll menu' }))
+      const settled = renders
+
+      fireEvent.scroll(screen.getByTestId('option-list'))
+      fireEvent.scroll(screen.getByTestId('option-list'))
+      expect(renders).toBe(settled)
+
+      // Page scroll still re-measures, but nothing moved, so no re-render.
+      fireEvent.scroll(window)
+      expect(renders).toBe(settled)
+    })
+  }
+})
