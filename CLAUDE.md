@@ -426,7 +426,10 @@ Three paths:
   `push_webhook_secret`); without them the trigger does nothing. The secret exists only there:
   send-push checks a caller's header with the service_role-only `verify_push_secret()` RPC.
   Function secret: `FCM_SERVICE_ACCOUNT` (whole JSON). POST `{"check": true}` (with the header)
-  tests Google sign-in and FCM without sending anything. Likes/follows from the same actor on
+  tests Google sign-in and FCM without sending anything; a healthy answer is `google_token: ok`,
+  `fcm_status: 400 INVALID_ARGUMENT` (the dummy token). A 401 with the right secret means
+  PostgREST hasn't seen `verify_push_secret` yet — `notify pgrst, 'reload schema'` (hit on
+  rollout, 2026-12-06, after DDL from the SQL Editor). Likes/follows from the same actor on
   the same deck push at most once an hour, so unlike/like can't spam a phone.
   **`android/app/google-services.json` must ship with the push plugin** — `register()` crashes
   the app on a build without Firebase, so `build-android.yml` refuses to build without the file.
