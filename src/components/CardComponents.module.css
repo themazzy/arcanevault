@@ -1227,6 +1227,45 @@
   overflow-y: auto;
   scrollbar-gutter: stable;
   isolation: isolate;
+  /* The scrollbar sits in the dialog's right padding, in the column under the
+     close button, instead of 22px inside the edge where it ran up behind the X.
+     The negative margin and the padding cancel out, so the content box is
+     where it was. */
+  margin-right: -16px;
+  padding-right: 10px;
+}
+
+/* Blink/WebKit: the track starts below the close button (6px offset + 34px
+   button), so the thumb can never sit on top of it. */
+.detailShell::-webkit-scrollbar { width: 6px; }
+.detailShell::-webkit-scrollbar-track {
+  background: transparent;
+  margin-top: 26px;
+  margin-bottom: 6px;
+}
+.detailShell::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-faint) 40%, transparent);
+  border-radius: 999px;
+}
+.detailShell::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-faint) 70%, transparent);
+}
+/* Firefox has no track margin; a thin neutral bar is the closest it gets.
+   Scoped to browsers without ::-webkit-scrollbar, because Chrome 121+ drops the
+   pseudo-element styling above as soon as scrollbar-color is set. */
+@supports not selector(::-webkit-scrollbar) {
+  .detailShell {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--text-faint) 40%, transparent) transparent;
+  }
+}
+@media (max-width: 900px) {
+  /* The close button grows to 44px here. */
+  .detailShell::-webkit-scrollbar-track { margin-top: 36px; }
+}
+@media (max-width: 600px) {
+  /* Dialog padding drops to 16px; keep the content box unchanged. */
+  .detailShell { margin-right: -10px; padding-right: 4px; }
 }
 
 .detailModal {
