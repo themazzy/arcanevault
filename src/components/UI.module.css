@@ -1358,7 +1358,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   gap: 10px;
-  padding-right: 2px;
 }
 
 .responsiveMenuPanelForceSheet .responsiveMenuAction {
@@ -1446,6 +1445,13 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* A lane for the scrollbar. It used to be drawn over the right edge of the
+     rows (an overlay scrollbar on phones takes no space of its own). The list
+     reaches 6px into the panel's padding and pads itself back by the same
+     amount, so a list that doesn't scroll still sits centred. */
+  margin-right: -6px;
+  padding-right: 6px;
+  scrollbar-width: thin;
 }
 
 .responsiveMenuList::-webkit-scrollbar {
@@ -1686,7 +1692,6 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     gap: 10px;
-    padding-right: 2px;
   }
 
   .responsiveMenuList::-webkit-scrollbar {
