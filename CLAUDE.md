@@ -398,6 +398,25 @@ The tab badge comes from `countActionable()`, which is why proposal state lives 
 
 **There is no per-card "any version" flag.** `folder_cards.trade_any_version` was dropped 2026-08-02 (zero rows had ever set it): the For Trade binder holds *specific owned rows* — an exact print, finish, language and condition — so "I'd trade any printing of this" was a statement about a card the user may not own, wrongly hung off a concrete placement. `trade_note` stays; condition/language remarks are genuinely per-copy. `buildFolderCardInsertRows` in `src/lib/backup.js` ignores the field so pre-drop backup files still restore.
 
+### Phone notifications (Android)
+
+Two paths, both local notifications — there is no FCM push:
+
+- **App open:** `PriceAlertWatcher` checks `card_price_moves` ~6 s after launch and raises any
+  move it has not raised before (`src/lib/nativeNotifications.js`).
+- **App closed:** `@capacitor/background-runner` runs `public/runners/notifications.js` every
+  6 h (`capacitor.config.json`), Android permitting. It reads price moves with the anon key and
+  social activity via `get_notification_digest(notification_key)` — never a session.
+
+The runner has its own JS context and key-value store, and **the only way the app can write that
+store is `BackgroundRunner.dispatchEvent`** — the plugin has no `putKV`. Until 2026-12 the app
+called one, every call failed silently, and the runner never once had a config: no notification was
+ever raised with the app closed. Config travels as `details.config` on the runner's **own scheduled
+event** (`checkNotifications`), never a new event name: the runner ships inside the APK while app
+code ships with the web deploy, and on Android a dispatch to an event the runner doesn't listen for
+never resolves and blocks the thread every plugin call shares. Runner changes therefore need a new
+APK to reach a phone.
+
 ### Age declaration
 
 `MINIMUM_AGE = 16` (`src/lib/ageGate.js`). **GDPR Art 8 sets 16 as the consent age unless the

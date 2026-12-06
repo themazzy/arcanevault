@@ -26,8 +26,38 @@
  * graph and must not import anything.
  */
 
-addEventListener('checkNotifications', async (resolve) => {
+/**
+ * The keys the app may write. Anything else in a config payload is ignored, so
+ * the app cannot accidentally overwrite the runner's own markers.
+ */
+const CONFIG_KEYS = [
+  'bgUrl', 'bgKey', 'bgCurrency', 'bgSymbol',
+  'bgMinPct', 'bgMinValue', 'bgDays', 'bgWatch', 'bgNotifyKey',
+  'bgSeen', 'bgSince',
+]
+
+addEventListener('checkNotifications', async (resolve, reject, args) => {
   try {
+    // The app hands its settings over through this same event, because
+    // dispatchEvent is the only way in: the plugin has no method that writes
+    // this store from the WebView. Until 2026-12 the app called a `putKV` that
+    // does not exist, every call failed silently, and this runner never once
+    // found a config — so no notification was ever raised with the app closed.
+    //
+    // It is this event, not a new one, on purpose. The runner ships in the APK
+    // while the app code ships with the web deploy, so a phone can run new app
+    // code against an old runner. On Android, dispatching an event the runner
+    // has no listener for never resolves, and the dispatch blocks the thread
+    // every plugin call shares. An old runner answers this event by finding no
+    // config and resolving at once.
+    //
+    // It answers with its seen-set, so the app does not buzz a second time
+    // about a move this runner already announced while the app was closed.
+    if (args && args.config) {
+      storeConfig(args.config)
+      return resolve({ seen: kv('bgSeen') })
+    }
+
     const cfg = readConfig()
     if (!cfg) return resolve()
 
@@ -47,6 +77,26 @@ addEventListener('checkNotifications', async (resolve) => {
     resolve()
   }
 })
+
+function storeConfig(config) {
+  for (let i = 0; i < CONFIG_KEYS.length; i++) {
+    const name = CONFIG_KEYS[i]
+    const value = config[name]
+    if (typeof value !== 'string') continue
+    // The seen-set is merged, not replaced: the app only knows what IT raised,
+    // and replacing would forget what this runner raised while it was closed.
+    // An empty string is still a clear (sign-out, phone notifications off).
+    if (name === 'bgSeen' && value) {
+      const merged = toSet(kv('bgSeen'))
+      const incoming = value.split('\n')
+      for (let j = 0; j < incoming.length; j++) if (incoming[j]) merged.add(incoming[j])
+      const all = Array.from(merged)
+      setKV('bgSeen', all.slice(Math.max(0, all.length - 400)).join('\n'))
+      continue
+    }
+    setKV(name, value)
+  }
+}
 
 function readConfig() {
   const url = kv('bgUrl')

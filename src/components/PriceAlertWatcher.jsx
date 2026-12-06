@@ -101,8 +101,13 @@ export default function PriceAlertWatcher() {
         // days too, or it goes stale exactly while nothing prompts a refresh.
         // Cleared rather than skipped when the phone toggle is off, so turning
         // it off actually stops the buzzing.
+        //
+        // Awaited, because the runner answers with what IT has already
+        // announced while the app was closed, and the app must not buzz about
+        // those a second time on open.
+        let runnerSeen = []
         if (phoneEnabled) {
-          syncBackgroundAlerts({
+          runnerSeen = await syncBackgroundAlerts({
             cards,
             settings: {
               price_source: priceSource,
@@ -114,7 +119,8 @@ export default function PriceAlertWatcher() {
             anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY,
             priceOf: await marketPriceLookup(cards, priceSource),
             seenKeys: [...known].filter(k => String(k).startsWith('price:')),
-          }).catch(() => {})
+          }).catch(() => null) ?? []
+          if (cancelled) return
         } else {
           clearBackgroundAlerts().catch(() => {})
         }
@@ -134,7 +140,8 @@ export default function PriceAlertWatcher() {
         // Only the ones that were not already recorded get a phone
         // notification. Without this, every app open would re-buzz about the
         // same move for as long as it stayed inside the look-back window.
-        const fresh = batch.filter(a => !known.has(a.key))
+        const announced = new Set(runnerSeen)
+        const fresh = batch.filter(a => !known.has(a.key) && !announced.has(a.key))
         if (fresh.length && phoneEnabled) {
           await notifyPriceAlerts(fresh, { symbol: historySource(priceSource).symbol })
         }

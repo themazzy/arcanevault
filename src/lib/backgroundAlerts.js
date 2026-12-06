@@ -23,6 +23,48 @@ const KV_KEYS = [
   'bgMinPct', 'bgMinValue', 'bgDays', 'bgWatch', 'bgNotifyKey',
 ]
 
+/**
+ * Must match plugins.BackgroundRunner in capacitor.config.json (a test pins it).
+ *
+ * The config travels as `details.config` on the runner's own scheduled event,
+ * not on an event of its own — see the top of public/runners/notifications.js
+ * for why a new event name would hang every plugin call on an older APK.
+ */
+export const RUNNER_LABEL = 'app.deckloom.notifications'
+export const RUNNER_EVENT = 'checkNotifications'
+
+/**
+ * Writes values into the runner's key-value store.
+ *
+ * The plugin has no method for this; the only way in is dispatchEvent, which
+ * runs the runner script with the payload and lets it write its own store.
+ * Until 2026-12 this called `putKV`, which does not exist: every call rejected
+ * as unimplemented, the catch swallowed it, and the runner never had a config.
+ */
+async function writeRunnerKV(runner, config) {
+  let timer
+  // Belt and braces: the dispatch is a handful of KV writes and answers at
+  // once, but the caller awaits it before raising its own alerts, and a stuck
+  // runner must not cost the user those.
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('background runner timed out')), 5000)
+  })
+  try {
+    return await Promise.race([
+      runner.dispatchEvent({ label: RUNNER_LABEL, event: RUNNER_EVENT, details: { config } }),
+      timeout,
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** The runner's answer to a config write, as a list of seen alert keys. */
+export function runnerSeenKeys(reply) {
+  const blob = typeof reply?.seen === 'string' ? reply.seen : ''
+  return blob.split('\n').filter(Boolean)
+}
+
 let modulePromise = null
 
 // Resolves to the module, not the plugin: a Capacitor plugin Proxy answers
@@ -80,11 +122,15 @@ export function buildWatchlist(cards, minValue, priceOf) {
  * Called whenever the app has the collection to hand. Cheap enough to repeat:
  * it is a handful of string writes, and being up to date matters more than
  * avoiding them.
+ *
+ * Resolves to the alert keys the runner has already raised — empty when the
+ * installed APK's runner predates that reply — or null when nothing was synced
+ * (web, no plugin, or the runner could not be reached).
  */
 export async function syncBackgroundAlerts({ cards, settings, supabaseUrl, anonKey, priceOf, seenKeys }) {
-  if (!isNativeApp()) return false
+  if (!isNativeApp()) return null
   const runner = (await loadModule())?.BackgroundRunner
-  if (!runner || !supabaseUrl || !anonKey) return false
+  if (!runner || !supabaseUrl || !anonKey) return null
 
   const source = historySource(settings?.price_source)
   const minValue = settings?.price_alert_min_value ?? ALERT_DEFAULTS.price_alert_min_value
@@ -104,20 +150,16 @@ export async function syncBackgroundAlerts({ cards, settings, supabaseUrl, anonK
     bgNotifyKey: settings?.notification_key || '',
   }
 
+  // Anything the app has already raised is marked seen for the runner too.
+  // Without this the two paths notify about the same move independently: the
+  // runner keeps its own seen-set and cannot read the notifications table, so
+  // it has no other way to know the app got there first.
+  if (seenKeys?.length) values.bgSeen = seenKeys.slice(-400).join('\n')
+
   try {
-    for (const key of KV_KEYS) {
-      await runner.putKV({ key, value: values[key] })
-    }
-    // Anything the app has already raised is marked seen for the runner too.
-    // Without this the two paths notify about the same move independently: the
-    // runner keeps its own seen-set and cannot read the notifications table, so
-    // it has no other way to know the app got there first.
-    if (seenKeys?.length) {
-      await runner.putKV({ key: 'bgSeen', value: seenKeys.slice(-400).join('\n') })
-    }
-    return true
+    return runnerSeenKeys(await writeRunnerKV(runner, values))
   } catch {
-    return false
+    return null
   }
 }
 
@@ -132,10 +174,11 @@ export async function clearBackgroundAlerts() {
   if (!isNativeApp()) return
   const runner = (await loadModule())?.BackgroundRunner
   if (!runner) return
+  // bgSince too: the next account signed in on this phone must not inherit
+  // the previous one's "already notified up to" marker.
+  const blank = Object.fromEntries([...KV_KEYS, 'bgSeen', 'bgSince'].map(key => [key, '']))
   try {
-    for (const key of [...KV_KEYS, 'bgSeen']) {
-      await runner.putKV({ key, value: '' })
-    }
+    await writeRunnerKV(runner, blank)
   } catch {
     // Nothing to recover — the runner treats missing config as "do nothing".
   }
