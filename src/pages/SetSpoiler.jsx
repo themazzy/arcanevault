@@ -460,7 +460,7 @@ export default function SetSpoilerPage() {
   }, [set])
 
   useEffect(() => {
-    document.title = set ? `${set.name} spoilers — DeckLoom` : 'Set spoilers — DeckLoom'
+    document.title = set ? `${set.name} spoilers | DeckLoom` : 'Set spoilers | DeckLoom'
   }, [set])
 
   const pricedCards = useMemo(() => attachPrices(cards, prices), [cards, prices])

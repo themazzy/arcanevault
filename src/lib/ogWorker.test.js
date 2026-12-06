@@ -65,7 +65,7 @@ describe('renderOgHtml', () => {
 
   it('uses deck-specific title, art image and large summary card', () => {
     const html = renderOgHtml('deck-1', meta)
-    expect(html).toContain('<meta property="og:title" content="Atraxa Superfriends — deckloom.app" />')
+    expect(html).toContain('<meta property="og:title" content="Atraxa Superfriends | DeckLoom" />')
     expect(html).toContain('<meta property="og:image" content="https://cards.scryfall.io/art_crop/x.jpg" />')
     expect(html).toContain('summary_large_image')
     expect(html).toContain('<meta property="og:url" content="https://deckloom.app/d/deck-1" />')
@@ -73,7 +73,7 @@ describe('renderOgHtml', () => {
 
   it('falls back to generic branding and a summary card when the deck is private/not found', () => {
     const html = renderOgHtml('deck-1', null)
-    expect(html).toContain('DeckLoom — MTG Collection Tracker')
+    expect(html).toContain('DeckLoom | MTG collection tracker and deck builder')
     expect(html).toContain('apple-touch-icon.png')
     expect(html).toContain('<meta name="twitter:card" content="summary" />')
     expect(html).not.toContain('summary_large_image')
