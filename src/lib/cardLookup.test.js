@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('./cardSearch', () => ({ searchCardNames: vi.fn() }))
+vi.mock('./scryfall', () => ({ sfGetOrStatus: vi.fn() }))
 
-import { fetchAutocomplete, buildLookupQuery, hasLookupFilters } from './cardLookup'
+import { fetchAutocomplete, buildLookupQuery, hasLookupFilters, fetchLookupPage } from './cardLookup'
 import { searchCardNames } from './cardSearch'
+import { sfGetOrStatus } from './scryfall'
 
 const EMPTY_FILTERS = {
   foil: 'all', colors: [], colorMode: 'identity', rarity: [], typeLine: [],
@@ -32,6 +34,21 @@ describe('buildLookupQuery', () => {
   it('omits the name term entirely when search is empty', () => {
     const q = buildLookupQuery('', { ...EMPTY_FILTERS, rarity: ['rare'] })
     expect(q).toBe('rarity:rare')
+  })
+})
+
+describe('buildLookupQuery with Scryfall syntax', () => {
+  it('sends syntax verbatim instead of anchoring it to name:', () => {
+    expect(buildLookupQuery('t:goblin c:r mv<=2', EMPTY_FILTERS)).toBe('t:goblin c:r mv<=2')
+  })
+
+  it('parenthesises an or-query before ANDing panel filters', () => {
+    const q = buildLookupQuery('t:elf or t:goblin', { ...EMPTY_FILTERS, rarity: ['rare'] })
+    expect(q).toBe('(t:elf or t:goblin) rarity:rare')
+  })
+
+  it('keeps a plain name with a colon on the name path', () => {
+    expect(buildLookupQuery('Circle of Protection: Red', EMPTY_FILTERS)).toBe('name:"Circle of Protection: Red"')
   })
 })
 
@@ -64,5 +81,35 @@ describe('fetchAutocomplete', () => {
     const result = await fetchAutocomplete('   ')
     expect(result).toEqual([])
     expect(searchCardNames).not.toHaveBeenCalled()
+  })
+})
+
+describe('fetchLookupPage', () => {
+  beforeEach(() => { sfGetOrStatus.mockReset() })
+
+  it('returns a page with warnings', async () => {
+    sfGetOrStatus.mockResolvedValue({ ok: true, status: 200, json: {
+      data: [{ id: 'a' }], next_page: 'next', total_cards: 300, warnings: ['Invalid expression "xx:yy" was ignored.'],
+    } })
+    expect(await fetchLookupPage('u')).toEqual({
+      data: [{ id: 'a' }], nextPage: 'next', total: 300, warnings: ['Invalid expression "xx:yy" was ignored.'], error: null,
+    })
+  })
+
+  it('treats 404 as no results, not an error', async () => {
+    sfGetOrStatus.mockResolvedValue({ ok: false, status: 404, json: { details: 'Your query didn’t match any cards.' } })
+    const r = await fetchLookupPage('u')
+    expect(r.data).toEqual([])
+    expect(r.error).toBeNull()
+  })
+
+  it('surfaces Scryfall\'s reason for a rejected query', async () => {
+    sfGetOrStatus.mockResolvedValue({ ok: false, status: 400, json: { details: 'All of your terms were ignored.' } })
+    expect((await fetchLookupPage('u')).error).toBe('All of your terms were ignored.')
+  })
+
+  it('reports an unanswered request separately', async () => {
+    sfGetOrStatus.mockResolvedValue({ ok: false, status: 0 })
+    expect((await fetchLookupPage('u')).error).toMatch(/did not answer/)
   })
 })

@@ -656,6 +656,16 @@ export function BugIcon(p) {
   )
 }
 
+export function HelpIcon(p) {
+  return (
+    <Icon {...p}>
+      <circle cx="8" cy="8" r="6.5" stroke={p.color ?? 'currentColor'} strokeWidth="1.2" />
+      <path d="M6.1 6.2a1.95 1.95 0 0 1 3.8.5c0 1.3-1.9 1.6-1.9 2.9" stroke={p.color ?? 'currentColor'} strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="8" cy="11.6" r="0.8" fill={p.color ?? 'currentColor'} />
+    </Icon>
+  )
+}
+
 export function InfoIcon(p) {
   return (
     <Icon {...p}>

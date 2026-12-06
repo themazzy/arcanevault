@@ -14,6 +14,8 @@ import { putCards } from '../lib/db'
 import { useLongPress } from '../hooks/useLongPress'
 import { ensureCardPrints, getCardPrint, withCardPrint } from '../lib/cardPrints'
 import { applyFilterSort as applyFilterSortCore } from '../lib/filterCore'
+import { hasSearchSyntax, parseSearchQuery } from '../lib/searchSyntax'
+import { SearchSyntaxHelp } from './SearchSyntaxHelp'
 import { buyLinksForCard } from '../lib/buyLinks'
 // The app-wide singleton rather than useQueryClient(): CardDetail renders in a
 // dozen places (including tests) and must not require a provider in its tree.
@@ -1814,6 +1816,9 @@ export function FilterBar({
   mode = 'collection',
   onSearchSubmit,
   onSearchKeyDown,
+  // Called with an example query picked from the syntax help; defaults to
+  // just filling the search box.
+  onSyntaxPick,
   hideActionsMobile = false,
   hideSortFilterMobile = false,
   filterOpen: controlledOpen,
@@ -1850,23 +1855,41 @@ export function FilterBar({
       ? new Set(['pl_desc', 'pl_asc'])
       : new Set()
   const visibleSortOptions = sortOptions.filter(([value]) => !hiddenSorts.has(value))
+  // Owned-card filters evaluate syntax locally and can't answer every Scryfall
+  // keyword — say which terms were dropped rather than silently widening the
+  // result. (Lookup mode sends the query to Scryfall, which reports its own.)
+  const syntaxNotice = useMemo(() => {
+    if (mode === 'lookup' || !hasSearchSyntax(search)) return null
+    const { ignored, errors } = parseSearchQuery(search)
+    const parts = []
+    if (errors.length) parts.push(`Couldn't read ${errors.join(', ')}`)
+    if (ignored.length) parts.push(`Not available for your cards, ignored: ${ignored.join(', ')}`)
+    return parts.length ? parts.join('. ') : null
+  }, [mode, search])
   return (
     <div className={styles.filterWrap}>
       <div className={`${styles.filterBar}${mode === 'lookup' ? ' ' + styles.filterBarLookup : ''}`}>
-        <SearchInput className={styles.searchInput} wrapClassName={styles.searchInputWrap}
-          placeholder="Search cards, sets…"
-          leadingIcon={<SearchIcon size={14} />}
-          name="card-search"
-          value={search} onChange={e => setSearch(e.target.value)}
-          onClear={() => setSearch('')}
-          onKeyDown={e => {
-            onSearchKeyDown?.(e)
-            if (e.defaultPrevented) return
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              onSearchSubmit?.()
-            }
-          }} />
+        <div className={styles.searchRow}>
+          <SearchInput className={styles.searchInput} wrapClassName={styles.searchInputWrap}
+            placeholder={mode === 'lookup' ? 'Card name or t:creature c:r mv<=3' : 'Search cards, sets, or t:creature…'}
+            leadingIcon={<SearchIcon size={14} />}
+            name="card-search"
+            value={search} onChange={e => setSearch(e.target.value)}
+            onClear={() => setSearch('')}
+            onKeyDown={e => {
+              onSearchKeyDown?.(e)
+              if (e.defaultPrevented) return
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                onSearchSubmit?.()
+              }
+            }} />
+          <SearchSyntaxHelp
+            context={mode === 'lookup' ? 'scryfall' : 'collection'}
+            className={styles.syntaxHelpBtn}
+            onPick={onSyntaxPick || setSearch}
+          />
+        </div>
         <div className={`${styles.filterSortGroup}${hideSortFilterMobile ? ' ' + styles.filterSortGroupHideMobile : ''}`}>
           <select className={styles.filterSelect} name="card-sort" value={sort} onChange={e => setSort(e.target.value)}>
             {visibleSortOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -1917,6 +1940,10 @@ export function FilterBar({
           )}
         </div>
       </div>
+
+      {syntaxNotice && (
+        <div className={styles.syntaxNotice} role="status">{syntaxNotice}</div>
+      )}
 
       {open && (
         <div className={styles.filterBackdrop} onClick={() => setOpen(false)} />

@@ -135,6 +135,8 @@ async function runScryfallRequest(fn, { minDelayMs = DELAY_MS, retries = 3 } = {
  * rate-limited request into a confident "zero results".
  *
  * Returns { ok, status, json? }. `status: 0` means the request never completed.
+ * A non-OK response still carries `json` when the body parsed (Scryfall's
+ * error object), so callers can show its `details`.
  */
 export async function sfGetOrStatus(url, opts = {}) {
   try {
@@ -150,7 +152,13 @@ export async function sfGetOrStatus(url, opts = {}) {
       opts.retries != null ? { retries: opts.retries } : undefined,
     )
     if (!res) return { ok: false, status: 0 }
-    if (!res.ok) return { ok: false, status: res.status }
+    if (!res.ok) {
+      // Scryfall's error object ({ details, warnings }) — a 400 on a search
+      // carries the human-readable reason the query was rejected.
+      let json = null
+      try { json = await res.json() } catch { /* not JSON, or no body */ }
+      return { ok: false, status: res.status, json }
+    }
     return { ok: true, status: res.status, json: await res.json() }
   } catch (err) {
     console.warn('[SF] sfGet failed', url, err?.message || err)

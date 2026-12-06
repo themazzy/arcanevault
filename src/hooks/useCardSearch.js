@@ -1,11 +1,14 @@
 import { useCallback, useRef, useState } from 'react'
 import { searchCards, makeDebouncer } from '../lib/deckBuilderApi'
+import { hasSearchSyntax, isIncompleteSyntax } from '../lib/searchSyntax'
 
 /**
  * Debounced Supabase card search for the deck-builder Add Cards panel.
  *
  * State surface:
  *   query, results, loading, hasMore, page, error
+ *   errorMessage — Scryfall's reason when a syntax query was rejected
+ *   warnings     — Scryfall's notes on terms it ignored
  *   handleInput(q) — debounced; updates query and triggers page-1 fetch
  *   loadMore()    — fetches the next page and appends
  *
@@ -19,6 +22,8 @@ export function useCardSearch({ debounceMs = 350, priceSource = 'cardmarket_tren
   const [hasMore, setHasMore] = useState(false)
   const [page,    setPage]    = useState(1)
   const [error,   setError]   = useState(false)
+  const [errorMessage, setErrorMessage] = useState(null)
+  const [warnings, setWarnings] = useState([])
 
   const debounce  = useRef(makeDebouncer(debounceMs))
   const requestId = useRef(0)
@@ -27,6 +32,7 @@ export function useCardSearch({ debounceMs = 350, priceSource = 'cardmarket_tren
     const id = ++requestId.current
     setLoading(true)
     setError(false)
+    setErrorMessage(null)
     // searchCards normally reports RPC failure as `{ error: true }` rather
     // than throwing, but it can still reject — a fetch rejection (offline,
     // DNS, aborted connection) surfaces that way. Without this catch the
@@ -35,12 +41,13 @@ export function useCardSearch({ debounceMs = 350, priceSource = 'cardmarket_tren
     // anything the user can act on. The search RPC has been measured hitting
     // its statement timeout in production, so this path is reachable.
     try {
-      const { cards, hasMore: more, error: err } = await searchCards({ query: q, page: p, priceSource })
+      const { cards, hasMore: more, error: err, errorMessage: msg, warnings: warn } = await searchCards({ query: q, page: p, priceSource })
       if (id !== requestId.current) return
       setPage(p)
       setResults(prev => p === 1 ? cards : [...prev, ...cards])
       setHasMore(more)
-      if (err) setError(true)
+      setWarnings(warn || [])
+      if (err) { setError(true); setErrorMessage(msg || null) }
     } catch {
       if (id !== requestId.current) return
       // Leave page/results as they are: on a load-more failure the already
@@ -55,6 +62,7 @@ export function useCardSearch({ debounceMs = 350, priceSource = 'cardmarket_tren
 
   const handleInput = useCallback((q) => {
     const shouldSearch = q.trim().length >= 2
+      && !(hasSearchSyntax(q) && isIncompleteSyntax(q))
     // A query owns its result list. Clear the previous query immediately and
     // invalidate any in-flight response so stale cards cannot flash back while
     // the new debounced request is waiting to start.
@@ -64,6 +72,8 @@ export function useCardSearch({ debounceMs = 350, priceSource = 'cardmarket_tren
     setHasMore(false)
     setPage(1)
     setError(false)
+    setErrorMessage(null)
+    setWarnings([])
     setLoading(shouldSearch)
     debounce.current(() => {
       if (shouldSearch) search(q, 1)
@@ -74,5 +84,5 @@ export function useCardSearch({ debounceMs = 350, priceSource = 'cardmarket_tren
     search(query, page + 1)
   }, [query, page, search])
 
-  return { query, results, loading, hasMore, page, error, handleInput, loadMore }
+  return { query, results, loading, hasMore, page, error, errorMessage, warnings, handleInput, loadMore }
 }

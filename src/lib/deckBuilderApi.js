@@ -11,6 +11,8 @@ import { sfGet, sfUrl, getImageUri } from './scryfall'
 import { getProdAppUrl } from './publicUrl'
 import { sb } from './supabase'
 import { legalPartnerQuery } from './commanderPartners'
+import { hasSearchSyntax } from './searchSyntax'
+import { fetchLookupPage } from './cardLookup'
 import {
   fetchDeckBuilderDisplayPrintings,
   fetchPrintingsByName,
@@ -197,9 +199,63 @@ const sfFetch = sfGet
  */
 const DECK_SEARCH_PAGE_SIZE = 40
 
+// Scryfall-syntax searches page through Scryfall's own 175-card pages; this
+// holds what has been fetched per query so our 40-card pages can be cut from
+// it without refetching. Small and short-lived: only the last few queries.
+const _syntaxSearchCache = new Map()
+const SYNTAX_CACHE_MAX = 4
+
+async function searchCardsBySyntax(query, page, priceSource) {
+  let entry = _syntaxSearchCache.get(query)
+  if (!entry || page === 1) {
+    entry = {
+      cards: [],
+      names: new Set(),
+      next: `${SF}/cards/search?q=${encodeURIComponent(query)}&order=edhrec&unique=cards`,
+      warnings: [],
+    }
+    _syntaxSearchCache.delete(query)
+    _syntaxSearchCache.set(query, entry)
+    while (_syntaxSearchCache.size > SYNTAX_CACHE_MAX) {
+      _syntaxSearchCache.delete(_syntaxSearchCache.keys().next().value)
+    }
+  }
+  const need = page * DECK_SEARCH_PAGE_SIZE + 1
+  while (entry.cards.length < need && entry.next) {
+    const res = await fetchLookupPage(entry.next)
+    if (res.error) return { cards: [], hasMore: false, error: true, errorMessage: res.error }
+    // One row per card name: the builder adds by name, and the display-printing
+    // overlay below keys on it — `unique:prints` would otherwise collide.
+    for (const card of res.data) {
+      const key = (card.name || '').toLowerCase()
+      if (!key || entry.names.has(key)) continue
+      entry.names.add(key)
+      entry.cards.push(card)
+    }
+    entry.next = res.nextPage
+    entry.warnings = res.warnings
+  }
+  const start = (page - 1) * DECK_SEARCH_PAGE_SIZE
+  const pageCards = entry.cards.slice(start, start + DECK_SEARCH_PAGE_SIZE)
+  let displayByName = new Map()
+  try {
+    const displayCards = await fetchDeckBuilderDisplayPrintings(pageCards.map(card => card.name), { priceSource })
+    displayByName = new Map(displayCards.map(card => [card.requested_name.toLowerCase(), card]))
+  } catch { /* Price/image enrichment is best-effort; the Scryfall card still renders. */ }
+  return {
+    cards: pageCards.map(card => mergeDisplayPrinting(card, displayByName.get(card.name.toLowerCase()))),
+    hasMore: entry.cards.length > start + DECK_SEARCH_PAGE_SIZE || !!entry.next,
+    warnings: entry.warnings,
+  }
+}
+
 export async function searchCards({ query = '', page = 1, priceSource = 'cardmarket_trend' } = {}) {
   const trimmedQuery = query.trim()
   if (trimmedQuery.length < 2) return { cards: [], hasMore: false }
+
+  // Scryfall syntax ("t:goblin c:r mv<=2") goes to Scryfall, which understands
+  // every keyword; plain names stay on our own oracle_cards RPC.
+  if (hasSearchSyntax(trimmedQuery)) return searchCardsBySyntax(trimmedQuery, page, priceSource)
 
   const safePage = Math.max(1, Number.parseInt(page, 10) || 1)
   const { data, error } = await sb.rpc('search_deck_builder_cards', {

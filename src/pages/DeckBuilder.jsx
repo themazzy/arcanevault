@@ -28,6 +28,7 @@ import styles from './DeckBuilder.module.css'
 import { useBottomBarClearance, MOBILE_TOOLBAR_HEIGHT, DECK_TOOLBAR_QUERY } from '../components/bottomBarClearance'
 import uiStyles from '../components/UI.module.css'
 import { Button, ConfirmModal, ResponsiveMenu, Select, Modal, SearchInput } from '../components/UI'
+import { SearchSyntaxHelp } from '../components/SearchSyntaxHelp'
 import { useToast } from '../components/ToastContext'
 import PromptDialog from '../components/PromptDialog'
 import { CardDetail } from '../components/CardComponents'
@@ -858,6 +859,8 @@ export default function DeckBuilderPage() {
     hasMore:     searchHasMore,
     page:        searchPage,
     error:       searchError,
+    errorMessage: searchErrorMessage,
+    warnings:    searchWarnings,
     handleInput: handleSearchInput,
     loadMore:    loadMoreSearch,
   } = useCardSearch({ priceSource: price_source })
@@ -6165,19 +6168,23 @@ export default function DeckBuilderPage() {
                 value={searchQuery}
                 onChange={e => handleSearchInput(e.target.value)}
                 onClear={() => handleSearchInput('')}
-                placeholder="Search cards to add..."
+                placeholder="Card name, or t:creature c:g mv<=3"
               />
+              <SearchSyntaxHelp context="scryfall" className={styles.searchSyntaxHelp} onPick={handleSearchInput} />
             </div>
             <div className={styles.searchResults}>
               {searchLoading && searchPage === 1 && <div className={styles.searchEmpty}>Searching...</div>}
               {!searchLoading && searchError && (
-                <div className={styles.searchEmpty}>Card search is unavailable. Try again in a moment.</div>
+                <div className={styles.searchEmpty}>{searchErrorMessage || 'Card search is unavailable. Try again in a moment.'}</div>
+              )}
+              {!searchLoading && !searchError && searchWarnings.length > 0 && (
+                <div className={styles.searchWarning}>{searchWarnings.join(' ')}</div>
               )}
               {!searchLoading && !searchError && searchResults.length === 0 && searchQuery.trim().length >= 2 && (
                 <div className={styles.searchEmpty}>No cards found.</div>
               )}
               {!searchLoading && !searchError && searchResults.length === 0 && searchQuery.trim().length < 2 && (
-                <div className={styles.searchEmpty}>Search by card name.</div>
+                <div className={styles.searchEmpty}>Search by card name, or use Scryfall syntax (tap ? for keywords).</div>
               )}
               {searchResults.map(c => (
                 <SearchResultRow

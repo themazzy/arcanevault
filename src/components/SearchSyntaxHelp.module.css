@@ -1,0 +1,237 @@
+/* ── Trigger: the small "?" beside a search box ─────────────────────────────── */
+.trigger {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--s-border2);
+  background: var(--s1);
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s, transform 0.08s var(--ease-out);
+}
+.trigger:hover {
+  color: var(--gold);
+  border-color: var(--border-hi);
+}
+.trigger:focus-visible {
+  outline: 1px solid var(--border-hi);
+  outline-offset: 2px;
+}
+.trigger:active {
+  transform: scale(var(--press-scale));
+}
+
+/* ── Dialog ─────────────────────────────────────────────────────────────────── */
+/* Fixed size from CSS (autoHeight={false}): the filter box changes the content
+   height on every keystroke, and a dialog that resizes under the pointer is
+   worse than one whose list scrolls. */
+.modal {
+  width: min(720px, 96vw);
+  height: min(760px, calc(100dvh - 40px));
+}
+
+.body {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.title {
+  font-family: var(--font-display);
+  font-size: var(--font-lg);
+  letter-spacing: 0.06em;
+  color: var(--gold);
+  margin: 0 0 6px;
+  text-transform: uppercase;
+}
+
+.intro {
+  margin: 0 0 12px;
+  color: var(--text-dim);
+  font-size: var(--font-md);
+  line-height: 1.45;
+}
+
+.filterWrap {
+  margin-bottom: 10px;
+}
+.filterWrap .filterInput {
+  width: 100%;
+  height: var(--control-height);
+  background: var(--bg2);
+  border: 1px solid var(--s-border2);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--font-md);
+}
+.filterWrap .filterInput:focus-visible {
+  border-color: var(--border-hi);
+}
+
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.section {
+  padding: 12px 0;
+  border-top: 1px solid var(--s-border);
+}
+.section:first-child {
+  border-top: none;
+  padding-top: 4px;
+}
+
+.sectionTitle {
+  composes: labelLg from '../styles/typography.module.css';
+  color: var(--gold-dim);
+  font-family: var(--font-display);
+  margin: 0 0 8px;
+}
+
+.sectionNote {
+  margin: -2px 0 10px;
+  color: var(--text-faint);
+  font-size: var(--font-sm);
+  line-height: 1.4;
+}
+
+.entry {
+  padding: 8px 0;
+}
+.entry + .entry {
+  border-top: 1px dashed var(--s-border0);
+}
+
+.entryHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 6px;
+}
+
+.keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--font-sm);
+  line-height: 1;
+  color: var(--gold);
+  background: var(--s2);
+  border-radius: var(--radius-xs);
+  padding: 4px 6px;
+}
+
+.entryDesc {
+  color: var(--text-dim);
+  font-size: var(--font-md);
+  line-height: 1.4;
+}
+
+.examples {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+}
+
+.example {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--s-border);
+  background: var(--s1);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.exampleBtn {
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.08s var(--ease-out);
+}
+.exampleBtn:hover {
+  border-color: var(--border-hi);
+  background: var(--s2);
+}
+.exampleBtn:focus-visible {
+  outline: 1px solid var(--border-hi);
+  outline-offset: 2px;
+}
+.exampleBtn:active {
+  transform: scale(var(--press-scale));
+}
+
+.exampleCode {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--font-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.exampleDesc {
+  font-size: var(--font-sm);
+  color: var(--text-faint);
+}
+
+.ops {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 4px 12px;
+}
+
+.opRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--font-sm);
+  color: var(--text-dim);
+}
+
+.opCode {
+  flex: none;
+  min-width: 42px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--gold);
+  white-space: pre;
+}
+
+.empty {
+  color: var(--text-faint);
+  font-size: var(--font-md);
+  margin: 16px 0;
+}
+
+.fullLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 4px;
+  color: var(--gold);
+  font-size: var(--font-md);
+  text-decoration: none;
+}
+.fullLink:hover {
+  text-decoration: underline;
+}
+.fullLink:focus-visible {
+  outline: 1px solid var(--border-hi);
+  outline-offset: 2px;
+}
