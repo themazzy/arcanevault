@@ -904,6 +904,21 @@ function anyStoredImageUrl(imgs) {
   return (imgs && (imgs.normal || imgs.large || imgs.small || imgs.png || imgs.art_crop || imgs.border_crop)) || null
 }
 
+/**
+ * The large artwork CardDetail shows for one face of a card. Shared with the
+ * Prev/Next neighbour preload (`cardPeek`), which has to warm exactly the URL
+ * the modal will ask for or the preload is wasted. Returns null for a back
+ * face the entry holds no image for.
+ */
+export function cardDetailImageUrl(sfCard, face = 0) {
+  if (!sfCard) return null
+  const faceImgs = sfCard.card_faces?.[face]?.image_uris
+  if (faceImgs) return faceImgs.large || scryfallImageAtSize(anyStoredImageUrl(faceImgs), 'large')
+  // A back face this entry has no image for: let the caller try another
+  // source before settling on the front.
+  return face > 0 ? null : getImageUri(sfCard, 'large')
+}
+
 export function getImageUri(sfCard, size = 'normal') {
   if (!sfCard) return null
   const imgs = sfCard.image_uris || sfCard.card_faces?.[0]?.image_uris

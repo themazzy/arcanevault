@@ -1,19 +1,29 @@
 import { useCallback, useMemo, useState } from 'react'
-import { getImageUri, scryfallImageAtSize } from '../lib/scryfall'
+import { cardDetailImageUrl, getImageUri, scryfallImageAtSize } from '../lib/scryfall'
 
 const EMPTY_ORDER = []
 
 /**
  * Thumbnail data for the detail modal's side rails, which show a sliver of the
- * adjacent card. Returns null for a card with no image so the rail falls back
- * to a plain arrow rather than a broken tile.
+ * adjacent card. `image` is null for a card with no image so the rail falls
+ * back to a plain arrow rather than a broken tile.
+ *
+ * `preload` is what the modal warms while the current card is showing: the
+ * printing to fetch and the exact large image it will display, so a Prev/Next
+ * step usually lands with everything already cached.
  */
 export function cardPeek(card, sfCard) {
   if (!card) return null
   const image = getImageUri(sfCard, 'small')
     || scryfallImageAtSize(card.image_uri || null, 'small')
     || null
-  return { name: card.name || '', image }
+  const preload = {
+    scryfall_id: card.scryfall_id || null,
+    set_code: card.set_code || null,
+    collector_number: card.collector_number || null,
+    image: cardDetailImageUrl(sfCard, 0) || scryfallImageAtSize(card.image_uri || null, 'large') || null,
+  }
+  return { name: card.name || '', image, preload }
 }
 
 function sameOrder(a, b) {

@@ -333,4 +333,43 @@ describe('CardDetail', () => {
       expect.objectContaining({ purchase_price: 12.5 }),
     ]))
   })
+
+  // Prev/Next swaps the card prop in place. The previous card's fetched data
+  // must never render against the new card, and the text waits for the full
+  // card so it changes once rather than cached-then-full.
+  describe('stepping to a card whose data is still loading', () => {
+    const CARD_A = { ...CARD, id: 'step-a', set_code: 'stpa', collector_number: '7' }
+    const CARD_B = { ...CARD, id: 'step-b', name: 'Second Card', set_code: 'stpb', collector_number: '8' }
+    const FULL_A = { ...SF_CARD, oracle_text: 'Text of the first card.', flavor_text: 'Flavor of the first card.' }
+
+    it('hides the hero until the new card is in, and never shows the previous card', async () => {
+      let resolveB
+      vi.stubGlobal('fetch', vi.fn(url => (String(url).includes('/stpa/')
+        ? Promise.resolve({ ok: true, json: async () => FULL_A })
+        : new Promise(resolve => { resolveB = resolve }))))
+
+      const { container, rerender } = render(<Detail card={CARD_A} />)
+      await screen.findByText('Flavor of the first card.')
+      const hero = () => container.querySelector('[class*="detailHero"]')
+      expect(hero().className).not.toMatch(/detailHeroPending/)
+
+      rerender(<Detail card={CARD_B} sfCard={{ ...SF_CARD, name: 'Second Card' }} />)
+      expect(screen.queryByText('Flavor of the first card.')).toBe(null)
+      expect(screen.queryByText('Text of the first card.')).toBe(null)
+      expect(hero().className).toMatch(/detailHeroPending/)
+
+      resolveB({ ok: true, json: async () => ({ ...SF_CARD, name: 'Second Card', flavor_text: 'Flavor of the second card.' }) })
+      await screen.findByText('Flavor of the second card.')
+      expect(hero().className).not.toMatch(/detailHeroPending/)
+    })
+
+    it('shows what it has once the wait runs out', async () => {
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+      const { container } = render(<Detail card={{ ...CARD, id: 'slow', set_code: 'slow', collector_number: '1' }} />)
+      const hero = () => container.querySelector('[class*="detailHero"]')
+      expect(hero().className).toMatch(/detailHeroPending/)
+      await waitFor(() => expect(hero().className).not.toMatch(/detailHeroPending/), { timeout: 1500 })
+      expect(screen.getByText('A card used to verify conditional detail rendering.')).toBeTruthy()
+    })
+  })
 })

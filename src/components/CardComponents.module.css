@@ -1469,6 +1469,12 @@
 
 /* ── Step transition ───────────────────────────────────────────────────────
    Only the artwork and card text move; the dialog frame stays where it is. */
+/* Until the card's data and artwork are both in (CardDetail's `revealed`), the
+   text and image stay hidden so they appear together. The art frame and the
+   stepper stay, so the dialog keeps its shape and Prev/Next keep working. */
+.detailHeroPending .detailCardImg,
+.detailHeroPending .imgPlaceholder,
+.detailHeroPending .detailSummary { visibility: hidden; }
 .detailHeroStepNext { animation: detailStepNext 0.24s cubic-bezier(0.2, 0, 0, 1) both; }
 .detailHeroStepPrev { animation: detailStepPrev 0.24s cubic-bezier(0.2, 0, 0, 1) both; }
 

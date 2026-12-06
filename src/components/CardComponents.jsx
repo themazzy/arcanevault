@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { formatAttractionLights } from '../lib/attractions'
-import { getImageUri, getPrice, formatPrice, getScryfallKey } from '../lib/scryfall'
+import { cardDetailImageUrl, getImageUri, getPrice, formatPrice, getScryfallKey } from '../lib/scryfall'
 import CardImg from './CardImg'
 import { Modal, Badge, Button, Input, ResponsiveMenu, Select, SearchInput } from './UI'
 import { ValueSkeleton } from './Skeletons'
@@ -52,10 +52,10 @@ const SHARE_GRID_IMG_W = 168
 // `.printingImgGrid` in the same stylesheet.
 const PRINTING_TILE_W = 120
 
-// Build full-size Scryfall image URL directly from scryfall_id
-function scryfallLargeUrl() {
-  return null
-}
+// How long CardDetail holds a card's artwork and text back so they arrive
+// together (see `revealed`). Long enough for a cached or quick Scryfall
+// answer, short enough that a slow network still shows the card promptly.
+const HERO_WAIT_MS = 700
 
 // ── CardGrid ──────────────────────────────────────────────────────────────────
 function CardItem({ card, sfCard, selectMode, isSelected, totalQty, onSelect, onToggleSelect, onEnterSelectMode, onAdjustQty, splitState, loading }) {
@@ -483,10 +483,22 @@ async function fetchPrintingLanguages(setCode, collectorNumber) {
 
 // Fetch full card data from Scryfall — by scryfall_id if available, else by set+collector_number
 const _fullCardCache = {}
-async function fetchFullCard(scryfallId, setCode, collectorNumber) {
+const _fullCardInFlight = new Map()
+
+// Concurrent calls for one card share a request: the modal preloads the Prev/
+// Next neighbours, and stepping onto one mid-preload must not fetch it twice.
+function fetchFullCard(scryfallId, setCode, collectorNumber) {
   const cacheKey = scryfallId || `${setCode}-${collectorNumber}`
-  if (!cacheKey) return null
-  if (_fullCardCache[cacheKey]) return _fullCardCache[cacheKey]
+  if (!cacheKey) return Promise.resolve(null)
+  if (_fullCardCache[cacheKey]) return Promise.resolve(_fullCardCache[cacheKey])
+  if (_fullCardInFlight.has(cacheKey)) return _fullCardInFlight.get(cacheKey)
+  const request = requestFullCard(scryfallId, setCode, collectorNumber, cacheKey)
+    .finally(() => _fullCardInFlight.delete(cacheKey))
+  _fullCardInFlight.set(cacheKey, request)
+  return request
+}
+
+async function requestFullCard(scryfallId, setCode, collectorNumber, cacheKey) {
   try {
     const url = scryfallId
       ? `https://api.scryfall.com/cards/${scryfallId}`
@@ -564,7 +576,6 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
   // tab (Legality in the deck builder, Prices elsewhere). The Card tab is gone —
   // its oracle text / stats now live beside the image, visible on every tab.
   const [activeTab, setActiveTab] = useState(readOnly ? readOnlyDefaultTab : 'collection')
-  const [face, setFace] = useState(0)
 
   useEffect(() => {
     const prev = document.body.style.overflow
@@ -572,9 +583,21 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
     return () => { document.body.style.overflow = prev }
   }, [])
 
-  const [fullCard, setFullCard] = useState(null)
+  // Everything fetched per printing is tagged with the printing it belongs
+  // to, so after a Prev/Next step nothing from the previous card is ever
+  // rendered against the new one (it used to be, for a frame or more, and a
+  // late image load could even put the previous card's art back).
+  const printKey = `${card.scryfall_id || ''}|${card.set_code || ''}|${card.collector_number || ''}`
+  const [fullState, setFullState] = useState({ key: null, data: null })
+  const fullCard = fullState.key === printKey ? fullState.data : null
+  const loadingFull = fullState.key !== printKey
+  const [faceState, setFaceState] = useState({ key: printKey, face: 0 })
+  const face = faceState.key === printKey ? faceState.face : 0
+  const setFace = update => setFaceState(prev => {
+    const current = prev.key === printKey ? prev.face : 0
+    return { key: printKey, face: typeof update === 'function' ? update(current) : update }
+  })
   const [rulings, setRulings] = useState(null)
-  const [loadingFull, setLoadingFull] = useState(false)
 
   const [editQty, setEditQty] = useState(
     currentFolderId && card._folder_qty != null ? card._folder_qty : card.qty
@@ -595,23 +618,29 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
   const [flipPhase, setFlipPhase] = useState('idle')
   const flipTimers = useRef([])
 
-  const cachedImg = sfCard?.card_faces?.[face]?.image_uris
-    ? (sfCard.card_faces[face].image_uris.normal || sfCard.card_faces[face].image_uris.small || null)
-    : getImageUri(sfCard, 'normal')
-  const fullImg = fullCard?.card_faces?.[face]?.image_uris
-    ? (fullCard.card_faces[face].image_uris.large || fullCard.card_faces[face].image_uris.normal || fullCard.card_faces[face].image_uris.small || null)
-    : (getImageUri(fullCard, 'large') || getImageUri(fullCard, 'normal') || scryfallLargeUrl(card.scryfall_id))
-  const [img, setImg] = useState(cachedImg)
-  const [imgLoaded, setImgLoaded] = useState(false)
-
+  // One image URL per face, decided up front. It used to start on the cached
+  // 'normal' image and swap to the fetched 'large' one, so every open and
+  // every step showed the artwork two or three times over. The cached entry
+  // can name the large image itself (card_prints stores the normal URL and the
+  // size is derivable), so this rarely waits on the Scryfall fetch.
+  const img = cardDetailImageUrl(sfCard, face)
+    || cardDetailImageUrl(fullCard, face)
+    || getImageUri(fullCard || sfCard, 'large')
+    || null
+  const [loadedImg, setLoadedImg] = useState(null)
   useEffect(() => {
-    setImg(cachedImg)
-    setImgLoaded(false)
-    if (!fullImg) return
+    if (!img) return
+    let cancelled = false
     const image = new Image()
-    image.onload = () => { setImg(fullImg); setImgLoaded(true) }
-    image.src = fullImg
-  }, [cachedImg, fullImg])
+    const done = () => { if (!cancelled) setLoadedImg(img) }
+    image.src = img
+    // decode() rather than onload, so the first paint doesn't stall on decoding
+    // a 672x936 JPEG either. It rejects on a broken image, which also counts
+    // as done: the <img> then shows its own broken state rather than nothing.
+    if (typeof image.decode === 'function') image.decode().then(done, done)
+    else { image.onload = done; image.onerror = done }
+    return () => { cancelled = true }
+  }, [img])
 
   useEffect(() => () => { flipTimers.current.forEach(clearTimeout) }, [])
 
@@ -673,15 +702,55 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
   }, [onNavigate, step])
 
   useEffect(() => {
-    setFace(0)
-    setFullCard(null)
     setRulings(null)
-    setLoadingFull(true)
+    let cancelled = false
     fetchFullCard(card.scryfall_id, card.set_code, card.collector_number).then(data => {
-      setFullCard(data)
-      setLoadingFull(false)
+      if (!cancelled) setFullState({ key: printKey, data })
     })
-  }, [card.scryfall_id, card.set_code, card.collector_number])
+    return () => { cancelled = true }
+  }, [printKey])  // eslint-disable-line react-hooks/exhaustive-deps -- printKey is built from these three fields
+
+  // The artwork and the card text are revealed together, once both the full
+  // card and its image are in, so a step lands as one change rather than text
+  // and art each re-rendering two or three times. HERO_WAIT_MS bounds the wait:
+  // past it the hero shows what it has and the rest fills in.
+  const [timedOutKey, setTimedOutKey] = useState(null)
+  useEffect(() => {
+    const timer = setTimeout(() => setTimedOutKey(cardIdentity), HERO_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [cardIdentity])
+  const heroReady = (!loadingFull && (!img || loadedImg === img)) || timedOutKey === cardIdentity
+  // Latched per card: flipping to a face whose image is still loading must not
+  // hide the whole hero again.
+  const [revealedKey, setRevealedKey] = useState(null)
+  if (heroReady && revealedKey !== cardIdentity) setRevealedKey(cardIdentity)
+  const revealed = heroReady || revealedKey === cardIdentity
+
+  // Warm the neighbours once this card is showing, so the next step usually
+  // finds its data and image already cached and lands immediately.
+  const prevPreload = navPrev?.preload || null
+  const nextPreload = navNext?.preload || null
+  const preloadKey = [prevPreload, nextPreload]
+    .map(p => (p ? `${p.scryfall_id || ''}|${p.set_code || ''}|${p.collector_number || ''}|${p.image || ''}` : ''))
+    .join('~')
+  useEffect(() => {
+    if (!revealed) return
+    for (const p of [nextPreload, prevPreload]) {
+      if (!p) continue
+      if (p.scryfall_id || (p.set_code && p.collector_number)) {
+        fetchFullCard(p.scryfall_id, p.set_code, p.collector_number)
+      }
+      if (p.image) new Image().src = p.image
+    }
+  }, [revealed, preloadKey])  // eslint-disable-line react-hooks/exhaustive-deps -- preloadKey covers both preloads
+
+  // The back face's art, so Flip Face doesn't flip onto an empty frame.
+  const backImg = revealed && Array.isArray(fullCard?.card_faces) && fullCard.card_faces.length > 1
+    ? (cardDetailImageUrl(sfCard, 1) || cardDetailImageUrl(fullCard, 1))
+    : null
+  useEffect(() => {
+    if (backImg) new Image().src = backImg
+  }, [backImg])
 
   useEffect(() => {
     if (activeTab !== 'rulings' || rulings !== null) return
@@ -971,7 +1040,7 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
             slide-in; `both` fill keeps the finished state until the class goes. */}
         <div
           key={cardIdentity}
-          className={`${styles.detailHero}${stepDir === 1 ? ' ' + styles.detailHeroStepNext : stepDir === -1 ? ' ' + styles.detailHeroStepPrev : ''}`}
+          className={`${styles.detailHero}${!revealed ? ' ' + styles.detailHeroPending : stepDir === 1 ? ' ' + styles.detailHeroStepNext : stepDir === -1 ? ' ' + styles.detailHeroStepPrev : ''}`}
           onAnimationEnd={e => { if (e.target === e.currentTarget) setStepDir(0) }}
         >
           <div className={styles.detailArtCol}>
@@ -981,7 +1050,6 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
                     className={`${styles.detailCardImg} ${flipPhase === 'out' ? styles.cardFlipOut : flipPhase === 'in' ? styles.cardFlipIn : ''}`}
                     src={img}
                     alt={card.name}
-                    style={{ opacity: imgLoaded || img === cachedImg ? 1 : 0.7 }}
                   />
                 : <div className={styles.imgPlaceholder}>{card.name}</div>}
             </div>
