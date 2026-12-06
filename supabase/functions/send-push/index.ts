@@ -2,7 +2,7 @@
 //
 // Called by the database, never by a browser: private.push_on_notification()
 // posts { notification_id } through pg_net the moment a like, comment, follow
-// or trade notification row is written (migration 20261206120000).
+// or trade notification row is written (migration 20261206113500).
 //
 // Deployed with verify_jwt = false because the caller is pg_net, which has no
 // user JWT. The x-push-secret header is what authenticates it instead: the

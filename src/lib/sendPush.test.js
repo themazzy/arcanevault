@@ -112,7 +112,7 @@ describe('service-account sign-in', () => {
 })
 
 describe('the database trigger', () => {
-  const sql = readFileSync(resolve(process.cwd(), 'supabase/migrations/20261206120000_push_notifications.sql'), 'utf8')
+  const sql = readFileSync(resolve(process.cwd(), 'supabase/migrations/20261206113500_push_notifications.sql'), 'utf8')
 
   it('fires for exactly the types send-push will deliver', () => {
     const when = sql.match(/when \(new\.type in \(([^)]*)\)\)/)[1]

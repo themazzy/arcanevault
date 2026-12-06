@@ -8,7 +8,7 @@ import { clearBackgroundAlerts } from './backgroundAlerts'
  *
  * Likes, comments, follows and trade activity are written by server triggers,
  * which also hand the row to the send-push Edge Function (migration
- * 20261206120000). This module's only job is to tell the server where this
+ * 20261206113500). This module's only job is to tell the server where this
  * phone is: it registers the FCM token against the signed-in account, and
  * takes it away again when notifications are switched off or the user signs
  * out.
