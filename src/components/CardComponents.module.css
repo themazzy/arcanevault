@@ -120,8 +120,22 @@
   .filterBarActionsHideMobile { display: none !important; }
   .filterSortGroupHideMobile { display: none !important; }
 }
+/* Search box + its syntax-help "?" travel together as one flex/grid child. */
+.searchRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .searchInputWrap {
   min-width: 0;
+}
+.syntaxNotice {
+  margin: -12px 0 14px;
+  font-size: var(--font-sm);
+  color: var(--orange);
+  line-height: 1.4;
 }
 .searchInput {
   flex: 1; min-width: 200px;
@@ -285,10 +299,21 @@
      search): full-width, gold frame, opaque layered surface. The WRAP is the
      grid child (the primitive wraps the input in a span), so the full-row
      spans live on it, not on the input. */
-  .searchInputWrap {
+  .searchRow {
     grid-column: 1 / -1;
     width: 100%;
+  }
+  .searchInputWrap {
+    width: 100%;
     min-width: 0;
+  }
+  .searchRow .syntaxHelpBtn {
+    width: 46px;
+    height: 46px;
+    border-radius: 8px;
+  }
+  .syntaxNotice {
+    margin: -4px 0 10px;
   }
   .searchInput {
     width: 100%;
@@ -327,7 +352,7 @@
     white-space: nowrap;
   }
 
-  .filterBarLookup .searchInputWrap {
+  .filterBarLookup .searchRow {
     order: 1;
     grid-column: 1 / -1;
     flex: 0 0 100%;

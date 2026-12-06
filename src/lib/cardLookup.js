@@ -5,6 +5,8 @@
  * dependency graph.
  */
 import { searchCardNames } from './cardSearch'
+import { hasSearchSyntax, hasOrOperator } from './searchSyntax'
+import { sfGetOrStatus } from './scryfall'
 
 // Returns card objects (with images) for the autocomplete dropdown.
 // Served from our own oracle_cards table (name-anchored by design, ranked
@@ -20,9 +22,18 @@ export async function fetchAutocomplete(q) {
 // ── Lookup filter helpers ─────────────────────────────────────────────────────
 export function buildLookupQuery(search, filters) {
   const tokens = []
-  // Anchored to `name:` rather than sent bare — oracle text has its own
-  // dedicated filter below, so the plain search box is name-only.
-  if (search?.trim()) tokens.push(`name:"${search.trim().replace(/"/g, '')}"`)
+  const text = search?.trim() || ''
+  if (text && hasSearchSyntax(text)) {
+    // Scryfall syntax goes through verbatim — Scryfall's parser is the
+    // authority, so every keyword it knows works here. Parenthesised when it
+    // has an `or`, so the filter-panel terms below AND with the whole thing
+    // instead of binding to its last branch.
+    tokens.push(hasOrOperator(text) ? `(${text})` : text)
+  } else if (text) {
+    // Anchored to `name:` rather than sent bare — oracle text has its own
+    // dedicated filter below, so the plain search box is name-only.
+    tokens.push(`name:"${text.replace(/"/g, '')}"`)
+  }
 
   if (filters.foil === 'foil') tokens.push('is:foil')
   if (filters.foil === 'nonfoil') tokens.push('is:nonfoil')
@@ -71,4 +82,32 @@ export function buildLookupQuery(search, filters) {
 
 export function hasLookupFilters(filters) {
   return buildLookupQuery('', filters).trim().length > 0
+}
+
+/**
+ * One page of Scryfall search results for Card Lookup.
+ *
+ * Returns { data, nextPage, total, warnings, error }. A 404 is Scryfall's
+ * "no cards matched" and comes back as an empty page, not an error; a 400 is a
+ * query it could not read, and its `details` text is what the user needs to
+ * see ("unknown keyword", "invalid colour"…).
+ */
+export async function fetchLookupPage(url) {
+  const res = await sfGetOrStatus(url)
+  if (res.ok) {
+    const json = res.json || {}
+    return {
+      data: json.data || [],
+      nextPage: json.next_page || null,
+      total: json.total_cards || 0,
+      warnings: json.warnings || [],
+      error: null,
+    }
+  }
+  const empty = { data: [], nextPage: null, total: 0, warnings: res.json?.warnings || [] }
+  if (res.status === 404) return { ...empty, error: null }
+  if (res.status === 400 || res.status === 422) {
+    return { ...empty, error: res.json?.details || 'Scryfall could not read that search.' }
+  }
+  return { ...empty, error: 'Scryfall did not answer. Check your connection and try again.' }
 }

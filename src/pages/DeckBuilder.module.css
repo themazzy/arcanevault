@@ -532,7 +532,19 @@
 
 .searchInputRow {
   display: flex;
+  align-items: center;
   gap: 6px;
+}
+/* The syntax-help "?" matches the input's height and squarer radius here. */
+.searchInputRow .searchSyntaxHelp {
+  border-radius: var(--radius-xs);
+}
+
+.searchWarning {
+  color: var(--orange);
+  font-size: var(--font-sm);
+  line-height: 1.4;
+  padding: 8px 2px;
 }
 
 .searchInput {

@@ -5,6 +5,7 @@
 // Keep this module pure and DOM-free so it stays importable from the worker.
 
 import { colorIdentityMatches } from './colorFilter'
+import { hasSearchSyntax, parseSearchQueryCached, matchesSearch } from './searchSyntax'
 
 // Price source → Scryfall field mapping (mirrored from scryfall.js)
 export const PRICE_FIELDS = {
@@ -201,7 +202,15 @@ export function applyFilterSort(cards, sfMap, {
     })
   }
 
-  if (search) {
+  if (search && hasSearchSyntax(search)) {
+    // Scryfall-style syntax (t:creature c:r mv<=3 …), evaluated locally over
+    // the owned rows. Terms our cached metadata can't answer drop out; the
+    // FilterBar shows which ones.
+    const parsed = parseSearchQueryCached(search)
+    if (parsed.predicate) {
+      r = r.filter(c => matchesSearch(parsed, { card: c, sf: sfOf(c), qty: qtyOf(c) }))
+    }
+  } else if (search) {
     const q = search.toLowerCase()
     r = r.filter(c =>
       c.name.toLowerCase().includes(q) ||

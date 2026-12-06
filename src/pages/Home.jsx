@@ -2,9 +2,12 @@ import { useState, useEffect, useRef, useCallback, useMemo, startTransition } fr
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { sb } from '../lib/supabase'
-import { getInstantCache, getPriceSource, formatPrice, sfGet } from '../lib/scryfall'
+import { getInstantCache, getPriceSource, formatPrice, getPrice, sfGet } from '../lib/scryfall'
 import { sortByNameRelevance } from '../lib/scryfallSearch'
-import { fetchAutocomplete, buildLookupQuery, hasLookupFilters } from '../lib/cardLookup'
+import { fetchAutocomplete, buildLookupQuery, hasLookupFilters, fetchLookupPage } from '../lib/cardLookup'
+import { hasSearchSyntax } from '../lib/searchSyntax'
+import { rarityColor as rarityDotColor } from '../lib/rarity'
+import { SearchSyntaxHelp } from '../components/SearchSyntaxHelp'
 import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { getLocalCards, getLocalFolders } from '../lib/db'
 import { syncOwnedCards } from '../lib/collectionFetchers'
@@ -31,7 +34,7 @@ import MoversPanel from '../components/MoversPanel'
 import { sanitizeHtml } from '../lib/sanitizeHtml'
 import {
   CloseIcon, CheckIcon, WarningIcon, BannedIcon, ChevronDownIcon, ChevronUpIcon,
-  ChevronRightIcon, SearchIcon, FilterIcon,
+  ChevronLeftIcon, ChevronRightIcon, SearchIcon, FilterIcon,
   BinderIcon, BuilderIcon, CollectionIcon, DeckIcon, ScannerIcon, StarIcon,
 } from '../icons'
 
@@ -171,9 +174,7 @@ function getScryfallSort(sort) {
 async function fetchSearchResults(q, nextPageUrl = null, sort = 'name') {
   const { order, dir } = getScryfallSort(sort)
   const url = nextPageUrl || `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&order=${order}&dir=${dir}&unique=cards`
-  const json = await sfGet(url)
-  if (!json) return { data: [], nextPage: null, total: 0 }
-  return { data: json.data || [], nextPage: json.next_page || null, total: json.total_cards || 0 }
+  return fetchLookupPage(url)
 }
 async function fetchRulings(card) {
   const url = card.rulings_uri || `https://api.scryfall.com/cards/${card.set}/${card.collector_number}/rulings`
@@ -341,7 +342,7 @@ function rarityColor(r) {
 }
 
 // ── Card Detail View ──────────────────────────────────────────────────────────
-function CardView({ card: initialCard, onClose, badge }) {
+function CardView({ card: initialCard, onClose, badge, variant = 'page' }) {
   const [card, setCard]   = useState(initialCard)
   const [tab, setTab]     = useState('rules')
   const [face, setFace]   = useState(0)
@@ -375,7 +376,7 @@ function CardView({ card: initialCard, onClose, badge }) {
   const prices      = card.prices || {}
 
   return (
-    <div className={styles.cardView}>
+    <div className={`${styles.cardView}${variant === 'panel' ? ' ' + styles.cardViewPanel : ''}`}>
       {onClose && <button className={styles.cvClose} onClick={onClose}><CloseIcon size={14} /></button>}
       {badge && <div className={styles.cvBadge}>{badge}</div>}
       <div className={styles.cvLayout}>
@@ -528,47 +529,121 @@ function CardView({ card: initialCard, onClose, badge }) {
 }
 
 // ── Search Results Grid ───────────────────────────────────────────────────────
-function SearchResultGrid({ results, onSelect }) {
+const GRID_SIZE_KEY = 'av_lookup_grid_size'
+const GRID_SIZES = [
+  { id: 'sm', label: 'S', title: 'Small cards' },
+  { id: 'md', label: 'M', title: 'Medium cards' },
+  { id: 'lg', label: 'L', title: 'Large cards' },
+]
+function readGridSize() {
+  try {
+    const v = localStorage.getItem(GRID_SIZE_KEY)
+    return GRID_SIZES.some(s => s.id === v) ? v : 'md'
+  } catch { return 'md' }
+}
+
+// A result's display price in the user's price source. Lookup results are raw
+// Scryfall cards, so foil-only printings fall back to their foil price.
+function resultPrice(card, priceSource) {
+  return getPrice(card, false, { price_source: priceSource }) ?? getPrice(card, true, { price_source: priceSource })
+}
+
+function SearchResultGrid({ results, onSelect, selectedId, size, priceSource }) {
+  const sizeClass = size === 'sm' ? styles.resultsGridSm : size === 'lg' ? styles.resultsGridLg : ''
   return (
-    <div className={styles.resultsGrid}>
-      {results.map(card => (
-        <div key={card.id} className={styles.resultCard} onClick={() => onSelect(card)}>
-          {getCardImage(card, 'small')
-            ? <img src={getCardImage(card, 'small')} alt={card.name} className={styles.resultImg} loading="lazy" />
-            : <div className={styles.resultImgPlaceholder}>{card.name}</div>}
-          <div className={styles.resultName}>{card.name}</div>
-          <div className={styles.resultSet}>{card.set_name}</div>
-          {card.prices?.eur && <div className={styles.resultPrice}>€{parseFloat(card.prices.eur).toFixed(2)}</div>}
-        </div>
-      ))}
+    <div className={`${styles.resultsGrid} ${sizeClass}`}>
+      {results.map(card => {
+        const img = getCardImage(card, size === 'sm' ? 'small' : 'normal')
+        const price = resultPrice(card, priceSource)
+        const selected = card.id === selectedId
+        return (
+          <button
+            type="button"
+            key={card.id}
+            className={`${styles.resultCard}${selected ? ' ' + styles.resultCardSelected : ''}`}
+            onClick={() => onSelect(card)}
+            aria-pressed={selected}
+            aria-label={`${card.name}, ${card.set_name}`}
+          >
+            {img
+              ? <img src={img} alt="" className={styles.resultImg} loading="lazy" />
+              : <div className={styles.resultImgPlaceholder}>{card.name}</div>}
+            <span className={styles.resultName}>{card.name}</span>
+            <span className={styles.resultMeta}>
+              <span className={styles.resultRarity} style={{ background: rarityDotColor(card.rarity) }} aria-hidden="true" />
+              <span className={styles.resultSet}>{(card.set || '').toUpperCase()}</span>
+              {price != null && <span className={styles.resultPrice}>{formatPrice(price, priceSource)}</span>}
+            </span>
+          </button>
+        )
+      })}
     </div>
+  )
+}
+
+// ── Detail pane beside the results grid (desktop) / full-screen (mobile) ─────
+function LookupDetailPane({ card, index, loadedCount, total, hasMore, onPrev, onNext, onClose }) {
+  const paneRef = useRef(null)
+  // Move focus into the pane when it opens so arrow keys and Escape work at
+  // once, and so a screen reader announces the card. Only on open — moving
+  // focus on every next/prev would yank the scroll position of the pane.
+  useEffect(() => { paneRef.current?.focus({ preventScroll: true }) }, [])
+  return (
+    <aside ref={paneRef} className={styles.detailPane} tabIndex={-1} aria-label={`${card.name} details`}>
+      <div className={styles.detailPaneBar}>
+        <button type="button" className={styles.detailNavBtn} onClick={onClose} aria-label="Back to results">
+          <ChevronLeftIcon size={14} /><span>Results</span>
+        </button>
+        <span className={styles.detailCount}>
+          {index + 1} / {(total || loadedCount).toLocaleString()}
+        </span>
+        <span className={styles.detailNavGroup}>
+          <button type="button" className={styles.detailNavBtn} onClick={onPrev} disabled={index <= 0} aria-label="Previous card">
+            <ChevronLeftIcon size={14} />
+          </button>
+          <button type="button" className={styles.detailNavBtn} onClick={onNext}
+            disabled={index >= loadedCount - 1 && !hasMore} aria-label="Next card">
+            <ChevronRightIcon size={14} />
+          </button>
+          <button type="button" className={`${styles.detailNavBtn} ${styles.detailCloseBtn}`} onClick={onClose} aria-label="Close details">
+            <CloseIcon size={12} />
+          </button>
+        </span>
+      </div>
+      <CardView card={card} variant="panel" />
+    </aside>
   )
 }
 
 // ── Card Lookup Section ───────────────────────────────────────────────────────
 function CardLookupSection() {
+  const { price_source } = useSettings()
   const [query, setQuery]         = useState('')
   const [suggestions, setSuggs]   = useState([])
   const [showSuggs, setShowSuggs] = useState(false)
   const [activeSuggIndex, setActiveSuggIndex] = useState(-1)
+  // A single card opened straight from a suggestion or an exact-name match.
   const [card, setCard]           = useState(null)
-  // Where to land when the card detail view is closed — 'idle' (opened from a
-  // suggestion / exact-name match) or 'results' (opened from the results grid,
-  // so closing should restore the grid instead of discarding the search).
-  const [cardOrigin, setCardOrigin] = useState('idle')
   const [results, setResults]     = useState([])
+  // The results-grid card shown in the detail pane beside the grid.
+  const [selectedId, setSelectedId] = useState(null)
   const [nextPage, setNextPage]   = useState(null)
   const [totalCards, setTotalCards] = useState(0)
   const [loadingMore, setLoadingMore] = useState(false)
   const [currentQuery, setCurrentQuery] = useState('')
+  const [searchError, setSearchError] = useState(null)
+  const [searchWarnings, setSearchWarnings] = useState([])
   const [mode, setMode]           = useState('idle')
   const [loading, setLoading]     = useState(false)
   const [sort, setSort]           = useState('name')
   const [filters, setFilters]     = useState({ ...EMPTY_FILTERS })
   const [lookupSets, setLookupSets] = useState([])
+  const [gridSize, setGridSize]   = useState(readGridSize)
   const debounce = useRef(null)
   const wrapRef = useRef(null)
   const floatingPreviewRef = useRef(null)
+  const sentinelRef = useRef(null)
+  const loadMoreRef = useRef(null)
 
   useEffect(() => {
     let cancelled = false
@@ -612,7 +687,8 @@ function CardLookupSection() {
     setQuery(v)
     setActiveSuggIndex(-1)
     clearTimeout(debounce.current)
-    if (v.length < 2) { setSuggs([]); setShowSuggs(false); return }
+    // Name suggestions are noise once the box holds syntax ("t:goblin c:r").
+    if (v.length < 2 || hasSearchSyntax(v)) { suggEpoch.current++; setSuggs([]); setShowSuggs(false); return }
     const epoch = ++suggEpoch.current
     debounce.current = setTimeout(async () => {
       const r = await fetchAutocomplete(v)
@@ -625,8 +701,7 @@ function CardLookupSection() {
   const pickSuggestion = cardObj => {
     setQuery(cardObj.name)
     closeSuggestions()
-    setCardOrigin('idle')
-    setCard(cardObj); setResults([]); setMode('card')
+    setCard(cardObj); setResults([]); setSelectedId(null); setMode('card')
     addRecentlyViewed(cardObj)
   }
 
@@ -650,32 +725,108 @@ function CardLookupSection() {
     }
   }
 
-  const handleSearch = async e => {
-    e?.preventDefault?.()
+  // `text` overrides the box — used when an example is picked from the syntax
+  // help, before the state update for the new query has landed.
+  const runSearch = async (text = query) => {
     const hasFilters = hasLookupFilters(filters)
-    if (!query.trim() && !hasFilters) return
-    closeSuggestions(); setCard(null); setLoading(true); setMode('idle')
-    const exact = !hasFilters ? await fetchByName(query.trim()) : null
-    if (exact) { setCardOrigin('idle'); setCard(exact); setMode('card'); addRecentlyViewed(exact); setLoading(false); return }
-    const scryfallQuery = buildLookupQuery(query, filters)
+    if (!text.trim() && !hasFilters) return
+    const syntax = hasSearchSyntax(text)
+    closeSuggestions(); setCard(null); setSelectedId(null); setLoading(true); setMode('idle')
+    setSearchError(null); setSearchWarnings([])
+    // A plain name jumps straight to the card when Scryfall knows it exactly.
+    const exact = !hasFilters && !syntax ? await fetchByName(text.trim()) : null
+    if (exact) { setCard(exact); setMode('card'); addRecentlyViewed(exact); setLoading(false); return }
+    const scryfallQuery = buildLookupQuery(text, filters)
     setCurrentQuery(scryfallQuery)
-    const { data, nextPage: np, total } = await fetchSearchResults(scryfallQuery, null, sort)
-    setResults(sortByNameRelevance(data, query)); setNextPage(np); setTotalCards(total)
+    const res = await fetchSearchResults(scryfallQuery, null, sort)
+    // Name relevance only means something for a name search; a syntax query
+    // keeps Scryfall's (or its own order:) ordering.
+    setResults(syntax ? res.data : sortByNameRelevance(res.data, text))
+    setNextPage(res.nextPage); setTotalCards(res.total)
+    setSearchError(res.error); setSearchWarnings(res.warnings)
     setMode('results'); setLoading(false)
+  }
+
+  const handleSearch = e => {
+    e?.preventDefault?.()
+    runSearch()
+  }
+
+  const handleSyntaxPick = q => {
+    setQuery(q)
+    runSearch(q)
   }
 
   const handleLoadMore = async () => {
     if (!nextPage || loadingMore) return
     setLoadingMore(true)
-    const { data, nextPage: np } = await fetchSearchResults(null, nextPage, sort)
-    setResults(prev => [...prev, ...sortByNameRelevance(data, query)]); setNextPage(np)
+    const res = await fetchSearchResults(null, nextPage, sort)
+    const syntax = hasSearchSyntax(query)
+    setResults(prev => [...prev, ...(syntax ? res.data : sortByNameRelevance(res.data, query))])
+    setNextPage(res.error ? null : res.nextPage)
+    if (res.error) setSearchError(res.error)
     setLoadingMore(false)
+  }
+  useEffect(() => { loadMoreRef.current = handleLoadMore })
+
+  // Infinite scroll: load the next page when the end of the grid comes into
+  // view. The "Load more" button stays as the fallback (and for keyboards).
+  useEffect(() => {
+    if (mode !== 'results' || !nextPage) return
+    const el = sentinelRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(entries => {
+      if (entries.some(en => en.isIntersecting)) loadMoreRef.current?.()
+    }, { rootMargin: '600px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [mode, nextPage, results.length])
+
+  const selectedIndex = selectedId ? results.findIndex(c => c.id === selectedId) : -1
+  const selectedCard = selectedIndex >= 0 ? results[selectedIndex] : null
+
+  const selectResult = useCallback(c => {
+    setSelectedId(c.id)
+    addRecentlyViewed(c)
+  }, [])
+
+  const stepSelection = delta => {
+    const next = results[selectedIndex + delta]
+    if (next) selectResult(next)
+  }
+
+  // Keep a page ahead of the detail pane so "next" never dead-ends at the
+  // last loaded card while Scryfall has more.
+  useEffect(() => {
+    if (selectedIndex >= 0 && selectedIndex >= results.length - 3) loadMoreRef.current?.()
+  }, [selectedIndex, results.length])
+
+  // ← / → step through results and Escape closes the pane, unless the user is
+  // typing in a field.
+  useEffect(() => {
+    if (!selectedId) return
+    const onKey = e => {
+      const tag = e.target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return
+      if (document.querySelector('[role="dialog"]')) return
+      if (e.key === 'ArrowRight') { e.preventDefault(); setSelectedId(id => nextIdFrom(results, id, 1) ?? id) }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); setSelectedId(id => nextIdFrom(results, id, -1) ?? id) }
+      else if (e.key === 'Escape') { setSelectedId(null) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selectedId, results])
+
+  const changeGridSize = id => {
+    setGridSize(id)
+    try { localStorage.setItem(GRID_SIZE_KEY, id) } catch { /* storage full or blocked */ }
   }
 
   const handleClear = () => {
     closeSuggestions()
-    setCard(null); setResults([]); setNextPage(null); setTotalCards(0)
+    setCard(null); setResults([]); setSelectedId(null); setNextPage(null); setTotalCards(0)
     setMode('idle'); setQuery(''); setCurrentQuery('')
+    setSearchError(null); setSearchWarnings([])
     setFilters({ ...EMPTY_FILTERS })
   }
 
@@ -730,7 +881,7 @@ function CardLookupSection() {
             <input
               className={styles.lookupSlimInput}
               type="text"
-              placeholder="Look up any Magic card"
+              placeholder="Look up any Magic card, or search like t:dragon c:r"
               value={query}
               onChange={handleInput}
               onKeyDown={e => {
@@ -738,6 +889,7 @@ function CardLookupSection() {
                 if (!e.defaultPrevented && e.key === 'Enter') handleSearch(e)
               }}
             />
+            <SearchSyntaxHelp context="scryfall" className={styles.lookupSlimHelp} onPick={handleSyntaxPick} />
             <button type="button" className={styles.lookupSlimBtn}
               title="Advanced search"
               aria-label="Advanced search"
@@ -775,6 +927,7 @@ function CardLookupSection() {
           sets={lookupSets}
           onSearchSubmit={handleSearch}
           onSearchKeyDown={handleSearchKeyDown}
+          onSyntaxPick={handleSyntaxPick}
           extra={(
             <button className={styles.searchBtn} type="button"
               onClick={handleSearch}
@@ -787,29 +940,74 @@ function CardLookupSection() {
       </div>
       {loading && <div className={styles.loadingMsg}>Searching Scryfall…</div>}
       {!loading && mode === 'card' && card && (
-        <CardView card={card} onClose={() => { setCard(null); setMode(cardOrigin) }} />
+        <CardView card={card} onClose={() => { setCard(null); setMode('idle') }} />
       )}
-      {!loading && mode === 'results' && (
-        results.length === 0
-          ? <div className={styles.emptyMsg}>No cards found for "{currentQuery}".</div>
-          : <>
-              <div className={styles.resultsHeader}>
-                {totalCards > 0 ? `${totalCards.toLocaleString()} total` : `${results.length}`} result{results.length !== 1 ? 's' : ''}
-                {results.length < totalCards ? ` — showing ${results.length}` : ''} — click a card for details
-              </div>
-              <SearchResultGrid results={results} onSelect={c => { setCardOrigin('results'); setCard(c); setMode('card'); addRecentlyViewed(c) }} />
-              {nextPage && (
-                <div className={styles.loadMoreWrap}>
-                  <button className={styles.loadMoreBtn} onClick={handleLoadMore} disabled={loadingMore}>
-                    {loadingMore ? 'Loading…' : `Load more (${results.length} / ${totalCards.toLocaleString()})`}
+      {!loading && mode === 'results' && searchError && (
+        <div className={styles.searchErrorMsg} role="alert">{searchError}</div>
+      )}
+      {!loading && mode === 'results' && searchWarnings.length > 0 && (
+        <ul className={styles.searchWarnings}>
+          {searchWarnings.map(w => <li key={w}>{w}</li>)}
+        </ul>
+      )}
+      {!loading && mode === 'results' && !searchError && results.length === 0 && (
+        <div className={styles.emptyMsg}>No cards found for "{currentQuery}".</div>
+      )}
+      {!loading && mode === 'results' && results.length > 0 && (
+        <div className={`${styles.lookupSplit}${selectedCard ? ' ' + styles.lookupSplitOpen : ''}`}>
+          <div className={styles.lookupResultsCol}>
+            <div className={styles.resultsHeader}>
+              <span>
+                {totalCards > 0 ? totalCards.toLocaleString() : results.length} result{(totalCards || results.length) !== 1 ? 's' : ''}
+                {results.length < totalCards ? ` • showing ${results.length.toLocaleString()}` : ''}
+              </span>
+              <span className={`${uiStyles.segmented} ${styles.gridSizeToggle}`} role="group" aria-label="Card size">
+                {GRID_SIZES.map(s => (
+                  <button key={s.id} type="button" title={s.title} aria-label={s.title} aria-pressed={gridSize === s.id}
+                    className={`${uiStyles.btn} ${uiStyles.sm} ${uiStyles.toggle}${gridSize === s.id ? ' ' + uiStyles.active : ''}`}
+                    onClick={() => changeGridSize(s.id)}>
+                    {s.label}
                   </button>
-                </div>
-              )}
-            </>
+                ))}
+              </span>
+            </div>
+            <SearchResultGrid
+              results={results}
+              onSelect={selectResult}
+              selectedId={selectedId}
+              size={gridSize}
+              priceSource={price_source}
+            />
+            {nextPage && (
+              <div className={styles.loadMoreWrap} ref={sentinelRef}>
+                <button className={styles.loadMoreBtn} onClick={handleLoadMore} disabled={loadingMore}>
+                  {loadingMore ? 'Loading…' : `Load more (${results.length} / ${totalCards.toLocaleString()})`}
+                </button>
+              </div>
+            )}
+          </div>
+          {selectedCard && (
+            <LookupDetailPane
+              card={selectedCard}
+              index={selectedIndex}
+              loadedCount={results.length}
+              total={totalCards}
+              hasMore={!!nextPage}
+              onPrev={() => stepSelection(-1)}
+              onNext={() => stepSelection(1)}
+              onClose={() => setSelectedId(null)}
+            />
+          )}
+        </div>
       )}
       <FloatingPreview ref={floatingPreviewRef} />
     </section>
   )
+}
+
+function nextIdFrom(list, id, delta) {
+  const i = list.findIndex(c => c.id === id)
+  return i >= 0 ? list[i + delta]?.id ?? null : null
 }
 
 // ── Returning-user focus ──────────────────────────────────────────────────────

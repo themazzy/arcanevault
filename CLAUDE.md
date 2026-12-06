@@ -268,7 +268,7 @@ than absent. ~99 rows stay at 0 for this reason.
 
 All SVG icons live in **`src/icons/index.jsx`** — this is the single source of truth for iconography.
 
-- 65 icons, all `viewBox="0 0 16 16"` (except `SettingsIcon` which uses `0 0 24 24` to match its detailed gear path), `currentColor`, props: `size` (default 16), `color`, `className`. See [DESIGN.md](DESIGN.md) §9 for the icon rules.
+- 66 icons, all `viewBox="0 0 16 16"` (except `SettingsIcon` which uses `0 0 24 24` to match its detailed gear path), `currentColor`, props: `size` (default 16), `color`, `className`. See [DESIGN.md](DESIGN.md) §9 for the icon rules.
 - **`SettingsIcon`** uses the same detailed Material-style gear as the CardScanner menu button. Do not replace it with a simpler cog.
 - `src/components/Icons.jsx` is a compatibility shim — it re-exports folder-type icons from `src/icons`. Import new icons directly from `../icons` (or `../../icons` from scanner/).
 - When adding new icons, add them to `src/icons/index.jsx` following the existing pattern. Never use `⚙`, `☰`, `✕`, `⊞`, `≡`, `⊟` Unicode characters as icon substitutes — use the SVG components instead.
@@ -295,9 +295,22 @@ Always read these values from `useSettings()` instead of hardcoding defaults.
 
 Heavy filtering runs in a **Web Worker** (`src/lib/filterWorker.js`). The worker receives `{ id, cards, sfMap, search, sort, filters, priceSource, cardFolderMap }` and posts back sorted results. `matchNumeric(valStr, op, minStr, maxStr)` handles `= | < | <= | > | >= | between | in`.
 
-The same filter logic is duplicated in `CardComponents.jsx` for the non-worker path — keep both in sync when changing filter operators.
+The worker and the non-worker path (`applyFilterSort` in `CardComponents.jsx`) both call `src/lib/filterCore.js`, so filter logic lives in one place.
 
 `EMPTY_FILTERS` is exported from `CardComponents.jsx` — always spread it as defaults.
+
+### Card search syntax (Scryfall-style)
+
+Every card search box understands Scryfall syntax (`t:goblin c:r mv<=2`, `-`, `or`, parentheses, `!"exact"`), with a **?** button (`components/SearchSyntaxHelp.jsx`) that opens a reference whose examples fill the box when tapped. Plain names behave exactly as before. `hasSearchSyntax()` (`src/lib/searchSyntax.js`) decides which path a query takes, and it only fires on a **known** keyword followed by an operator, so names with colons ("Circle of Protection: Red") stay name searches.
+
+There are two engines, on purpose:
+
+- **Scryfall-backed** — Home Card Lookup (`buildLookupQuery` passes syntax verbatim instead of wrapping it in `name:"…"`) and the DeckBuilder *Add cards* panel (`searchCards` routes syntax to Scryfall and keeps plain names on the `search_deck_builder_cards` RPC). Scryfall's own parser is the authority, so every keyword works with no DB cost. A 400's `details` text is shown under the box, as are `warnings` for ignored terms (`fetchLookupPage` in `cardLookup.js`; `sfGetOrStatus` now returns the error body). The deck builder dedupes by name and overlays `get_deck_builder_display_printings` so prices still come from `card_prices`. A local parser over `oracle_cards` was rejected: fewer keywords, and that table's search has already hit statement timeouts.
+- **Local** — Collection, binders, decks, wishlists and shared folders. `filterCore` sends syntax to `parseSearchQueryCached` + `matchesSearch`, which evaluate it over the owned rows and their `sfMap` entries in the filter worker. It answers only what that cached metadata holds (name, oracle, type, colors, identity, mana, mv, pow/tou, rarity, set, cn, artist, format/banned/restricted, keyword, produces, prices, lang, a set of `is:` values) plus collection-only `qty:`, `cond:`, `is:altered`, `is:misprint`. Anything else (watermark, frame, year, tagger tags…) drops out of the query, as Scryfall treats an unknown term, and FilterBar names the dropped terms under the box. Known limits: oracle text is the front face, truncated at 600 chars; `c:` falls back to the mana cost when an entry has no `colors`.
+
+`src/lib/searchSyntaxGuide.js` is the help content and marks each keyword `local`. Its test parses every local example and fails if any term would be ignored, so the help can't advertise a keyword the collection filter can't answer. Add the evaluator first, then flip the flag.
+
+Card Lookup results are a split view: the grid on the left, with a sticky detail pane beside it on screens wider than 900px and a full-screen sheet with previous/next at 900px and below (CSS only, no JS viewport check). It also has an S/M/L card-size toggle (`av_lookup_grid_size` in localStorage) and infinite scroll through an IntersectionObserver sentinel, with Load more kept as the fallback.
 
 ### Collection Folder Membership Sync
 
