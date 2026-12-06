@@ -21,7 +21,8 @@ import { useSettings } from '../components/SettingsContext'
 import { FloatingPreview } from '../components/deckBuilder/FloatingPreview'
 import styles from './Home.module.css'
 import uiStyles from '../components/UI.module.css'
-import { EMPTY_FILTERS, FilterBar } from '../components/CardComponents'
+import { CardDetail, EMPTY_FILTERS, FilterBar } from '../components/CardComponents'
+import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
 import { getHomeMode } from '../lib/homeLayout'
 import { fetchUpcomingSets, setTypeLabel, formatReleaseDate } from '../lib/upcomingSets'
 import { loadHomeMode } from '../lib/homeMode'
@@ -34,7 +35,7 @@ import MoversPanel from '../components/MoversPanel'
 import { sanitizeHtml } from '../lib/sanitizeHtml'
 import {
   CloseIcon, CheckIcon, WarningIcon, BannedIcon, ChevronDownIcon, ChevronUpIcon,
-  ChevronLeftIcon, ChevronRightIcon, SearchIcon, FilterIcon,
+  ChevronRightIcon, SearchIcon, FilterIcon,
   BinderIcon, BuilderIcon, CollectionIcon, DeckIcon, ScannerIcon, StarIcon,
 } from '../icons'
 
@@ -342,7 +343,7 @@ function rarityColor(r) {
 }
 
 // ── Card Detail View ──────────────────────────────────────────────────────────
-function CardView({ card: initialCard, onClose, badge, variant = 'page' }) {
+function CardView({ card: initialCard, onClose, badge }) {
   const [card, setCard]   = useState(initialCard)
   const [tab, setTab]     = useState('rules')
   const [face, setFace]   = useState(0)
@@ -376,7 +377,7 @@ function CardView({ card: initialCard, onClose, badge, variant = 'page' }) {
   const prices      = card.prices || {}
 
   return (
-    <div className={`${styles.cardView}${variant === 'panel' ? ' ' + styles.cardViewPanel : ''}`}>
+    <div className={styles.cardView}>
       {onClose && <button className={styles.cvClose} onClick={onClose}><CloseIcon size={14} /></button>}
       {badge && <div className={styles.cvBadge}>{badge}</div>}
       <div className={styles.cvLayout}>
@@ -548,21 +549,19 @@ function resultPrice(card, priceSource) {
   return getPrice(card, false, { price_source: priceSource }) ?? getPrice(card, true, { price_source: priceSource })
 }
 
-function SearchResultGrid({ results, onSelect, selectedId, size, priceSource }) {
+function SearchResultGrid({ results, onSelect, size, priceSource }) {
   const sizeClass = size === 'sm' ? styles.resultsGridSm : size === 'lg' ? styles.resultsGridLg : ''
   return (
     <div className={`${styles.resultsGrid} ${sizeClass}`}>
       {results.map(card => {
         const img = getCardImage(card, size === 'sm' ? 'small' : 'normal')
         const price = resultPrice(card, priceSource)
-        const selected = card.id === selectedId
         return (
           <button
             type="button"
             key={card.id}
-            className={`${styles.resultCard}${selected ? ' ' + styles.resultCardSelected : ''}`}
+            className={styles.resultCard}
             onClick={() => onSelect(card)}
-            aria-pressed={selected}
             aria-label={`${card.name}, ${card.set_name}`}
           >
             {img
@@ -578,40 +577,6 @@ function SearchResultGrid({ results, onSelect, selectedId, size, priceSource }) 
         )
       })}
     </div>
-  )
-}
-
-// ── Detail pane beside the results grid (desktop) / full-screen (mobile) ─────
-function LookupDetailPane({ card, index, loadedCount, total, hasMore, onPrev, onNext, onClose }) {
-  const paneRef = useRef(null)
-  // Move focus into the pane when it opens so arrow keys and Escape work at
-  // once, and so a screen reader announces the card. Only on open — moving
-  // focus on every next/prev would yank the scroll position of the pane.
-  useEffect(() => { paneRef.current?.focus({ preventScroll: true }) }, [])
-  return (
-    <aside ref={paneRef} className={styles.detailPane} tabIndex={-1} aria-label={`${card.name} details`}>
-      <div className={styles.detailPaneBar}>
-        <button type="button" className={styles.detailNavBtn} onClick={onClose} aria-label="Back to results">
-          <ChevronLeftIcon size={14} /><span>Results</span>
-        </button>
-        <span className={styles.detailCount}>
-          {index + 1} / {(total || loadedCount).toLocaleString()}
-        </span>
-        <span className={styles.detailNavGroup}>
-          <button type="button" className={styles.detailNavBtn} onClick={onPrev} disabled={index <= 0} aria-label="Previous card">
-            <ChevronLeftIcon size={14} />
-          </button>
-          <button type="button" className={styles.detailNavBtn} onClick={onNext}
-            disabled={index >= loadedCount - 1 && !hasMore} aria-label="Next card">
-            <ChevronRightIcon size={14} />
-          </button>
-          <button type="button" className={`${styles.detailNavBtn} ${styles.detailCloseBtn}`} onClick={onClose} aria-label="Close details">
-            <CloseIcon size={12} />
-          </button>
-        </span>
-      </div>
-      <CardView card={card} variant="panel" />
-    </aside>
   )
 }
 
@@ -782,40 +747,31 @@ function CardLookupSection() {
     return () => io.disconnect()
   }, [mode, nextPage, results.length])
 
-  const selectedIndex = selectedId ? results.findIndex(c => c.id === selectedId) : -1
+  const resultById = useMemo(() => new Map(results.map(c => [c.id, c])), [results])
+  const resultOrder = useMemo(() => results.map(c => c.id), [results])
+  const selectedIndex = selectedId ? resultOrder.indexOf(selectedId) : -1
   const selectedCard = selectedIndex >= 0 ? results[selectedIndex] : null
 
-  const selectResult = useCallback(c => {
-    setSelectedId(c.id)
+  // Results open in the shared CardDetail modal (read-only), which brings its
+  // own previous/next steppers, arrow keys and neighbour peeks.
+  const openResultById = useCallback(id => {
+    const c = resultById.get(id)
+    if (!c) return
+    setSelectedId(id)
     addRecentlyViewed(c)
-  }, [])
+  }, [resultById])
+  const selectResult = useCallback(c => openResultById(c.id), [openResultById])
+  const getResultPeek = useCallback(id => {
+    const c = resultById.get(id)
+    return c ? cardPeek(c, c) : null
+  }, [resultById])
+  const detailNav = useCardDetailNav(resultOrder, selectedId, openResultById, getResultPeek)
 
-  const stepSelection = delta => {
-    const next = results[selectedIndex + delta]
-    if (next) selectResult(next)
-  }
-
-  // Keep a page ahead of the detail pane so "next" never dead-ends at the
-  // last loaded card while Scryfall has more.
+  // Keep a page ahead of the modal so "next" never dead-ends at the last
+  // loaded card while Scryfall has more.
   useEffect(() => {
     if (selectedIndex >= 0 && selectedIndex >= results.length - 3) loadMoreRef.current?.()
   }, [selectedIndex, results.length])
-
-  // ← / → step through results and Escape closes the pane, unless the user is
-  // typing in a field.
-  useEffect(() => {
-    if (!selectedId) return
-    const onKey = e => {
-      const tag = e.target?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return
-      if (document.querySelector('[role="dialog"]')) return
-      if (e.key === 'ArrowRight') { e.preventDefault(); setSelectedId(id => nextIdFrom(results, id, 1) ?? id) }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); setSelectedId(id => nextIdFrom(results, id, -1) ?? id) }
-      else if (e.key === 'Escape') { setSelectedId(null) }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [selectedId, results])
 
   const changeGridSize = id => {
     setGridSize(id)
@@ -954,60 +910,58 @@ function CardLookupSection() {
         <div className={styles.emptyMsg}>No cards found for "{currentQuery}".</div>
       )}
       {!loading && mode === 'results' && results.length > 0 && (
-        <div className={`${styles.lookupSplit}${selectedCard ? ' ' + styles.lookupSplitOpen : ''}`}>
-          <div className={styles.lookupResultsCol}>
-            <div className={styles.resultsHeader}>
-              <span>
-                {totalCards > 0 ? totalCards.toLocaleString() : results.length} result{(totalCards || results.length) !== 1 ? 's' : ''}
-                {results.length < totalCards ? ` • showing ${results.length.toLocaleString()}` : ''}
-              </span>
-              <span className={`${uiStyles.segmented} ${styles.gridSizeToggle}`} role="group" aria-label="Card size">
-                {GRID_SIZES.map(s => (
-                  <button key={s.id} type="button" title={s.title} aria-label={s.title} aria-pressed={gridSize === s.id}
-                    className={`${uiStyles.btn} ${uiStyles.sm} ${uiStyles.toggle}${gridSize === s.id ? ' ' + uiStyles.active : ''}`}
-                    onClick={() => changeGridSize(s.id)}>
-                    {s.label}
-                  </button>
-                ))}
-              </span>
-            </div>
-            <SearchResultGrid
-              results={results}
-              onSelect={selectResult}
-              selectedId={selectedId}
-              size={gridSize}
-              priceSource={price_source}
-            />
-            {nextPage && (
-              <div className={styles.loadMoreWrap} ref={sentinelRef}>
-                <button className={styles.loadMoreBtn} onClick={handleLoadMore} disabled={loadingMore}>
-                  {loadingMore ? 'Loading…' : `Load more (${results.length} / ${totalCards.toLocaleString()})`}
+        <>
+          <div className={styles.resultsHeader}>
+            <span>
+              {totalCards > 0 ? totalCards.toLocaleString() : results.length} result{(totalCards || results.length) !== 1 ? 's' : ''}
+              {results.length < totalCards ? ` • showing ${results.length.toLocaleString()}` : ''}
+            </span>
+            <span className={`${uiStyles.segmented} ${styles.gridSizeToggle}`} role="group" aria-label="Card size">
+              {GRID_SIZES.map(s => (
+                <button key={s.id} type="button" title={s.title} aria-label={s.title} aria-pressed={gridSize === s.id}
+                  className={`${uiStyles.btn} ${uiStyles.sm} ${uiStyles.toggle}${gridSize === s.id ? ' ' + uiStyles.active : ''}`}
+                  onClick={() => changeGridSize(s.id)}>
+                  {s.label}
                 </button>
-              </div>
-            )}
+              ))}
+            </span>
           </div>
-          {selectedCard && (
-            <LookupDetailPane
-              card={selectedCard}
-              index={selectedIndex}
-              loadedCount={results.length}
-              total={totalCards}
-              hasMore={!!nextPage}
-              onPrev={() => stepSelection(-1)}
-              onNext={() => stepSelection(1)}
-              onClose={() => setSelectedId(null)}
-            />
+          <SearchResultGrid
+            results={results}
+            onSelect={selectResult}
+            size={gridSize}
+            priceSource={price_source}
+          />
+          {nextPage && (
+            <div className={styles.loadMoreWrap} ref={sentinelRef}>
+              <button className={styles.loadMoreBtn} onClick={handleLoadMore} disabled={loadingMore}>
+                {loadingMore ? 'Loading…' : `Load more (${results.length} / ${totalCards.toLocaleString()})`}
+              </button>
+            </div>
           )}
-        </div>
+        </>
+      )}
+      {selectedCard && (
+        <CardDetail
+          {...detailNav}
+          card={{
+            scryfall_id: selectedCard.id,
+            set_code: selectedCard.set,
+            collector_number: selectedCard.collector_number,
+            name: selectedCard.name,
+            qty: 1,
+            foil: false,
+            language: selectedCard.lang || 'en',
+          }}
+          sfCard={selectedCard}
+          priceSource={price_source}
+          readOnly
+          onClose={() => setSelectedId(null)}
+        />
       )}
       <FloatingPreview ref={floatingPreviewRef} />
     </section>
   )
-}
-
-function nextIdFrom(list, id, delta) {
-  const i = list.findIndex(c => c.id === id)
-  return i >= 0 ? list[i + delta]?.id ?? null : null
 }
 
 // ── Returning-user focus ──────────────────────────────────────────────────────

@@ -310,7 +310,7 @@ There are two engines, on purpose:
 
 `src/lib/searchSyntaxGuide.js` is the help content and marks each keyword `local`. Its test parses every local example and fails if any term would be ignored, so the help can't advertise a keyword the collection filter can't answer. Add the evaluator first, then flip the flag.
 
-Card Lookup results are a split view: the grid on the left, with a sticky detail pane beside it on screens wider than 900px and a full-screen sheet with previous/next at 900px and below (CSS only, no JS viewport check). It also has an S/M/L card-size toggle (`av_lookup_grid_size` in localStorage) and infinite scroll through an IntersectionObserver sentinel, with Load more kept as the fallback.
+Card Lookup results open in the shared read-only `CardDetail` modal, with its previous/next steppers fed by `useCardDetailNav` over the loaded results. A side-by-side detail pane shipped first and was dropped the same day: it duplicated the modal the rest of the app already uses. The results grid has an S/M/L card-size toggle (`av_lookup_grid_size` in localStorage) and infinite scroll through an IntersectionObserver sentinel, with Load more kept as the fallback. The modal pre-loads the next page when it gets within 3 cards of the end.
 
 ### Collection Folder Membership Sync
 
