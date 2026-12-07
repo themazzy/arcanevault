@@ -1498,7 +1498,9 @@ export default function SettingsPage() {
             {nativeNotificationsSupported() && (
               <SettingRow
                 label="Background Price Check"
-                description={phoneRow.on ? describeRunnerStatus(runnerStatus) : offText}
+                description={!phoneRow.on
+                  ? offText
+                  : describeRunnerStatus(pushStatus.state === 'registered' ? { state: 'not-needed' } : runnerStatus)}
               />
             )}
 

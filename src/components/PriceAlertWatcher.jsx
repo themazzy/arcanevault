@@ -106,17 +106,19 @@ export default function PriceAlertWatcher() {
         // Awaited, because the runner answers with what IT has already
         // announced while the app was closed, and the app must not buzz about
         // those a second time on open.
+        // With push registered, the server delivers price alerts itself every
+        // morning, so the runner would only repeat them hours later. It stays
+        // for phones that cannot register (an older APK, Firebase refusing).
+        const runnerNeeded = phoneEnabled && !pushActiveOnDevice()
         let runnerSeen = []
-        if (phoneEnabled) {
+        if (runnerNeeded) {
           runnerSeen = await syncBackgroundAlerts({
             cards,
             settings: {
               price_source: priceSource,
               ...thresholds,
               price_alert_days: days,
-              // With push registered, social notifications arrive within
-              // seconds; the runner checking them too would buzz again hours later.
-              notification_key: pushActiveOnDevice() ? '' : notificationKey,
+              notification_key: notificationKey,
             },
             supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
             anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY,

@@ -6,7 +6,10 @@ import {
   SOCIAL_TYPES,
   buildFcmMessage,
   buildPushText,
+  buildPriceAlertMessage,
+  buildPriceAlertText,
   isDeadTokenResponse,
+  parsePriceAlertKey,
   parseServiceAccount,
   routeFor,
   signServiceAccountJwt,
@@ -135,3 +138,63 @@ describe('the database trigger', () => {
     expect(sql).not.toMatch(/create policy[^;]*push_tokens/)
   })
 })
+
+// Price alerts are pushed by a daily database job, one push per person.
+describe('price alert pushes', () => {
+  const alert = (over = {}) => ({ name: 'Sol Ring', delta: 0.62, pct: 31.2, price_to: 2.6, ...over })
+
+  it('words one mover like the app does', () => {
+    expect(buildPriceAlertText([alert()], '€')).toEqual({ title: 'Sol Ring rose 31%', body: 'Up to €2.60' })
+    expect(buildPriceAlertText([alert({ delta: -1.5, pct: -22 })], '$').title).toBe('Sol Ring fell 22%')
+  })
+
+  it('summarises several movers, biggest first, in one push', () => {
+    const text = buildPriceAlertText([
+      alert({ name: 'A', delta: 0.5 }),
+      alert({ name: 'B', delta: -3 }),
+      alert({ name: 'C', delta: 1 }),
+      alert({ name: 'D', delta: 0.2 }),
+    ], '€')
+    expect(text.title).toBe('4 cards moved in price')
+    expect(text.body.split('\n')).toEqual(['B: −€3.00', 'C: +€1.00', 'A: +€0.50'])
+  })
+
+  it('reads the same keys the app writes', () => {
+    expect(parsePriceAlertKey('price:abc:2026-12-06:foil')).toEqual({ scryfall_id: 'abc', move_date: '2026-12-06', finish: 'foil' })
+    expect(parsePriceAlertKey('milestone:1')).toBeNull()
+    expect(parsePriceAlertKey('price:abc:2026-12-06:etched')).toBeNull()
+  })
+
+  it('posts high priority on the price alert channel and opens Home', () => {
+    const { message } = buildPriceAlertMessage('tok', { title: 't', body: 'b' }, 'price:2026-12-06')
+    expect(message.android).toEqual({ priority: 'high', notification: { channel_id: 'price_alerts', tag: 'price:2026-12-06' } })
+    expect(message.data).toEqual({ route: '/', type: 'price_alert' })
+  })
+})
+
+describe('the daily price alert job', () => {
+  const sql = readFileSync(resolve(process.cwd(), 'supabase/migrations/20261207171500_price_alert_push.sql'), 'utf8')
+
+  it('runs in the morning, not when GitHub happens to finish the movers sync', () => {
+    expect(sql).toMatch(/cron\.schedule\('daily-price-alert-pushes', '0 8 \* \* \*'/)
+  })
+
+  it('never notifies twice about a move the app already recorded', () => {
+    expect(sql).toMatch(/on conflict \(user_id, milestone_id\) do nothing/)
+  })
+
+  it('only reaches people with a phone, alerts and phone notifications on', () => {
+    expect(sql).toMatch(/price_alerts_enabled/)
+    expect(sql).toMatch(/phone_notifications_enabled/)
+    expect(sql).toMatch(/from public\.push_tokens/)
+  })
+
+  it('caps a day at 10 alerts per person, like the app', () => {
+    expect(sql).toMatch(/a\.rn <= 10/)
+  })
+
+  it('is not callable by clients', () => {
+    expect(sql).toMatch(/revoke execute on function private\.queue_price_alert_pushes\(\) from public, anon, authenticated/)
+  })
+})
+

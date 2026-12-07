@@ -17,6 +17,10 @@
 // Secret: FCM_SERVICE_ACCOUNT (the Firebase service-account JSON, whole).
 // SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are built in.
 //
+// A body of { "notification_ids": [...] } comes from the daily price-alert job
+// (private.queue_price_alert_pushes, migration 20261207171500): one person's
+// new price_alert rows, sent as a single push.
+//
 // A body of { "check": true } (still behind the secret) sends nothing: it signs
 // in to Google and asks FCM to validate a message to a dummy token, so the
 // whole credential chain can be tested before any phone is registered.
@@ -25,6 +29,10 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import {
   SOCIAL_TYPES,
   buildFcmMessage,
+  buildPriceAlertMessage,
+  buildPriceAlertText,
+  parsePriceAlertKey,
+  type PriceAlert,
   isDeadTokenResponse,
   parseServiceAccount,
   signServiceAccountJwt,
@@ -78,6 +86,87 @@ async function checkCredentials(sa: ServiceAccount) {
   return { project: sa.project_id, google_token: 'ok', fcm_status: res.status, fcm_error: body?.error?.status ?? null }
 }
 
+type Client = ReturnType<typeof createClient>
+
+/** Sends one message per token, and drops the tokens FCM says are dead. */
+async function deliver(sb: Client, tokens: string[], messageFor: (token: string) => unknown) {
+  const accessToken = await googleAccessToken(SERVICE_ACCOUNT as ServiceAccount)
+  const endpoint = `https://fcm.googleapis.com/v1/projects/${(SERVICE_ACCOUNT as ServiceAccount).project_id}/messages:send`
+
+  let sent = 0
+  const dead: string[] = []
+  const errors: string[] = []
+  for (const token of tokens) {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(messageFor(token)),
+    })
+    if (res.ok) {
+      sent++
+      continue
+    }
+    const body = await res.json().catch(() => null)
+    if (isDeadTokenResponse(res.status, body)) dead.push(token)
+    else errors.push(`${res.status} ${JSON.stringify(body)?.slice(0, 300)}`)
+  }
+
+  // Uninstalls and reinstalls leave tokens behind; FCM only says so when asked.
+  if (dead.length) await sb.from('push_tokens').delete().in('token', dead)
+  if (errors.length) console.error('send-push FCM errors', errors)
+  return { sent, removed: dead.length, failed: errors.length }
+}
+
+/**
+ * One push summarising a person's new price_alert rows. Everything is looked up
+ * here from the ids alone, so the caller can say nothing about whom to notify
+ * or what to tell them.
+ */
+async function sendPriceAlerts(sb: Client, ids: string[]) {
+  const { data: rows } = await sb
+    .from('notifications')
+    .select('id, user_id, type, milestone_id, read')
+    .in('id', ids)
+  const unread = (rows || []).filter(r => r.type === 'price_alert' && !r.read)
+  if (!unread.length) return { sent: 0, skipped: true }
+  const userId = unread[0].user_id
+  const keys = unread
+    .filter(r => r.user_id === userId)
+    .map(r => parsePriceAlertKey(r.milestone_id))
+    .filter((k): k is NonNullable<typeof k> => !!k)
+  if (!keys.length) return { sent: 0, skipped: true }
+
+  const { data: tokens } = await sb.from('push_tokens').select('token').eq('user_id', userId)
+  if (!tokens?.length) return { sent: 0 }
+
+  const scryfallIds = [...new Set(keys.map(k => k.scryfall_id))]
+  const [{ data: settings }, { data: moves }, { data: prints }] = await Promise.all([
+    sb.from('user_settings').select('price_source').eq('user_id', userId).maybeSingle(),
+    sb.from('card_price_moves')
+      .select('scryfall_id, move_date, currency, finish, price_to, delta, pct')
+      .in('scryfall_id', scryfallIds),
+    sb.from('card_prints').select('scryfall_id, name').in('scryfall_id', scryfallIds),
+  ])
+  // Same rule as HISTORY_SOURCES: only Cardmarket is euro.
+  const euro = ((settings as { price_source?: string } | null)?.price_source || 'cardmarket_trend') === 'cardmarket_trend'
+  const currency = euro ? 'eur' : 'usd'
+  const names = new Map((prints || []).map(p => [p.scryfall_id, p.name]))
+
+  const alerts: PriceAlert[] = []
+  for (const k of keys) {
+    const move = (moves || []).find(m =>
+      m.scryfall_id === k.scryfall_id && m.move_date === k.move_date && m.finish === k.finish && m.currency === currency)
+    if (!move) continue
+    alerts.push({ name: names.get(k.scryfall_id) ?? null, delta: move.delta, pct: move.pct, price_to: move.price_to })
+  }
+  if (!alerts.length) return { sent: 0, skipped: true }
+
+  const text = buildPriceAlertText(alerts, euro ? '€' : '$')
+  // One live price notification a day: a retry replaces rather than stacks.
+  const tag = `price:${keys[0].move_date}`
+  return deliver(sb, tokens.map(t => t.token), token => buildPriceAlertMessage(token, text, tag))
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return reply(405, { error: 'method not allowed' })
 
@@ -88,7 +177,7 @@ Deno.serve(async (req) => {
   if (authorized !== true) return reply(401, { error: 'unauthorized' })
   if (!SERVICE_ACCOUNT) return reply(503, { error: 'FCM_SERVICE_ACCOUNT is not set or not valid JSON' })
 
-  let payload: { notification_id?: string; check?: boolean } | null = null
+  let payload: { notification_id?: string; notification_ids?: unknown; check?: boolean } | null = null
   try {
     payload = await req.json()
   } catch {
@@ -100,6 +189,11 @@ Deno.serve(async (req) => {
     } catch (e) {
       return reply(502, { error: String((e as Error)?.message ?? e).slice(0, 500) })
     }
+  }
+
+  if (Array.isArray(payload?.notification_ids)) {
+    const ids = payload.notification_ids.filter((x): x is string => typeof x === 'string').slice(0, 10)
+    return reply(200, ids.length ? await sendPriceAlerts(sb, ids) : { sent: 0, skipped: true })
   }
 
   const notificationId = payload?.notification_id
@@ -130,30 +224,5 @@ Deno.serve(async (req) => {
   const actorName = (actor as { nickname?: string } | null)?.nickname || null
   const deckName = (deck as { name?: string } | null)?.name || null
 
-  const accessToken = await googleAccessToken(SERVICE_ACCOUNT)
-  const endpoint = `https://fcm.googleapis.com/v1/projects/${SERVICE_ACCOUNT.project_id}/messages:send`
-
-  let sent = 0
-  const dead: string[] = []
-  const errors: string[] = []
-  for (const { token } of tokens) {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildFcmMessage(token, row, actorName, deckName)),
-    })
-    if (res.ok) {
-      sent++
-      continue
-    }
-    const body = await res.json().catch(() => null)
-    if (isDeadTokenResponse(res.status, body)) dead.push(token)
-    else errors.push(`${res.status} ${JSON.stringify(body)?.slice(0, 300)}`)
-  }
-
-  // Uninstalls and reinstalls leave tokens behind; FCM only says so when asked.
-  if (dead.length) await sb.from('push_tokens').delete().in('token', dead)
-  if (errors.length) console.error('send-push FCM errors', errors)
-
-  return reply(200, { sent, removed: dead.length, failed: errors.length })
+  return reply(200, await deliver(sb, tokens.map(t => t.token), token => buildFcmMessage(token, row, actorName, deckName)))
 })

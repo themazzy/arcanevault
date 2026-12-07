@@ -63,6 +63,66 @@ export function buildFcmMessage(token: string, row: NotificationRow, actorName: 
   }
 }
 
+// ── price alerts ────────────────────────────────────────────────────────────
+
+export interface PriceAlert {
+  name: string | null
+  delta: number
+  pct: number
+  price_to: number
+}
+
+/** `price:<scryfall_id>:<move_date>:<finish>` → its parts, or null. Mirrors parseAlertKey(). */
+export function parsePriceAlertKey(key: string | null | undefined) {
+  const parts = String(key || '').split(':')
+  if (parts.length !== 4 || parts[0] !== 'price') return null
+  const [, scryfall_id, move_date, finish] = parts
+  if (!scryfall_id || !move_date || (finish !== 'normal' && finish !== 'foil')) return null
+  return { scryfall_id, move_date, finish }
+}
+
+/**
+ * Title and body for one push about a person's price movers, in the same words
+ * as the app's own local notification (notifyPriceAlerts in
+ * src/lib/nativeNotifications.js). One push per person per day, never one per
+ * card.
+ */
+export function buildPriceAlertText(alerts: PriceAlert[], symbol: string) {
+  const sorted = [...alerts].sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+  const [first] = sorted
+  const money = (v: number) => `${symbol}${Math.abs(v).toFixed(2)}`
+  if (sorted.length === 1) {
+    const rose = first.delta > 0
+    return {
+      title: `${first.name || 'A card you own'} ${rose ? 'rose' : 'fell'} ${Math.abs(first.pct).toFixed(0)}%`,
+      body: `${rose ? 'Up' : 'Down'} to ${money(first.price_to)}`,
+    }
+  }
+  return {
+    title: `${sorted.length} cards moved in price`,
+    body: sorted.slice(0, 3)
+      .map(a => `${a.name || 'A card'}: ${a.delta > 0 ? '+' : '−'}${money(a.delta)}`)
+      .join('\n'),
+  }
+}
+
+/** The FCM body for a price-alert push. Taps open Home, where the Movers panel is. */
+export function buildPriceAlertMessage(token: string, text: { title: string; body: string }, tag: string) {
+  return {
+    message: {
+      token,
+      notification: text,
+      data: { route: '/', type: 'price_alert' },
+      android: {
+        priority: 'high',
+        // The channel the app already posts price alerts on (CHANNEL_ID in
+        // nativeNotifications.js); the app creates it on push registration too.
+        notification: { channel_id: 'price_alerts', tag },
+      },
+    },
+  }
+}
+
 /**
  * True when FCM says this token will never work again, so it should be deleted.
  * Deliberately narrow: a malformed request (INVALID_ARGUMENT) is OUR bug, and

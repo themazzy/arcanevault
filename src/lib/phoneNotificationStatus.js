@@ -5,7 +5,7 @@
 /** The Settings line for a push status. */
 export function describePushStatus({ state, detail } = {}) {
   switch (state) {
-    case 'registered': return 'Connected. Likes, comments, follows and trades arrive even when the app is closed.'
+    case 'registered': return 'Connected. Likes, comments, follows, trades and daily price alerts arrive even when the app is closed.'
     case 'registering': return 'Connecting to Firebase…'
     case 'no-plugin': return 'This APK predates instant notifications. Install the latest APK.'
     case 'no-permission': return 'Notifications are not allowed for DeckLoom in Android settings.'
@@ -18,6 +18,7 @@ export function describePushStatus({ state, detail } = {}) {
 /** The Settings line for a runner status. */
 export function describeRunnerStatus({ state, detail } = {}) {
   switch (state) {
+    case 'not-needed': return 'Not needed on this phone: price alerts arrive as instant notifications.'
     case 'configured': return 'Set up. Android runs it about every 6 hours while the app is closed.'
     case 'old-runner': return 'This APK has the old background check, which never runs. Install the latest APK.'
     case 'no-plugin': return 'This APK has no background check. Install the latest APK.'

@@ -13,8 +13,9 @@ import { clearBackgroundAlerts } from './backgroundAlerts'
  * takes it away again when notifications are switched off or the user signs
  * out.
  *
- * Price moves are NOT pushed: prices change once a day and the background
- * runner handles them from the app's own watchlist (backgroundAlerts.js).
+ * Price moves are pushed too, once a day, by private.queue_price_alert_pushes()
+ * (migration 20261207171500). On a phone with push the background runner is
+ * therefore switched off; it remains only for phones that cannot register.
  *
  * The plugin is lazy-loaded for the same reason as LocalNotifications: the web
  * bundle is shared with every browser session.
@@ -167,6 +168,17 @@ export async function startPush({ onOpen } = {}) {
       id: PUSH_CHANNEL_ID,
       name: 'Social',
       description: 'Likes, comments, follows and trades',
+      importance: 4,
+      visibility: 1,
+    }).catch(() => {})
+    // Price alerts are pushed by the server too (daily, 08:00 UTC) onto the
+    // channel the app's own local alerts use. Same id and settings as
+    // ensureChannel() in nativeNotifications.js, so whichever runs first wins
+    // and the other is a no-op.
+    await plugin.createChannel({
+      id: 'price_alerts',
+      name: 'Price alerts',
+      description: 'Cards in your collection that moved sharply in price',
       importance: 4,
       visibility: 1,
     }).catch(() => {})

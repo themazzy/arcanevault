@@ -436,12 +436,25 @@ Three paths:
   the same deck push at most once an hour, so unlike/like can't spam a phone.
   **`android/app/google-services.json` must ship with the push plugin** — `register()` crashes
   the app on a build without Firebase, so `build-android.yml` refuses to build without the file.
+- **Push (price alerts, daily):** pg_cron `daily-price-alert-pushes` (08:00 UTC) runs
+  `private.queue_price_alert_pushes()`: for every account with a push token, alerts on and phone
+  notifications on, it intersects the last two days of `card_price_moves` with the owned cards at the
+  person's own thresholds and currency (mirroring `alertsFor()`), inserts up to 10 `price_alert`
+  rows with the app's `price:<id>:<date>:<finish>` keys (`ON CONFLICT DO NOTHING`, so a move the app
+  already raised is skipped), and POSTs the new row ids per person to send-push, which sends **one**
+  summary push on the `price_alerts` channel. A fixed morning time on purpose: the movers workflow is
+  scheduled 15:30 UTC but GitHub has started it as late as 22:41, past midnight in Sofia. With push
+  registered the app **switches the background runner off** (`PriceAlertWatcher`), since it would
+  only repeat the morning push hours later. High-priority FCM gets through Doze with no battery
+  exemption; asking for `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` was considered and rejected
+  (2026-12-07) because Google Play only allows it for alarm/messaging-type apps.
 - **App open:** `PriceAlertWatcher` checks `card_price_moves` ~6 s after launch and raises any
   move it has not raised before (`src/lib/nativeNotifications.js`).
-- **App closed (prices):** `@capacitor/background-runner` runs `public/runners/notifications.js`
+- **App closed, no push (fallback):** `@capacitor/background-runner` runs `public/runners/notifications.js`
   every 6 h (`capacitor.config.json`), Android permitting. It reads price moves with the anon key,
-  and social activity via `get_notification_digest(notification_key)` **only on a phone without a
-  push token** — otherwise the runner would re-announce hours later what push already delivered.
+  and social activity via `get_notification_digest(notification_key)`. It is configured **only on a
+  phone without a push token**; a phone with one gets its config cleared, or the runner would
+  re-announce hours later what push already delivered.
 
 **Settings shows what actually happened on the phone**, under *Show on Phone*: *Instant
 Notifications* (`getPushStatus()` — old APK without the plugin, no permission, Firebase
