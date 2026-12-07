@@ -16,8 +16,6 @@ import { AppBootSkeleton } from './components/Skeletons'
 import Layout from './components/Layout'
 import MilestoneWatcher from './components/MilestoneWatcher'
 import AnnouncementWatcher from './components/AnnouncementWatcher'
-import PriceAlertWatcher from './components/PriceAlertWatcher'
-import PushRegistrar from './components/PushRegistrar'
 
 class ChunkErrorBoundary extends Component {
   constructor(props) {
@@ -84,6 +82,10 @@ class ChunkErrorBoundary extends Component {
   }
 }
 
+// Phone/price notification plumbing renders nothing and starts seconds after
+// launch, so it loads after first paint instead of from the entry chunk.
+const PriceAlertWatcher = lazy(() => import('./components/PriceAlertWatcher'))
+const PushRegistrar = lazy(() => import('./components/PushRegistrar'))
 const HomePage = lazy(() => import('./pages/Home'))
 const CollectionPage = lazy(() => import('./pages/Collection'))
 const FoldersPage = lazy(() => import('./pages/Folders'))
@@ -164,8 +166,10 @@ function PrivateApp() {
       <SetupWizardProvider>
       <MilestoneWatcher />
       <AnnouncementWatcher />
-      <PriceAlertWatcher />
-      <PushRegistrar />
+      <Suspense fallback={null}>
+        <PriceAlertWatcher />
+        <PushRegistrar />
+      </Suspense>
       <Layout>
         <Suspense fallback={null}>
           <Routes>

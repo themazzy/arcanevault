@@ -40,7 +40,8 @@ vi.mock('@capacitor/push-notifications', () => {
   }
 })
 
-const { startPush, stopPush, pushActiveOnDevice, releaseDeviceNotifications } = await import('./pushNotifications')
+const { startPush, stopPush, pushActiveOnDevice, releaseDeviceNotifications, getPushStatus } = await import('./pushNotifications')
+const { describePushStatus } = await import('./phoneNotificationStatus')
 
 describe('startPush', () => {
   beforeEach(() => {
@@ -102,5 +103,43 @@ describe('stopPush and sign-out', () => {
   it('also clears the background runner on sign-out', async () => {
     await releaseDeviceNotifications()
     expect(cleared.value).toBe(1)
+  })
+})
+
+// Every way registration can fail used to be silent, so a phone with no push
+// looked the same whether the APK was old, permission was missing or Firebase
+// refused it. Settings shows getPushStatus() so the phone can say which.
+describe('push status', () => {
+  beforeEach(() => {
+    native.value = true
+    installed.value = true
+    perm.receive = 'granted'
+    localStorage.clear()
+  })
+
+  it('says the APK is too old when the plugin is missing', async () => {
+    installed.value = false
+    await startPush()
+    expect(getPushStatus().state).toBe('no-plugin')
+    expect(describePushStatus(getPushStatus())).toMatch(/latest APK/)
+  })
+
+  it('says permission is missing', async () => {
+    perm.receive = 'denied'
+    await startPush()
+    expect(getPushStatus().state).toBe('no-permission')
+  })
+
+  it('reports a Firebase registration error with its message', async () => {
+    await startPush()
+    await listeners.registrationError({ error: 'SERVICE_NOT_AVAILABLE' })
+    expect(getPushStatus()).toEqual({ state: 'error', detail: 'Firebase: SERVICE_NOT_AVAILABLE' })
+  })
+
+  it('is registered only once the server has the token', async () => {
+    await startPush()
+    expect(getPushStatus().state).toBe('registering')
+    await listeners.registration({ value: 'fcm-token-abcdefghijklmnop' })
+    expect(getPushStatus().state).toBe('registered')
   })
 })

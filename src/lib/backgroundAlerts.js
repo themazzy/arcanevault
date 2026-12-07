@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { isNativeApp } from './nativeAuth'
 import { historySource } from './priceHistory'
 import { ALERT_DEFAULTS } from './priceAlerts'
@@ -67,6 +68,30 @@ export function runnerSeenKeys(reply) {
 
 let modulePromise = null
 
+/**
+ * Whether the last config hand-off reached a runner that understands it, for
+ * the Settings row. An APK older than the 2026-12 fix still has a runner, but
+ * one that ignores the config and answers with nothing — indistinguishable
+ * from working unless the answer is checked.
+ *
+ * state: 'unknown' | 'no-plugin' | 'configured' | 'old-runner' | 'error'
+ */
+let runnerStatus = { state: 'unknown', detail: '' }
+const runnerListeners = new Set()
+
+function setRunnerStatus(state, detail = '') {
+  runnerStatus = { state, detail: String(detail).slice(0, 200) }
+  runnerListeners.forEach(fn => fn(runnerStatus))
+}
+
+export const getRunnerStatus = () => runnerStatus
+
+export function subscribeRunnerStatus(fn) {
+  runnerListeners.add(fn)
+  return () => runnerListeners.delete(fn)
+}
+
+
 // Resolves to the module, not the plugin: a Capacitor plugin Proxy answers
 // `then`, so a promise resolved with one never settles (see loadModule in
 // nativeNotifications.js).
@@ -129,8 +154,14 @@ export function buildWatchlist(cards, minValue, priceOf) {
  */
 export async function syncBackgroundAlerts({ cards, settings, supabaseUrl, anonKey, priceOf, seenKeys }) {
   if (!isNativeApp()) return null
-  const runner = (await loadModule())?.BackgroundRunner
-  if (!runner || !supabaseUrl || !anonKey) return null
+  let available = true
+  try { available = Capacitor.isPluginAvailable('BackgroundRunner') } catch { /* assume present */ }
+  const runner = available ? (await loadModule())?.BackgroundRunner : null
+  if (!runner) {
+    setRunnerStatus('no-plugin')
+    return null
+  }
+  if (!supabaseUrl || !anonKey) return null
 
   const source = historySource(settings?.price_source)
   const minValue = settings?.price_alert_min_value ?? ALERT_DEFAULTS.price_alert_min_value
@@ -157,8 +188,12 @@ export async function syncBackgroundAlerts({ cards, settings, supabaseUrl, anonK
   if (seenKeys?.length) values.bgSeen = seenKeys.slice(-400).join('\n')
 
   try {
-    return runnerSeenKeys(await writeRunnerKV(runner, values))
-  } catch {
+    const reply = await writeRunnerKV(runner, values)
+    // Only the fixed runner answers a config event with { seen }.
+    setRunnerStatus(reply && 'seen' in reply ? 'configured' : 'old-runner')
+    return runnerSeenKeys(reply)
+  } catch (e) {
+    setRunnerStatus('error', e?.message || e)
     return null
   }
 }

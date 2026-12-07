@@ -27,6 +27,31 @@ let modulePromise = null
 let listenersAdded = false
 let openHandler = null
 
+/**
+ * What happened the last time this phone tried to register, for the Settings
+ * row. Every failure below used to be silent, so "no push" could not be told
+ * apart from "old APK", "no permission" or "Firebase refused the device".
+ *
+ * state: 'unsupported' | 'no-plugin' | 'no-permission' | 'registering' |
+ *        'registered' | 'error' | 'off'
+ */
+let pushStatus = { state: 'unsupported', detail: '' }
+const statusListeners = new Set()
+
+function setPushStatus(state, detail = '') {
+  pushStatus = { state, detail: String(detail).slice(0, 200) }
+  statusListeners.forEach(fn => fn(pushStatus))
+}
+
+export const getPushStatus = () => pushStatus
+
+export function subscribePushStatus(fn) {
+  statusListeners.add(fn)
+  return () => statusListeners.delete(fn)
+}
+
+const errorText = e => e?.message || e?.error || String(e)
+
 // Resolves to the module, not the plugin: a Capacitor plugin Proxy answers
 // `then`, so a promise resolved with one never settles (see nativeNotifications).
 function loadModule() {
@@ -75,13 +100,26 @@ async function addListeners(plugin) {
   listenersAdded = true
 
   await plugin.addListener('registration', async ({ value }) => {
-    if (!value) return
-    const { error } = await sb.rpc('register_push_token', { p_token: value, p_platform: 'android' })
-    if (!error) storeToken(value)
+    if (!value) {
+      setPushStatus('error', 'Firebase returned no token')
+      return
+    }
+    try {
+      const { error } = await sb.rpc('register_push_token', { p_token: value, p_platform: 'android' })
+      if (error) {
+        setPushStatus('error', `server: ${errorText(error)}`)
+        return
+      }
+      storeToken(value)
+      setPushStatus('registered')
+    } catch (e) {
+      setPushStatus('error', `server: ${errorText(e)}`)
+    }
   })
 
-  await plugin.addListener('registrationError', () => {
+  await plugin.addListener('registrationError', err => {
     storeToken('')
+    setPushStatus('error', `Firebase: ${errorText(err)}`)
   })
 
   // Fires for a tap whether the app was open, backgrounded or cold-started by
@@ -101,13 +139,27 @@ async function addListeners(plugin) {
  */
 export async function startPush({ onOpen } = {}) {
   if (onOpen) openHandler = onOpen
-  if (!isNativeApp() || !pluginInstalled()) return false
+  if (!isNativeApp()) {
+    setPushStatus('unsupported')
+    return false
+  }
+  if (!pluginInstalled()) {
+    setPushStatus('no-plugin')
+    return false
+  }
   const plugin = (await loadModule())?.PushNotifications
-  if (!plugin) return false
+  if (!plugin) {
+    setPushStatus('no-plugin')
+    return false
+  }
 
   try {
     const { receive } = await plugin.checkPermissions()
-    if (receive !== 'granted') return false
+    if (receive !== 'granted') {
+      setPushStatus('no-permission')
+      return false
+    }
+    setPushStatus('registering')
 
     // A channel's importance is fixed once created, so it is created at HIGH
     // from the start (see ensureChannel in nativeNotifications.js).
@@ -122,7 +174,8 @@ export async function startPush({ onOpen } = {}) {
     await addListeners(plugin)
     await plugin.register()
     return true
-  } catch {
+  } catch (e) {
+    setPushStatus('error', errorText(e))
     return false
   }
 }
@@ -131,6 +184,7 @@ export async function startPush({ onOpen } = {}) {
 export async function stopPush() {
   const token = readStoredToken()
   storeToken('')
+  if (isNativeApp() && pluginInstalled()) setPushStatus('off')
   if (token) {
     try { await sb.rpc('unregister_push_token', { p_token: token }) } catch { /* best effort */ }
   }

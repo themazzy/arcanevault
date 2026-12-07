@@ -443,6 +443,14 @@ Three paths:
   and social activity via `get_notification_digest(notification_key)` **only on a phone without a
   push token** — otherwise the runner would re-announce hours later what push already delivered.
 
+**Settings shows what actually happened on the phone**, under *Show on Phone*: *Instant
+Notifications* (`getPushStatus()` — old APK without the plugin, no permission, Firebase
+registration error with its message, server refused the token, or connected) and *Background Price
+Check* (`getRunnerStatus()` — a pre-fix runner answers the config event with nothing, the fixed one
+with `{ seen }`). Every one of those failures used to be silent; start any "no notifications"
+report by asking for those two lines. Server side: `push_tokens` empty means the phone never
+registered, and the runner leaves no request in the API logs at all if it never ran.
+
 The runner has its own JS context and key-value store, and **the only way the app can write that
 store is `BackgroundRunner.dispatchEvent`** — the plugin has no `putKV`. Until 2026-12 the app
 called one, every call failed silently, and the runner never once had a config: no notification was

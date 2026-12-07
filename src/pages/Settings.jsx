@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useContext, createContext } from 'react'
+import { useEffect, useState, useRef, useContext, createContext, useSyncExternalStore } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
@@ -18,7 +18,14 @@ import {
   phoneNotificationRow,
   requestNotificationPermission,
 } from '../lib/nativeNotifications'
-import { PHONE_NOTIFICATIONS_CHANGED, releaseDeviceNotifications } from '../lib/pushNotifications'
+import {
+  PHONE_NOTIFICATIONS_CHANGED,
+  releaseDeviceNotifications,
+  getPushStatus,
+  subscribePushStatus,
+} from '../lib/pushNotifications'
+import { getRunnerStatus, subscribeRunnerStatus } from '../lib/backgroundAlerts'
+import { describePushStatus, describeRunnerStatus } from '../lib/phoneNotificationStatus'
 import { deleteLocalFoldersAndPlacements, getDbStats } from '../lib/db'
 import { pruneUnplacedCards } from '../lib/collectionOwnership'
 import { downloadCollectionBackup, restoreCollectionBackup, validateBackupFile, summarizeBackup } from '../lib/backup'
@@ -1092,6 +1099,11 @@ export default function SettingsPage() {
     }
   }, [])
   const phoneRow = phoneNotificationRow(settings.phone_notifications_enabled, notifyPermission)
+  // What actually happened on this phone, so "no notifications" can be told
+  // apart from an old APK, missing permission or Firebase refusing the device.
+  const pushStatus = useSyncExternalStore(subscribePushStatus, getPushStatus)
+  const runnerStatus = useSyncExternalStore(subscribeRunnerStatus, getRunnerStatus)
+  const offText = 'Off, because Show on Phone is off.'
 
   const togglePhoneNotifications = async () => {
     if (phoneRow.on) {
@@ -1476,6 +1488,18 @@ export default function SettingsPage() {
                   onChange={togglePhoneNotifications}
                 />
               </SettingRow>
+            )}
+            {nativeNotificationsSupported() && (
+              <SettingRow
+                label="Instant Notifications"
+                description={phoneRow.on ? describePushStatus(pushStatus) : offText}
+              />
+            )}
+            {nativeNotificationsSupported() && (
+              <SettingRow
+                label="Background Price Check"
+                description={phoneRow.on ? describeRunnerStatus(runnerStatus) : offText}
+              />
             )}
 
             <SettingRow label="Look Back" description="How far back the Movers panel and alerts reach">

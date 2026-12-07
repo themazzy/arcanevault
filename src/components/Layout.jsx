@@ -7,7 +7,6 @@ import { useAuth } from './Auth'
 import { maskEmailAddress, useSettings } from './SettingsContext'
 import { useToast } from './ToastContext'
 import { SW_UPDATE_EVENT } from '../lib/swUpdate'
-import { releaseDeviceNotifications } from '../lib/pushNotifications'
 import FeedbackModal from './FeedbackModal'
 import FeedbackNudge from './FeedbackNudge'
 import NotificationBell from './community/NotificationBell'
@@ -191,8 +190,14 @@ export default function Layout({ children }) {
   }, [isNative])
 
   const signOut = async () => {
-    // Before signOut: removing the push token needs the session.
-    await releaseDeviceNotifications()
+    // Before signOut: removing the push token needs the session. Imported here
+    // so the push and runner code stays out of the entry chunk.
+    try {
+      const { releaseDeviceNotifications } = await import('../lib/pushNotifications')
+      await releaseDeviceNotifications()
+    } catch {
+      // A failed chunk load must not stop someone signing out.
+    }
     await sb.auth.signOut()
     navigate('/')
   }

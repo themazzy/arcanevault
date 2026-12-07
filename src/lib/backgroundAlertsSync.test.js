@@ -12,6 +12,11 @@ import vm from 'node:vm'
 const native = { value: true }
 vi.mock('./nativeAuth', () => ({ isNativeApp: () => native.value }))
 
+const pluginPresent = { value: true }
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { isPluginAvailable: name => name === 'BackgroundRunner' && pluginPresent.value },
+}))
+
 const dispatched = []
 const reply = { value: undefined }
 vi.mock('@capacitor/background-runner', () => {
@@ -34,9 +39,11 @@ const {
   syncBackgroundAlerts,
   clearBackgroundAlerts,
   runnerSeenKeys,
+  getRunnerStatus,
   RUNNER_LABEL,
   RUNNER_EVENT,
 } = await import('./backgroundAlerts')
+const { describeRunnerStatus } = await import('./phoneNotificationStatus')
 
 const runnerSource = readFileSync(resolve(process.cwd(), 'public/runners/notifications.js'), 'utf8')
 
@@ -72,7 +79,29 @@ function loadRunner(store = new Map()) {
 }
 
 describe('syncBackgroundAlerts', () => {
-  beforeEach(() => { dispatched.length = 0; native.value = true; reply.value = undefined })
+  beforeEach(() => { dispatched.length = 0; native.value = true; reply.value = undefined; pluginPresent.value = true })
+
+  // A pre-fix APK still carries a runner, but its listener ignores the config
+  // and answers with nothing. Settings has to be able to say so.
+  it('reports an old runner when the reply has no seen keys', async () => {
+    reply.value = undefined
+    await syncBackgroundAlerts(syncArgs())
+    expect(getRunnerStatus().state).toBe('old-runner')
+    expect(describeRunnerStatus(getRunnerStatus())).toMatch(/latest APK/)
+  })
+
+  it('reports a configured runner when the fixed runner answers', async () => {
+    reply.value = { seen: '' }
+    await syncBackgroundAlerts(syncArgs())
+    expect(getRunnerStatus().state).toBe('configured')
+  })
+
+  it('reports a missing plugin without dispatching', async () => {
+    pluginPresent.value = false
+    expect(await syncBackgroundAlerts(syncArgs())).toBeNull()
+    expect(dispatched).toHaveLength(0)
+    expect(getRunnerStatus().state).toBe('no-plugin')
+  })
 
   it('writes through dispatchEvent, the only way into the runner store', async () => {
     expect(await syncBackgroundAlerts(syncArgs())).toEqual([])
