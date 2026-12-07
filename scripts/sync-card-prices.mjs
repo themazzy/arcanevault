@@ -5,11 +5,17 @@ import { createClient } from '@supabase/supabase-js'
 import { shouldInsertPrint, buildPrintRow } from './lib/print-sync-core.mjs'
 import { downloadBulkData, streamBulkCardsFromFile } from './lib/scryfall-bulk.mjs'
 import { upsertWithRetry, withRetry } from './lib/sync-retry.mjs'
+import { streamBulkEntries } from './lib/mtgjson-stream.mjs'
+import { resolveScryfallIdMap } from './lib/mtgjson-ids.mjs'
+import { MTGJSON_PRICE_COLUMNS, extractMtgjsonPrices, mergeMtgjsonPrices } from './lib/mtgjson-today-prices.mjs'
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
 const BULK_DATA_TYPE = 'all_cards'
 const USER_AGENT = 'DeckLoomPriceSync/1.0'
+// Card Kingdom + Cardsphere. Today's prices only (~1 day per printing), unlike
+// AllPrices' 90-day window that the alert job streams.
+const MTGJSON_TODAY_URL = 'https://mtgjson.com/api/v5/AllPricesToday.json.gz'
 const UPSERT_BATCH_SIZE = 500
 const DELETE_BATCH_SIZE = 500
 const FETCH_BATCH_SIZE = 1000
@@ -186,7 +192,47 @@ function createPrintSync(printState) {
   return { offer, finish }
 }
 
-async function processBulkFile(bulk, snapshotDate, printSync) {
+/**
+ * Card Kingdom and Cardsphere prices keyed by Scryfall id, from MTGJSON.
+ *
+ * Never fatal: if MTGJSON is down the run still writes the Scryfall prices and
+ * leaves these columns null for the day, and the job goes red so it is seen.
+ * Users on those sources then see "—" until the next run rather than losing
+ * every price in the app.
+ */
+async function loadMtgjsonPrices() {
+  const byUuid = new Map()
+  let buildDate = null
+  for await (const [uuid, entry] of streamBulkEntries(MTGJSON_TODAY_URL, {
+    userAgent: USER_AGENT,
+    onMeta: meta => { buildDate = meta?.date || null },
+  })) {
+    const prices = extractMtgjsonPrices(entry)
+    if (prices) byUuid.set(uuid, prices)
+  }
+  console.log(`[Price Sync] MTGJSON AllPricesToday built ${buildDate || '(no meta)'}: ${byUuid.size.toLocaleString()} printings with Card Kingdom or Cardsphere prices.`)
+
+  const { idMap, unmapped } = await resolveScryfallIdMap(byUuid, {
+    userAgent: USER_AGENT,
+    log: msg => console.log(`[Price Sync] ${msg}`),
+  })
+
+  const bySid = new Map()
+  for (const [uuid, prices] of byUuid) {
+    const sid = idMap.get(uuid)
+    if (!sid) continue
+    bySid.set(sid, mergeMtgjsonPrices(bySid.get(sid), prices))
+  }
+  console.log(`[Price Sync] MTGJSON prices for ${bySid.size.toLocaleString()} Scryfall printings (${unmapped.toLocaleString()} uuids unmapped).`)
+  return bySid
+}
+
+// Every row carries every column, so a PostgREST batch never mixes shapes.
+const EMPTY_EXTRA_PRICES = Object.freeze(
+  Object.fromEntries(Object.keys(MTGJSON_PRICE_COLUMNS).map(column => [column, null])),
+)
+
+async function processBulkFile(bulk, snapshotDate, printSync, extraPrices) {
   let skipped = 0
   let processed = 0
   let duplicateRows = 0
@@ -209,6 +255,9 @@ async function processBulkFile(bulk, snapshotDate, printSync) {
       price_foil_eur: normalizePrice(card.prices?.eur_foil),
       price_regular_usd: normalizePrice(card.prices?.usd),
       price_foil_usd: normalizePrice(card.prices?.usd_foil),
+      price_tix: normalizePrice(card.prices?.tix),
+      ...EMPTY_EXTRA_PRICES,
+      ...extraPrices.get(card.id),
       updated_at: new Date().toISOString(),
     })
 
@@ -344,8 +393,17 @@ async function main() {
       process.exitCode = 1
     }
 
+    let extraPrices = new Map()
+    try {
+      console.log('[Price Sync] Streaming MTGJSON AllPricesToday...')
+      extraPrices = await loadMtgjsonPrices()
+    } catch (error) {
+      console.error('[Price Sync] MTGJSON prices unavailable — Card Kingdom and Cardsphere stay empty today:', error.message)
+      process.exitCode = 1
+    }
+
     console.log('[Price Sync] Streaming bulk card data...')
-    const { processed, skipped, duplicateRows } = await processBulkFile(bulk, snapshotDate, printSync)
+    const { processed, skipped, duplicateRows } = await processBulkFile(bulk, snapshotDate, printSync, extraPrices)
     console.log(`[Price Sync] Finished writing ${processed.toLocaleString()} live rows (${skipped.toLocaleString()} skipped).`)
     if (duplicateRows) {
       console.log(`[Price Sync] Collapsed ${duplicateRows.toLocaleString()} duplicate rows while staging.`)

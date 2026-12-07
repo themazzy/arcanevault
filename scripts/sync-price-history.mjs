@@ -1,8 +1,7 @@
 import 'dotenv/config'
-import fs from 'node:fs'
-import path from 'node:path'
 import { createClient } from '@supabase/supabase-js'
 import { streamBulkEntries } from './lib/mtgjson-stream.mjs'
+import { resolveScryfallIdMap } from './lib/mtgjson-ids.mjs'
 import { upsertWithRetry } from './lib/sync-retry.mjs'
 import {
   HISTORY_DAYS,
@@ -57,7 +56,6 @@ const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY
 const USER_AGENT = 'DeckLoomPriceHistorySync/1.0'
 const PRICES_URL = 'https://mtgjson.com/api/v5/AllPrices.json.gz'
-const IDENTIFIERS_URL = 'https://mtgjson.com/api/v5/AllIdentifiers.json.gz'
 // Mover rows are tiny, but a volatile day can produce thousands, so batches
 // stay modest to keep each statement well inside the timeout. Same reasoning
 // as the oracle sync's 100.
@@ -66,15 +64,6 @@ const LOG_EVERY = 20000
 // Movers are kept long enough for someone who opens the app weekly to still
 // see what happened, and no longer — the table is regenerated daily anyway.
 const MOVE_RETENTION_DAYS = 7
-// The derived uuid -> scryfallId pairs, cached between runs by the workflow.
-// AllIdentifiers is 219 MB of the ~362 MB this job moves and is the slower half
-// to stream, while the mapping only changes when printings are added — so
-// re-downloading it every run is the single biggest avoidable cost here.
-const CACHE_PATH = process.env.ID_MAP_CACHE || '.cache/mtgjson-scryfall-ids.tsv'
-// How wrong a cached map may be before it is discarded. Steady state is ~22
-// unmapped of 101k; a new set landing pushes that into the thousands.
-const UNMAPPED_RATIO = 0.01
-const UNMAPPED_FLOOR = 500
 
 if (!SUPABASE_URL || !SERVICE_KEY) {
   console.error('Missing SUPABASE_URL and/or SUPABASE_SERVICE_ROLE_KEY.')
@@ -84,52 +73,6 @@ if (!SUPABASE_URL || !SERVICE_KEY) {
 const sb = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 })
-
-/**
- * MTGJSON keys everything by its own uuid, so a uuid -> scryfallId map is
- * needed before the prices mean anything.
- *
- * Not stored in Postgres: an mtgjson_uuid column on card_prints would cost
- * ~4.4 MB of the resource that is actually scarce here, while runner bandwidth
- * is free.
- *
- * It IS cached on the runner, because AllIdentifiers is 219 MB of the ~362 MB
- * this job moves and is the slower half to stream — while the mapping itself
- * only changes when printings are added. The cache holds the derived pairs
- * (~9 MB of TSV) rather than the source file.
- */
-async function fetchScryfallIdMap() {
-  const map = new Map()
-  let scanned = 0
-  for await (const [uuid, card] of streamBulkEntries(IDENTIFIERS_URL, { userAgent: USER_AGENT })) {
-    scanned++
-    const sid = card?.identifiers?.scryfallId
-    if (sid) map.set(uuid, sid)
-  }
-  console.log(`[Price History] mapped ${map.size.toLocaleString()} of ${scanned.toLocaleString()} printings from AllIdentifiers.`)
-  return map
-}
-
-function readCachedIdMap(cachePath) {
-  if (!cachePath || !fs.existsSync(cachePath)) return null
-  const map = new Map()
-  for (const line of fs.readFileSync(cachePath, 'utf8').split('\n')) {
-    if (!line) continue
-    const tab = line.indexOf('\t')
-    if (tab > 0) map.set(line.slice(0, tab), line.slice(tab + 1))
-  }
-  if (!map.size) return null
-  console.log(`[Price History] reusing cached id map (${map.size.toLocaleString()} printings) — AllIdentifiers not downloaded.`)
-  return map
-}
-
-function writeCachedIdMap(cachePath, map) {
-  if (!cachePath) return
-  fs.mkdirSync(path.dirname(cachePath), { recursive: true })
-  const out = []
-  for (const [uuid, sid] of map) out.push(`${uuid}\t${sid}`)
-  fs.writeFileSync(cachePath, out.join('\n'))
-}
 
 /**
  * Daily movers, computed once for the whole catalogue.
@@ -209,29 +152,12 @@ async function main() {
     )
   }
 
-  // Cached map first, then a freshness check: a cached map cannot know about
-  // printings added since it was built, and a new set release is exactly when
-  // it would silently drop a few hundred cards. If too many uuids fail to
-  // resolve, the cache is discarded and AllIdentifiers fetched for real — so
-  // the saving never costs coverage.
-  const countUnmapped = map => {
-    let n = 0
-    for (const uuid of byUuid.keys()) if (!map.has(uuid)) n++
-    return n
-  }
-
-  let idMap = readCachedIdMap(CACHE_PATH)
-  let unmapped = idMap ? countUnmapped(idMap) : byUuid.size
-
-  if (idMap && unmapped > Math.max(UNMAPPED_FLOOR, byUuid.size * UNMAPPED_RATIO)) {
-    console.log(`[Price History] cached map missed ${unmapped.toLocaleString()} printings — refreshing from AllIdentifiers.`)
-    idMap = null
-  }
-  if (!idMap) {
-    idMap = await fetchScryfallIdMap()
-    writeCachedIdMap(CACHE_PATH, idMap)
-    unmapped = countUnmapped(idMap)
-  }
+  // See scripts/lib/mtgjson-ids.mjs: cached map first, refreshed from
+  // AllIdentifiers when too many of these uuids fail to resolve.
+  const { idMap, unmapped } = await resolveScryfallIdMap(byUuid, {
+    userAgent: USER_AGENT,
+    log: msg => console.log(`[Price History] ${msg}`),
+  })
 
   // Keyed by Scryfall id, not uuid: the mapping is many-to-one (MTGJSON gives
   // etched/foil variants their own uuids where Scryfall keeps one id), so the

@@ -20,6 +20,7 @@
 import { sb } from './supabase'
 import { sfGet, scryfallImageAtSize } from './scryfall'
 import { sortByNameRelevance } from './scryfallSearch'
+import { PRICE_SELECT, priceRowToPrices } from './priceColumns'
 
 const SF = 'https://api.scryfall.com'
 // Page explicitly because PostgREST responses are capped at 1000 rows and the
@@ -171,14 +172,8 @@ export async function fetchDeckBuilderDisplayPrintings(names, { priceSource = 'c
   return cards
 }
 
-export function priceRowToPrices(row) {
-  const prices = {}
-  if (row.price_regular_eur != null) prices.eur = row.price_regular_eur
-  if (row.price_foil_eur != null) prices.eur_foil = row.price_foil_eur
-  if (row.price_regular_usd != null) prices.usd = row.price_regular_usd
-  if (row.price_foil_usd != null) prices.usd_foil = row.price_foil_usd
-  return prices
-}
+// Re-exported: callers and tests import it from here.
+export { priceRowToPrices }
 
 // Pure merge step, exported for tests: today's row wins, yesterday's becomes
 // prices_prev (mirrors the overlay semantics in sharedCardPrices.js).
@@ -215,7 +210,7 @@ async function attachSharedPrices(cards) {
     // used to mean five serialized round trips before anything could render.
     const results = await Promise.all(chunks.map(chunk => sb
       .from('card_prices')
-      .select('scryfall_id,snapshot_date,price_regular_eur,price_foil_eur,price_regular_usd,price_foil_usd')
+      .select(`scryfall_id,snapshot_date,${PRICE_SELECT}`)
       .in('scryfall_id', chunk)
       .in('snapshot_date', [today, yesterday])))
     for (const { data, error } of results) {

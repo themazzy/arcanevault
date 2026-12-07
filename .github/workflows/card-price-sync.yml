@@ -24,6 +24,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # MTGJSON uuid -> Scryfall id pairs for the Card Kingdom / Cardsphere
+      # prices, shared with price-history-sync.yml (same key prefix). See
+      # scripts/lib/mtgjson-ids.mjs: a stale or missing map just costs one
+      # AllIdentifiers download, never coverage.
+      - name: Restore MTGJSON id map
+        uses: actions/cache@v6
+        with:
+          path: .cache/mtgjson-scryfall-ids.tsv
+          key: mtgjson-ids-v1-${{ github.run_id }}
+          restore-keys: mtgjson-ids-v1-
+
       - name: Sync shared card prices
         run: npm run sync:prices
         env:

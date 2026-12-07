@@ -823,7 +823,13 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
     fullCard?.prices?.eur_foil != null ||
     fullCard?.prices?.usd_foil != null
 
-  const liveSfCard = fullCard ? { ...sfCard, prices: fullCard.prices } : sfCard
+  // A live Scryfall fetch only knows Scryfall's marketplaces. Card Kingdom,
+  // Cardsphere and the buylist live in our card_prices overlay, so they are
+  // kept underneath the live numbers, but only while both describe the same
+  // printing (fullCard follows the edited printing, sfCard the stored one).
+  const overlayPrices = fullCard && sfCard?.id && fullCard.id === sfCard.id ? sfCard.prices : null
+  const livePrices = fullCard ? { ...(overlayPrices || {}), ...(fullCard.prices || {}) } : sfCard?.prices
+  const liveSfCard = fullCard ? { ...sfCard, prices: livePrices } : sfCard
   const pricesAreLive = !!fullCard
   const scryPrice = getPrice(liveSfCard, card.foil, { price_source: priceSource })
   const buyPrice = editBuyPrice > 0 ? editBuyPrice : (parseFloat(card.purchase_price) || null)
@@ -832,8 +838,7 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
   const totalPrice = price != null ? price * displayQty : null
   const fmtOwned = v => formatPrice(v, priceSource)
 
-  const eurLiveSfCard = fullCard ? { ...sfCard, prices: fullCard.prices } : sfCard
-  const eurPrice = getPrice(eurLiveSfCard, card.foil, { price_source: 'cardmarket_trend' })
+  const eurPrice = getPrice(liveSfCard, card.foil, { price_source: 'cardmarket_trend' })
   const pl = eurPrice != null && editBuyPrice > 0 ? (eurPrice - editBuyPrice) * displayQty : null
   const plPct = eurPrice != null && editBuyPrice > 0 ? ((eurPrice - editBuyPrice) / editBuyPrice) * 100 : null
 
@@ -1223,11 +1228,17 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
               </div>
               <div className={styles.pricesGrid}>
                 {[
-                  ['€', fc.prices?.eur,      'Cardmarket',      fc.purchase_uris?.cardmarket],
-                  ['€', fc.prices?.eur_foil, 'Cardmarket foil', fc.purchase_uris?.cardmarket],
-                  ['$', fc.prices?.usd,      'TCGPlayer',       fc.purchase_uris?.tcgplayer],
-                  ['$', fc.prices?.usd_foil, 'TCGPlayer foil',  fc.purchase_uris?.tcgplayer],
-                  ['',  fc.prices?.tix,      'Cardhoarder',     fc.purchase_uris?.cardhoarder],
+                  ['€', livePrices?.eur,             'Cardmarket',              fc.purchase_uris?.cardmarket],
+                  ['€', livePrices?.eur_foil,        'Cardmarket foil',         fc.purchase_uris?.cardmarket],
+                  ['$', livePrices?.usd,             'TCGPlayer',               fc.purchase_uris?.tcgplayer],
+                  ['$', livePrices?.usd_foil,        'TCGPlayer foil',          fc.purchase_uris?.tcgplayer],
+                  ['$', livePrices?.usd_ck,          'Card Kingdom',            null],
+                  ['$', livePrices?.usd_ck_foil,     'Card Kingdom foil',       null],
+                  ['$', livePrices?.usd_cs,          'Cardsphere',              null],
+                  ['$', livePrices?.usd_cs_foil,     'Cardsphere foil',         null],
+                  ['$', livePrices?.usd_ck_buy,      'Card Kingdom buys at',    null],
+                  ['$', livePrices?.usd_ck_buy_foil, 'Card Kingdom buys foil',  null],
+                  ['',  livePrices?.tix,             'Cardhoarder (MTGO)',      fc.purchase_uris?.cardhoarder],
                 ].map(([symbol, val, label, href]) => {
                   if (!val) return null
                   const each = parseFloat(val)
@@ -1254,6 +1265,8 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
                 {displayQty > 1
                   ? 'Price for one copy, with the total for all your copies underneath.'
                   : 'Price for one copy.'}
+                {(livePrices?.usd_ck || livePrices?.usd_cs || livePrices?.usd_ck_buy) &&
+                  ' Card Kingdom and Cardsphere prices come from MTGJSON and run a day behind.'}
               </p>
 
               {card.purchase_price > 0 && (

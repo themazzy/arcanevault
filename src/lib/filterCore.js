@@ -11,6 +11,8 @@ import { hasSearchSyntax, parseSearchQueryCached, matchesSearch } from './search
 export const PRICE_FIELDS = {
   'cardmarket_trend': { field: 'eur',        foilField: 'eur_foil' },
   'tcgplayer_market': { field: 'usd',        foilField: 'usd_foil' },
+  'cardkingdom_retail': { field: 'usd_ck',   foilField: 'usd_ck_foil' },
+  'cardsphere':       { field: 'usd_cs',     foilField: 'usd_cs_foil' },
   'tcgplayer_etched': { field: 'usd_etched', foilField: 'usd_etched' },
   'mtgo_tix':         { field: 'tix',        foilField: 'tix' },
 }

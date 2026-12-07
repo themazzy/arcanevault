@@ -7,6 +7,8 @@
 const CURRENCY_BY_SOURCE = {
   cardmarket_trend: 'EUR',
   tcgplayer_market: 'USD',
+  cardkingdom_retail: 'USD',
+  cardsphere:       'USD',
   tcgplayer_etched: 'USD',
   mtgo_tix:         'TIX',
 }

@@ -6,6 +6,7 @@ import {
 } from './db'
 import { enrichCards, getInstantCache, consumePrefetchedPriceRows } from './scryfall'
 import { perfSpan } from './perf'
+import { PRICE_SELECT, priceRowToPrices } from './priceColumns'
 // runWithConcurrency moved to ./concurrency so cardPrints.js can use it too —
 // importing it from here would close the cycle
 // cardPrints -> sharedCardPrices -> scryfall -> cardPrints. Re-exported because
@@ -102,10 +103,7 @@ async function fetchSharedPriceRowsByIds(ids, snapshotDates, now, onProgress) {
             set_code,
             collector_number,
             snapshot_date,
-            price_regular_eur,
-            price_foil_eur,
-            price_regular_usd,
-            price_foil_usd,
+            ${PRICE_SELECT},
             updated_at
           `)
           .in('scryfall_id', chunk)
@@ -194,12 +192,7 @@ function saveNoPriceKeys(keys) {
 }
 
 function rowToPrices(row) {
-  const prices = {}
-  if (row.price_regular_eur != null) prices.eur = row.price_regular_eur
-  if (row.price_foil_eur != null) prices.eur_foil = row.price_foil_eur
-  if (row.price_regular_usd != null) prices.usd = row.price_regular_usd
-  if (row.price_foil_usd != null) prices.usd_foil = row.price_foil_usd
-  return prices
+  return priceRowToPrices(row)
 }
 
 /**
@@ -339,10 +332,7 @@ async function overlaySharedCardPricesInner(cards, baseMap = {}, { priceLookup: 
           set_code,
           collector_number,
           snapshot_date,
-          price_regular_eur,
-          price_foil_eur,
-          price_regular_usd,
-          price_foil_usd,
+          ${PRICE_SELECT},
           updated_at
         `)
         .in('set_code', chunk)

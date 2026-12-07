@@ -227,6 +227,9 @@ Folders whose description JSON contains `"isGroup": true` are organisational gro
 - Shared market prices live in Supabase `card_prices` with `today` + `yesterday` retention.
 - Client pages that show collection values should load prices through `src/lib/sharedCardPrices.js`.
 
+- **Four selectable sources** (`PRICE_SOURCES` in `scryfall.js`): Cardmarket trend (EUR) and TCGplayer market (USD) from Scryfall's bulk export, plus **Card Kingdom retail and Cardsphere (USD) from MTGJSON's daily `AllPricesToday`** (MIT licensed, credited on `/credits`). The 03:20 price sync streams both into `card_prices`; MTGJSON builds ~14:00 UTC, so those two run about a day behind. The same pass stores Card Kingdom buylist and MTGO `tix` for card detail's side-by-side Prices tab only. MTGJSON ids map to Scryfall ids through `scripts/lib/mtgjson-ids.mjs` and a TSV cached by both price workflows. If MTGJSON is down, the run still writes Scryfall prices, leaves the MTGJSON columns null and exits red.
+- **`src/lib/priceColumns.js` is the one map from a `card_prices` column to a `prices` key** (`usd_ck`, `usd_cs`, `usd_ck_buy`, `tix`…). Add a column there; `PRICE_SOURCES` and filterCore's `PRICE_FIELDS` name the keys, and a test fails if they disagree. A card fetched straight from Scryfall has no `usd_ck`/`usd_cs`, so those sources price it "—". Card detail keeps the overlay's prices under a live Scryfall fetch for the same printing.
+- Price alerts and Stats "Value over time" only know EUR and USD: Card Kingdom and Cardsphere users get TCGplayer movers (`HISTORY_SOURCES`) and the `total_usd` series. The Cardmarket and TCGplayer APIs were checked 2026-12-07: Cardmarket accepts no new API applications, and both prices already arrive via Scryfall.
 - `getPrice(sfCard, foil, { price_source })` → numeric value
 - `formatPrice(value, priceSourceId)` → `"€1.23"` or `"$1.23"`
 - `getPriceWithMeta(sfCard, foil, opts)` → `{ value, symbol, isFallback, pct }`
@@ -692,6 +695,7 @@ A linked collection deck navigates to `/builder/<linked_builder_id>` rather than
 | `src/lib/db.js` | IDB layer — all local reads/writes |
 | `src/lib/scryfall.js` | Scryfall metadata/image cache + batch lookup helpers |
 | `src/lib/sharedCardPrices.js` | Overlays shared Supabase daily prices onto cached Scryfall card data |
+| `src/lib/priceColumns.js` | `card_prices` column → `prices` key map (`PRICE_SELECT`, `priceRowToPrices`) — the one place a new price column is wired |
 | `src/lib/filterWorker.js` | Web Worker: filter + sort logic |
 | `src/lib/queryClient.js` | TanStack React Query client (staleTime 5m, gcTime 30m, `networkMode: 'offlineFirst'` — serves cached data first, still fetches) |
 | `src/lib/collectionFetchers.js` | Supabase fetch helpers for cards/folders; `isGroupFolder()` |
@@ -1016,7 +1020,7 @@ Host creates a session → others visit `/join/:code` on their own device → ho
 - `card_prints` — normalized print metadata shared across ownership, deck builder, prices, scanner, and name-based search (~119k English paper prints, near-complete Scryfall coverage). The daily price-sync workflow inserts newly-released prints from the same bulk stream and backfills search metadata (`released_at`, `edhrec_rank`, `illustration_id`, `finishes`), capped by `PRINT_BACKFILL_LIMIT`/run to avoid dead-tuple bloat. Trigram GIN index on `name`
 - `oracle_cards` — one row per `oracle_id` with legalities, representative image/printing metadata, and double-faced `face_names`; read-only to clients and refreshed from Scryfall bulk data. `get_recommendation_card_metadata(text[])` prefers `card_prints`, then falls back to this table and resolves EDHREC front-face aliases
 - `user_settings` — single row per user; includes `nickname`, `anonymize_email`, `reduce_motion`, `higher_contrast`, `card_name_size`, `default_grouping`, `keep_screen_awake`, `show_sync_errors`, `premium`, `profile_config`
-- `card_prices` — shared daily market prices keyed by `scryfall_id + snapshot_date`; app keeps only today and yesterday. The daily rewrite bloats its btrees (back to ~2x packed size within three weeks of a manual reindex), so the `weekly-card-prices-reindex` pg_cron job runs `reindex table concurrently public.card_prices` Sundays 05:20 UTC — the first run took 41 MB of indexes to 21 MB in 6 s
+- `card_prices` — shared daily market prices keyed by `scryfall_id + snapshot_date`; app keeps only today and yesterday. Columns: Cardmarket/TCGplayer regular+foil (Scryfall), Card Kingdom retail+buylist and Cardsphere regular+foil (MTGJSON), `price_tix`; mapped to `prices` keys in `src/lib/priceColumns.js`. The daily rewrite bloats its btrees (back to ~2x packed size within three weeks of a manual reindex), so the `weekly-card-prices-reindex` pg_cron job runs `reindex table concurrently public.card_prices` Sundays 05:20 UTC — the first run took 41 MB of indexes to 21 MB in 6 s
 - `collection_value_snapshots` — per-user daily collection value: `user_id, snapshot_date, total_eur, total_usd, card_count`; RLS owner-only. Written two ways: a pg_cron job (`daily-collection-value-snapshots`, 04:30 UTC, after the 03:20 price sync) runs `record_daily_value_snapshots()` with `ON CONFLICT DO NOTHING`, and Stats upserts on visit with manual price overrides applied (client value wins). The cron function is SECURITY DEFINER with EXECUTE revoked from anon/authenticated
 - `game_sessions` — multiplayer life tracker sessions; `status`: `'waiting' | 'playing'`
 - `game_players` — player slots per session; `user_id` is null until a player claims the slot
@@ -1044,6 +1048,7 @@ Host creates a session → others visit `/join/:code` on their own device → ho
 |---|---|---|
 | Scryfall | Card data, search, autocomplete, catalog | Rate-limited: 75 cards/batch, 120 ms delay. Name-based search surfaces (AddCardModal, scanner manual add, Trading, Home autocomplete) are served from our own `oracle_cards`/`card_prints` tables via `src/lib/cardSearch.js` with Scryfall as fallback only; syntax search, rulings, catalogs, sets, and images stay on Scryfall |
 | Supabase | Auth, cloud sync | RLS enforced; never bypass with service key |
+| MTGJSON | Card Kingdom + Cardsphere prices (`AllPricesToday`), daily price movers (`AllPrices`) | MIT. Bulk files only, downloaded by Actions; blocked from the cloud dev container |
 | frankfurter.app | EUR↔USD rates | Cached 6 h in IDB |
 | EDHRec | Commander recommendations | Direct fetch — `json.edhrec.com/pages/` sends CORS `*` |
 | deckloom-og worker | MTG RSS feeds | `deckloom.app/api/rss?feed=<url>` — allow-listed feeds only, edge-cached 15 min, CORS `*`. Adding a feed requires updating `RSS_ALLOWED_FEEDS` in `cloudflare/og-worker/worker.js` + redeploying |

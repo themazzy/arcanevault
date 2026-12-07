@@ -677,6 +677,12 @@ async function fetchAndMerge(cards, onProgress) {
 //   MTGO:
 //     mtgo_tix              → tix                    (MTGO Ticket price)
 //
+//   Stores via MTGJSON (USD; keys are ours, see src/lib/priceColumns.js):
+//     cardkingdom_retail    → usd_ck / usd_ck_foil   (Card Kingdom sell price)
+//     cardsphere            → usd_cs / usd_cs_foil   (Cardsphere)
+//   These exist only on cards that went through the card_prices overlay; a card
+//   fetched straight from Scryfall has no such key and prices as "—".
+//
 // Note: Cardmarket Low, Avg, Avg7, Avg30 require the official Cardmarket API
 // (OAuth, developer registration). Scryfall only exposes Cardmarket Trend.
 // These can be added later via a backend proxy if needed.
@@ -699,6 +705,24 @@ export const PRICE_SOURCES = [
     symbol:      '$',
     field:       'usd',
     foilField:   'usd_foil',
+  },
+  {
+    id:          'cardkingdom_retail',
+    label:       'Card Kingdom — Retail',
+    description: 'US store sell price (via MTGJSON, a day behind)',
+    currency:    'USD',
+    symbol:      '$',
+    field:       'usd_ck',
+    foilField:   'usd_ck_foil',
+  },
+  {
+    id:          'cardsphere',
+    label:       'Cardsphere',
+    description: 'Card-trading marketplace price in USD (via MTGJSON, a day behind)',
+    currency:    'USD',
+    symbol:      '$',
+    field:       'usd_cs',
+    foilField:   'usd_cs_foil',
   },
 ]
 

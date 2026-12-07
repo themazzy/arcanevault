@@ -1,5 +1,6 @@
 import { sfGet, sfGetOrStatus, getPrice } from './scryfall'
 import { sb } from './supabase'
+import { PRICE_SELECT, priceRowToPrices } from './priceColumns'
 
 // Release calendar and spoiler feed behind /sets and /sets/:code.
 //
@@ -276,10 +277,11 @@ export function buildPriceMap(rows, [today] = snapshotDatesUtc()) {
   const prices = new Map()
   for (const [id, row] of byId) {
     prices.set(id, {
-      eur: row.price_regular_eur != null ? String(row.price_regular_eur) : null,
-      usd: row.price_regular_usd != null ? String(row.price_regular_usd) : null,
-      eur_foil: row.price_foil_eur != null ? String(row.price_foil_eur) : null,
-      usd_foil: row.price_foil_usd != null ? String(row.price_foil_usd) : null,
+      eur: null,
+      usd: null,
+      eur_foil: null,
+      usd_foil: null,
+      ...priceRowToPrices(row, { asString: true }),
     })
   }
   return prices
@@ -300,7 +302,7 @@ export async function fetchSetPrices(setCode) {
   const snapshotDates = snapshotDatesUtc()
   const { data, error } = await sb
     .from('card_prices')
-    .select('scryfall_id,snapshot_date,price_regular_eur,price_foil_eur,price_regular_usd,price_foil_usd')
+    .select(`scryfall_id,snapshot_date,${PRICE_SELECT}`)
     .eq('set_code', code)
     .in('snapshot_date', snapshotDates)
   // Prices are an enhancement — a set with none still browses fine.
