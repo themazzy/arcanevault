@@ -337,10 +337,13 @@ function MissingSetPanel({ code, ownedNums, priceSource, fmt, wishlists, userId,
   )
 }
 
-function SetCompletionSection({ cards, sfMap, loading, priceSource, fmt, wishlists, userId, showToast }) {
+/**
+ * Owned collector numbers per set against Scryfall's set sizes. Shared by the
+ * ledger's completed-sets count and the Set Completion section, so the two
+ * always agree. `rows` is sorted most complete first.
+ */
+function useSetCompletion(cards, sfMap) {
   const [setsMap, setSetsMap] = useState(null)
-  const [expanded, setExpanded] = useState(false)
-  const [openSet, setOpenSet] = useState(null)
 
   const ownedBySet = useMemo(() => {
     if (!cards.length) return []
@@ -381,6 +384,21 @@ function SetCompletionSection({ cards, sfMap, loading, priceSource, fmt, wishlis
       return b.owned - a.owned
     })
   }, [ownedBySet, setsMap])
+
+  // Completed means every collector number is owned, not a percentage that
+  // rounds to 100. null until set sizes have loaded.
+  const completedCount = useMemo(
+    () => (setsMap ? rows.filter(r => r.total && r.owned >= r.total).length : null),
+    [rows, setsMap]
+  )
+
+  return { rows, numsByCode, completedCount }
+}
+
+function SetCompletionSection({ setCompletion, loading, priceSource, fmt, wishlists, userId, showToast }) {
+  const { rows, numsByCode } = setCompletion
+  const [expanded, setExpanded] = useState(false)
+  const [openSet, setOpenSet] = useState(null)
 
   if (!loading && rows.length === 0) return null
 
@@ -474,7 +492,7 @@ function toneClassFor(n) {
  * headline with its 30-day line and movements on the left, and the counts as
  * a ruled list on the right.
  */
-function LedgerPanel({ stats, rows, currentValue, field, fmt, sourceLabel }) {
+function LedgerPanel({ stats, setCount, completedSets, rows, currentValue, field, fmt, sourceLabel }) {
   const spark = useMemo(() => {
     const cutoff = new Date()
     cutoff.setDate(cutoff.getDate() - 30)
@@ -491,9 +509,10 @@ function LedgerPanel({ stats, rows, currentValue, field, fmt, sourceLabel }) {
 
   const ledgerRows = [
     ['Cards owned', stats.totalQty.toLocaleString()],
-    ['Unique entries', stats.uniqueCards.toLocaleString()],
-    ['Sets', stats.uniqueSets.toLocaleString()],
-    ['Average per copy', fmt(stats.avgCardValue)],
+    ['Unique cards', stats.uniqueCards.toLocaleString()],
+    ['Sets', setCount.toLocaleString()],
+    ['Completed sets', completedSets == null ? '—' : completedSets.toLocaleString()],
+    ['Average value per card', fmt(stats.avgCardValue)],
     ['Foils', `${stats.foilCount.toLocaleString()} · ${foilPct}%`],
     ['Foil value', fmt(stats.foilValue)],
   ]
@@ -1694,6 +1713,7 @@ export default function StatsPage() {
     return cardPeek(c, c ? sfMap[getScryfallKey(c)] : null)
   }, [cards, sfMap])
   const detailNav = useCardDetailNav(topCardOrder, detailCardId, setDetailCardId, getDetailPeek)
+  const setCompletion = useSetCompletion(cards, sfMap)
 
   if (loading) return (
     <>
@@ -1754,6 +1774,8 @@ export default function StatsPage() {
         {/* ── Summary ledger ── */}
         <LedgerPanel
           stats={stats}
+          setCount={setCompletion.rows.length}
+          completedSets={setCompletion.completedCount}
           rows={valueRows}
           currentValue={currentValue}
           field={valueField}
@@ -1772,8 +1794,7 @@ export default function StatsPage() {
 
         {/* ── Set completion (collector mode) ── */}
         <SetCompletionSection
-          cards={cards}
-          sfMap={sfMap}
+          setCompletion={setCompletion}
           loading={loading}
           priceSource={price_source}
           fmt={fmt}
