@@ -104,14 +104,15 @@
 
 /* ── Summary ledger ─────────────────────────────────────────────────────────
    Laid out like an account statement: headline value + movements on the
-   left, counts as a ruled list with dotted leaders on the right. The double
-   top rule is the statement's heading line. */
+   left, counts as a ruled list on the right. Outer panel: gold border with
+   the standard gold top line (DESIGN.md §1); rows inside use the neutral
+   ramp. */
 .ledger {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   background: var(--s1);
   border: 1px solid var(--border);
-  border-top: 3px double rgba(201,168,76,0.55);
+  border-top: 2px solid rgba(201,168,76,0.35);
   border-radius: var(--radius-md);
   margin-bottom: 16px;
 }
@@ -218,19 +219,16 @@
 .ledgerRow {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  padding: 7px 0;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--s-border);
 }
+.ledgerRow:last-child { border-bottom: none; }
 .ledgerRowLabel {
   color: var(--text-dim);
   font-size: var(--font-md);
   white-space: nowrap;
-}
-.ledgerLeader {
-  flex: 1;
-  min-width: 16px;
-  border-bottom: 1px dotted var(--s-border4);
-  transform: translateY(-4px);
 }
 .ledgerRowValue {
   margin: 0;

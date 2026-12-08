@@ -472,7 +472,7 @@ function toneClassFor(n) {
 /**
  * Collection summary, laid out like an account statement: the value as the
  * headline with its 30-day line and movements on the left, and the counts as
- * a ruled list with dotted leaders on the right.
+ * a ruled list on the right.
  */
 function LedgerPanel({ stats, rows, currentValue, field, fmt, sourceLabel }) {
   const spark = useMemo(() => {
@@ -549,7 +549,6 @@ function LedgerPanel({ stats, rows, currentValue, field, fmt, sourceLabel }) {
         {ledgerRows.map(([label, value]) => (
           <div key={label} className={styles.ledgerRow}>
             <dt className={styles.ledgerRowLabel}>{label}</dt>
-            <span className={styles.ledgerLeader} aria-hidden="true" />
             <dd className={styles.ledgerRowValue}>{value}</dd>
           </div>
         ))}
