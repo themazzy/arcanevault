@@ -49,6 +49,19 @@ export async function fetchValueHistory(userId, { days = 400 } = {}) {
  * Change vs the closest snapshot at least `daysAgo` days old.
  * Returns { abs, pct, sinceDate } or null when no old-enough snapshot exists.
  */
+/**
+ * Drop snapshots whose value in `field` is zero or missing, as long as some
+ * other snapshot has a value. A zero there is a failed snapshot, not an empty
+ * collection: on 2026-10-29 the nightly job wrote 0 for every account, which
+ * drew a cliff to the axis on the chart and could serve as a 7d/30d baseline.
+ * A collection that has only ever been worth 0 keeps its rows.
+ */
+export function dropEmptySnapshots(rows, field) {
+  if (!rows?.length) return rows || []
+  const valued = rows.filter(r => Number(r?.[field]) > 0)
+  return valued.length ? valued : rows
+}
+
 export function computeValueDelta(rows, currentValue, field, daysAgo, now = new Date()) {
   if (!rows?.length || currentValue == null) return null
   const cutoff = new Date(now)

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('./supabase', () => ({ sb: {} }))
 
-import { todayDateString, computeValueDelta } from './valueSnapshots'
+import { todayDateString, computeValueDelta, dropEmptySnapshots } from './valueSnapshots'
 
 describe('todayDateString', () => {
   it('formats a local YYYY-MM-DD date', () => {
@@ -43,5 +43,26 @@ describe('computeValueDelta', () => {
     const delta = computeValueDelta(zeroRows, 50, 'total_eur', 7, now)
     expect(delta.abs).toBe(50)
     expect(delta.pct).toBeNull()
+  })
+})
+
+describe('dropEmptySnapshots', () => {
+  const rows = [
+    { snapshot_date: '2026-10-28', total_eur: 120 },
+    { snapshot_date: '2026-10-29', total_eur: 0 },
+    { snapshot_date: '2026-10-30', total_eur: null },
+    { snapshot_date: '2026-10-31', total_eur: 125 },
+  ]
+  it('drops zero and missing values when other days have a value', () => {
+    expect(dropEmptySnapshots(rows, 'total_eur').map(r => r.snapshot_date))
+      .toEqual(['2026-10-28', '2026-10-31'])
+  })
+  it('keeps rows when every snapshot is zero', () => {
+    const zeros = [{ snapshot_date: '2026-10-28', total_eur: 0 }]
+    expect(dropEmptySnapshots(zeros, 'total_eur')).toBe(zeros)
+  })
+  it('handles empty and missing input', () => {
+    expect(dropEmptySnapshots([], 'total_eur')).toEqual([])
+    expect(dropEmptySnapshots(null, 'total_eur')).toEqual([])
   })
 })

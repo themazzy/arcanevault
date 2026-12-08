@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { sb } from '../lib/supabase'
 import { getPrice, formatPrice, getScryfallKey, getPriceSource, getManualPrice, SCRYFALL_CACHE_TTL_MS } from '../lib/scryfall'
 import { fetchCollectionCards, fetchSfMap, fetchFolders, isGroupFolder } from '../lib/collectionFetchers'
-import { recordCollectionValueSnapshot, fetchValueHistory, computeValueDelta } from '../lib/valueSnapshots'
+import { recordCollectionValueSnapshot, fetchValueHistory, computeValueDelta, dropEmptySnapshots } from '../lib/valueSnapshots'
 import { fetchSetCards, computeMissingCards, missingCostTotal, addMissingToWishlist } from '../lib/setCompletion'
 import { computePlaygroupLeaderboard, computeOwnerStreaks } from '../lib/playgroupStats'
 import { hydrateCollectionQueriesFromIdb } from '../lib/idbQueryBridge'
@@ -1712,7 +1712,7 @@ export default function StatsPage() {
 
         {/* ── Collection value over time ── */}
         <ValueHistorySection
-          rows={valueHistoryQuery.data ?? []}
+          rows={dropEmptySnapshots(valueHistoryQuery.data ?? [], getPriceSource(price_source).currency === 'EUR' ? 'total_eur' : 'total_usd')}
           currentValue={getPriceSource(price_source).currency === 'EUR' ? stats.totalValueEur : stats.totalValueUsd}
           field={getPriceSource(price_source).currency === 'EUR' ? 'total_eur' : 'total_usd'}
           fmt={fmt}
