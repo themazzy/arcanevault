@@ -169,14 +169,34 @@ function useWindowWidth() {
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
-function StatCard({ label, value, sub }) {
+/**
+ * Summary tile: label on top, the headline number, then an optional second
+ * number beside it (`secondary` + `secondaryLabel`) and a dim line below.
+ * `tone` colours the headline for signed money values.
+ */
+function StatCard({ label, value, secondary, secondaryLabel, sub, tone }) {
+  const toneClass = tone === 'positive' ? styles.statValuePositive
+    : tone === 'negative' ? styles.statValueNegative
+    : ''
   return (
     <div className={styles.statCard}>
-      <div className={styles.statValue}>{value}</div>
       <div className={styles.statLabel}>{label}</div>
+      <div className={styles.statValueRow}>
+        <span className={`${styles.statValue} ${toneClass}`}>{value}</span>
+        {secondary != null && (
+          <span className={styles.statSecondary}>
+            <span className={styles.statSecondaryValue}>{secondary}</span>
+            {secondaryLabel && <span className={styles.statSecondaryLabel}>{secondaryLabel}</span>}
+          </span>
+        )}
+      </div>
       {sub && <div className={styles.statSub}>{sub}</div>}
     </div>
   )
+}
+
+function signedTone(n) {
+  return n > 0 ? 'positive' : n < 0 ? 'negative' : undefined
 }
 
 /** Section label — matches DeckView extending-rule style */
@@ -454,7 +474,7 @@ function DeltaBadge({ delta, fmt, label }) {
   if (!delta) return null
   const up = delta.abs >= 0
   return (
-    <span className={styles.valueDelta} style={{ color: up ? 'var(--green)' : '#e05252' }}>
+    <span className={styles.valueDelta} style={{ color: up ? 'var(--green)' : 'var(--red-bright)' }}>
       {up ? '+' : ''}{fmt(delta.abs)}{delta.pct != null ? ` (${up ? '+' : ''}${delta.pct.toFixed(1)}%)` : ''}
       <span className={styles.valueDeltaLabel}> {label}</span>
     </span>
@@ -547,7 +567,7 @@ function CardThumb({ sf, size = 28 }) {
 
 function MoverRow({ card, tone, onOpen, fmt }) {
   const isPositive = tone === 'positive'
-  const accent = isPositive ? 'var(--green, #5dba70)' : '#e05252'
+  const accent = isPositive ? 'var(--green, #5dba70)' : 'var(--red-bright)'
   const pctText = `${isPositive ? '+' : ''}${card._plPct.toFixed(0)}%`
   const deltaText = `${isPositive ? '+' : ''}${fmt(card._pl)}`
 
@@ -1390,6 +1410,9 @@ export default function StatsPage() {
     let foilCount  = 0, foilValue = 0
     let dayChange  = 0
     const byRarity = {}, bySet = {}, byType = {}, byLanguage = {}, byCondition = {}
+    // Distinct card names: every printing, finish, language and condition of
+    // one card counts once. cards.length (entries) counts each of those apart.
+    const uniqueNames = new Set()
     const priceSourceMeta = getPriceSource(price_source)
 
     // Value tiers
@@ -1423,6 +1446,7 @@ export default function StatsPage() {
       totalValue += val
       totalCost  += (c.purchase_price || 0) * c.qty
       totalQty   += c.qty
+      uniqueNames.add(String(c.name || sf?.name || key).toLowerCase())
 
       // Dual-currency totals for the daily value snapshot. A manual price
       // override is denominated in the user's active source currency, so it
@@ -1559,6 +1583,7 @@ export default function StatsPage() {
       totalValueEur, totalValueUsd,
       pl: totalValue - totalCost,
       uniqueCards: cards.length,
+      uniqueNames: uniqueNames.size,
       uniqueSets:  Object.keys(bySet).length,
       avgCardValue: totalQty > 0 ? totalValue / totalQty : 0,
       languageData, conditionData,
@@ -1612,7 +1637,7 @@ export default function StatsPage() {
 
   return (
     <div className={styles.page}>
-      <SectionHeader title={tab === 'history' ? 'Game History' : tab === 'winrates' ? 'Deck Win Rates' : `Stats · ${cards.length.toLocaleString()} card entries`} />
+      <SectionHeader title={tab === 'history' ? 'Game History' : tab === 'winrates' ? 'Deck Win Rates' : 'Collection Stats'} />
 
       <div className={styles.tabBar}>
         {[
@@ -1653,41 +1678,39 @@ export default function StatsPage() {
         {/* ── Summary stat cards ── */}
         <div className={styles.statGrid}>
           <StatCard
+            label="Cards Owned"
+            value={stats.totalQty.toLocaleString()}
+            secondary={stats.uniqueNames.toLocaleString()}
+            secondaryLabel="unique"
+            sub={`across ${stats.uniqueSets.toLocaleString()} ${stats.uniqueSets === 1 ? 'set' : 'sets'}`}
+          />
+          <StatCard
             label="Total Value"
             value={fmt(stats.totalValue)}
-            sub={`${stats.totalQty.toLocaleString()} total cards`}
+            sub={getPriceSource(price_source).label}
           />
           <StatCard
             label="P&L"
-            value={
-              <span style={{ color: stats.pl >= 0 ? 'var(--green)' : '#e05252' }}>
-                {stats.pl >= 0 ? '+' : ''}{fmt(stats.pl)}
-              </span>
-            }
-            sub={`Cost basis: ${fmt(stats.totalCost)}`}
+            value={`${stats.pl >= 0 ? '+' : ''}${fmt(stats.pl)}`}
+            tone={signedTone(stats.pl)}
+            sub={`Cost basis ${fmt(stats.totalCost)}`}
           />
           <StatCard
             label="24h Change"
-            value={
-              <span style={{ color: stats.dayChange >= 0 ? 'var(--green)' : '#e05252' }}>
-                {stats.dayChange >= 0 ? '+' : ''}{fmt(stats.dayChange)}
-              </span>
-            }
+            value={`${stats.dayChange >= 0 ? '+' : ''}${fmt(stats.dayChange)}`}
+            tone={signedTone(stats.dayChange)}
             sub="Today vs yesterday"
           />
           <StatCard
             label="Avg Card Value"
             value={fmt(stats.avgCardValue)}
-            sub="per copy owned"
-          />
-          <StatCard
-            label="Card Entries"
-            value={stats.uniqueCards.toLocaleString()}
-            sub={`across ${stats.uniqueSets} sets`}
+            sub="Per copy owned"
           />
           <StatCard
             label="Foils"
             value={stats.foilCount.toLocaleString()}
+            secondary={stats.totalQty ? `${Math.round((stats.foilCount / stats.totalQty) * 100)}%` : null}
+            secondaryLabel="of cards"
             sub={`${fmt(stats.foilValue)} value`}
           />
         </div>

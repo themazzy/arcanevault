@@ -63,41 +63,90 @@
 }
 
 .statCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   background: var(--s-card);
   border: 1px solid var(--border);
   border-top: 2px solid rgba(201,168,76,0.35);
-  border-radius: 7px;
-  padding: 18px 20px 16px;
+  border-radius: var(--radius-md);
+  padding: 16px 18px 15px;
+  overflow: hidden;
   transition: border-color 0.18s, background 0.18s, box-shadow 0.18s;
+}
+/* Soft gold glow from the top edge, so the tiles read as one family with the
+   gold top rule instead of flat boxes. Opacity only on hover. */
+.statCard::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 56px;
+  background: linear-gradient(180deg, rgba(201,168,76,0.07), transparent);
+  pointer-events: none;
+  opacity: 0.7;
+  transition: opacity 0.18s;
 }
 .statCard:hover {
   border-color: rgba(201,168,76,0.28);
   border-top-color: rgba(201,168,76,0.65);
-  background: rgba(201,168,76,0.025);
   box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+}
+.statCard:hover::before { opacity: 1; }
+
+.statLabel {
+  composes: labelSm from '../styles/typography.module.css';
+  position: relative;
+  font-family: var(--font-display);
+  color: var(--text-dim);
+  margin-bottom: 9px;
+}
+
+.statValueRow {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
 }
 
 .statValue {
-  font-family: var(--font-display, 'Cinzel', serif);
+  font-family: var(--font-display);
   font-size: 1.55rem;
-  color: var(--gold, #c9a84c);
-  margin-bottom: 5px;
-  line-height: 1;
+  color: var(--gold);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
+.statValuePositive { color: var(--green); }
+.statValueNegative { color: var(--red-bright); }
 
-.statLabel {
-  font-family: var(--font-display, 'Cinzel', serif);
-  font-size: 0.6rem;
-  color: var(--text-dim, #9a8870);
-  text-transform: uppercase;
-  letter-spacing: var(--label-tracking-wide);
+/* Second number beside the headline (unique cards, foil share). */
+.statSecondary {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+.statSecondaryValue {
+  font-family: var(--font-display);
+  font-size: var(--font-lg);
+  color: var(--text);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.statSecondaryLabel {
+  font-size: var(--font-sm);
+  color: var(--text-faint);
 }
 
 .statSub {
-  font-size: 0.77rem;
-  color: var(--text-faint, #6a6058);
-  margin-top: 5px;
-  font-style: italic;
+  position: relative;
+  font-size: var(--font-sm);
+  color: var(--text-faint);
+  margin-top: auto;
+  padding-top: 8px;
 }
 
 .setList {
@@ -819,6 +868,7 @@
   .statGrid { grid-template-columns: 1fr 1fr; gap: 8px; }
   .statCard { padding: 12px 14px; }
   .statValue { font-size: 1.25rem; }
+  .statSecondaryValue { font-size: var(--font-md); }
   /* Prevent pie/bar chart labels from overflowing the card box */
   .chartBox { overflow: hidden; }
   /* Tighten the bar chart axis labels */
@@ -1334,7 +1384,7 @@
 }
 
 .winrateL {
-  color: #e05252;
+  color: var(--red-bright);
   font-variant-numeric: tabular-nums;
 }
 
