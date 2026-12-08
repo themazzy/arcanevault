@@ -1410,9 +1410,6 @@ export default function StatsPage() {
     let foilCount  = 0, foilValue = 0
     let dayChange  = 0
     const byRarity = {}, bySet = {}, byType = {}, byLanguage = {}, byCondition = {}
-    // Distinct card names: every printing, finish, language and condition of
-    // one card counts once. cards.length (entries) counts each of those apart.
-    const uniqueNames = new Set()
     const priceSourceMeta = getPriceSource(price_source)
 
     // Value tiers
@@ -1446,7 +1443,6 @@ export default function StatsPage() {
       totalValue += val
       totalCost  += (c.purchase_price || 0) * c.qty
       totalQty   += c.qty
-      uniqueNames.add(String(c.name || sf?.name || key).toLowerCase())
 
       // Dual-currency totals for the daily value snapshot. A manual price
       // override is denominated in the user's active source currency, so it
@@ -1583,7 +1579,6 @@ export default function StatsPage() {
       totalValueEur, totalValueUsd,
       pl: totalValue - totalCost,
       uniqueCards: cards.length,
-      uniqueNames: uniqueNames.size,
       uniqueSets:  Object.keys(bySet).length,
       avgCardValue: totalQty > 0 ? totalValue / totalQty : 0,
       languageData, conditionData,
@@ -1680,7 +1675,7 @@ export default function StatsPage() {
           <StatCard
             label="Cards Owned"
             value={stats.totalQty.toLocaleString()}
-            secondary={stats.uniqueNames.toLocaleString()}
+            secondary={stats.uniqueCards.toLocaleString()}
             secondaryLabel="unique"
             sub={`across ${stats.uniqueSets.toLocaleString()} ${stats.uniqueSets === 1 ? 'set' : 'sets'}`}
           />
