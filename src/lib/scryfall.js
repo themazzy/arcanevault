@@ -788,16 +788,30 @@ export function getPrice(sfCard, foil, { price_source = 'cardmarket_trend', card
 }
 
 /** Format a price value in its native price source currency. */
+// Two decimals with thousands separators (€14,503.98). One shared instance:
+// building an Intl.NumberFormat per call is far slower than reusing it, and
+// collection grids format thousands of prices per render.
+const MONEY_NUMBER = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+/** The numeric part of a displayed price, e.g. 14503.981 -> "14,503.98". */
+export function formatMoneyNumber(value) {
+  // `+ 0` turns -0 into 0, so a zero never prints as "-0.00".
+  return MONEY_NUMBER.format(value + 0)
+}
+
 export function formatPrice(value, priceSourceId = 'cardmarket_trend') {
   if (value == null) return '—'
   const source = getPriceSource(priceSourceId)
-  return `${source.symbol}${value.toFixed(2)}`
+  return `${source.symbol}${formatMoneyNumber(value)}`
 }
 
 /** Format a PriceWithMeta object in its native currency. */
 export function formatPriceMeta(meta) {
   if (!meta) return '—'
-  return `${meta.symbol}${meta.value.toFixed(2)}`
+  return `${meta.symbol}${formatMoneyNumber(meta.value)}`
 }
 
 // Scryfall CDN image URLs put the size in the path

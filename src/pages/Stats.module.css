@@ -63,7 +63,6 @@
 }
 
 .statCard {
-  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -72,43 +71,19 @@
   border-top: 2px solid rgba(201,168,76,0.35);
   border-radius: var(--radius-md);
   padding: 16px 18px 15px;
-  overflow: hidden;
-  transition: border-color 0.18s, background 0.18s, box-shadow 0.18s;
-}
-/* Soft gold glow from the top edge, so the tiles read as one family with the
-   gold top rule instead of flat boxes. Opacity only on hover. */
-.statCard::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 56px;
-  background: linear-gradient(180deg, rgba(201,168,76,0.07), transparent);
-  pointer-events: none;
-  opacity: 0.7;
-  transition: opacity 0.18s;
+  transition: border-color 0.18s, box-shadow 0.18s;
 }
 .statCard:hover {
   border-color: rgba(201,168,76,0.28);
   border-top-color: rgba(201,168,76,0.65);
   box-shadow: 0 4px 20px rgba(0,0,0,0.2);
 }
-.statCard:hover::before { opacity: 1; }
 
 .statLabel {
   composes: labelSm from '../styles/typography.module.css';
-  position: relative;
   font-family: var(--font-display);
   color: var(--text-dim);
   margin-bottom: 9px;
-}
-
-.statValueRow {
-  position: relative;
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  min-width: 0;
 }
 
 .statValue {
@@ -119,34 +94,167 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.statValuePositive { color: var(--green); }
-.statValueNegative { color: var(--red-bright); }
-
-/* Second number beside the headline (unique cards, foil share). */
-.statSecondary {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  white-space: nowrap;
-}
-.statSecondaryValue {
-  font-family: var(--font-display);
-  font-size: var(--font-lg);
-  color: var(--text);
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-.statSecondaryLabel {
-  font-size: var(--font-sm);
-  color: var(--text-faint);
-}
 
 .statSub {
-  position: relative;
   font-size: var(--font-sm);
   color: var(--text-faint);
   margin-top: auto;
   padding-top: 8px;
+}
+
+/* ── Summary ledger ─────────────────────────────────────────────────────────
+   Laid out like an account statement: headline value + movements on the
+   left, counts as a ruled list with dotted leaders on the right. The double
+   top rule is the statement's heading line. */
+.ledger {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  background: var(--s1);
+  border: 1px solid var(--border);
+  border-top: 3px double rgba(201,168,76,0.55);
+  border-radius: var(--radius-md);
+  margin-bottom: 16px;
+}
+
+.ledgerMain {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 22px 26px;
+}
+
+.ledgerEyebrow,
+.ledgerFigureLabel,
+.ledgerSparkLabel {
+  composes: labelSm from '../styles/typography.module.css';
+  font-family: var(--font-display);
+}
+.ledgerEyebrow { color: var(--text-dim); }
+
+.ledgerValue {
+  margin-top: 10px;
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 3.4vw, 2.75rem);
+  line-height: 1.05;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.ledgerSource {
+  margin-top: 6px;
+  font-size: var(--font-sm);
+  color: var(--text-faint);
+}
+
+.ledgerSpark {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 14px;
+}
+.ledgerSparkChart {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+}
+.ledgerSparkNote {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+.ledgerSparkLabel { color: var(--text-faint); }
+
+.ledgerFigures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--s-border);
+}
+.ledgerFigure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ledgerFigure + .ledgerFigure {
+  padding-left: 18px;
+  margin-left: 18px;
+  border-left: 1px solid var(--s-border);
+}
+.ledgerFigureLabel { color: var(--text-dim); }
+.ledgerFigureValue {
+  font-family: var(--font-display);
+  font-size: var(--font-xl);
+  line-height: 1.15;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ledgerFigureSub {
+  font-size: var(--font-sm);
+  color: var(--text-faint);
+}
+
+/* Parent-scoped so the tone beats each element's own colour regardless of
+   rule order. */
+.ledger .ledgerUp { color: var(--green); }
+.ledger .ledgerDown { color: var(--red-bright); }
+
+.ledgerList {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  margin: 0;
+  padding: 18px 26px;
+  border-left: 1px solid var(--s-border);
+}
+.ledgerRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 0;
+}
+.ledgerRowLabel {
+  color: var(--text-dim);
+  font-size: var(--font-md);
+  white-space: nowrap;
+}
+.ledgerLeader {
+  flex: 1;
+  min-width: 16px;
+  border-bottom: 1px dotted var(--s-border4);
+  transform: translateY(-4px);
+}
+.ledgerRowValue {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-base);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* First line of the list (cards owned) is the count that leads. */
+.ledgerRow:first-child .ledgerRowLabel { color: var(--text); }
+.ledgerRow:first-child .ledgerRowValue {
+  font-size: var(--font-xl);
+  color: var(--gold);
+}
+
+@media (max-width: 768px) {
+  .ledger { grid-template-columns: 1fr; }
+  .ledgerMain { padding: 18px 18px 16px; }
+  .ledgerList {
+    padding: 10px 18px 14px;
+    border-left: none;
+    border-top: 1px solid var(--s-border);
+  }
 }
 
 .setList {
@@ -868,7 +976,7 @@
   .statGrid { grid-template-columns: 1fr 1fr; gap: 8px; }
   .statCard { padding: 12px 14px; }
   .statValue { font-size: 1.25rem; }
-  .statSecondaryValue { font-size: var(--font-md); }
+  .ledgerFigure + .ledgerFigure { padding-left: 12px; margin-left: 12px; }
   /* Prevent pie/bar chart labels from overflowing the card box */
   .chartBox { overflow: hidden; }
   /* Tighten the bar chart axis labels */

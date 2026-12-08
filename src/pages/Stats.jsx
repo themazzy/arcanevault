@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { sb } from '../lib/supabase'
 import { getPrice, formatPrice, getScryfallKey, getPriceSource, getManualPrice, SCRYFALL_CACHE_TTL_MS } from '../lib/scryfall'
 import { fetchCollectionCards, fetchSfMap, fetchFolders, isGroupFolder } from '../lib/collectionFetchers'
-import { recordCollectionValueSnapshot, fetchValueHistory, computeValueDelta, dropEmptySnapshots } from '../lib/valueSnapshots'
+import { recordCollectionValueSnapshot, fetchValueHistory, computeValueDelta, dropEmptySnapshots, todayDateString } from '../lib/valueSnapshots'
 import { fetchSetCards, computeMissingCards, missingCostTotal, addMissingToWishlist } from '../lib/setCompletion'
 import { computePlaygroupLeaderboard, computeOwnerStreaks } from '../lib/playgroupStats'
 import { hydrateCollectionQueriesFromIdb } from '../lib/idbQueryBridge'
@@ -23,7 +23,7 @@ import { recordMilestoneNotifications } from '../lib/community'
 import { useToast } from '../components/ToastContext'
 import { ChevronDownIcon, ChevronUpIcon } from '../icons'
 import {
-  BarChart, Bar, PieChart, Pie, Cell, AreaChart, Area,
+  BarChart, Bar, PieChart, Pie, Cell, AreaChart, Area, LineChart, Line,
   XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts'
 import setIconManifest from '../data/setIconManifest.json'
@@ -169,34 +169,14 @@ function useWindowWidth() {
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
-/**
- * Summary tile: label on top, the headline number, then an optional second
- * number beside it (`secondary` + `secondaryLabel`) and a dim line below.
- * `tone` colours the headline for signed money values.
- */
-function StatCard({ label, value, secondary, secondaryLabel, sub, tone }) {
-  const toneClass = tone === 'positive' ? styles.statValuePositive
-    : tone === 'negative' ? styles.statValueNegative
-    : ''
+function StatCard({ label, value, sub }) {
   return (
     <div className={styles.statCard}>
       <div className={styles.statLabel}>{label}</div>
-      <div className={styles.statValueRow}>
-        <span className={`${styles.statValue} ${toneClass}`}>{value}</span>
-        {secondary != null && (
-          <span className={styles.statSecondary}>
-            <span className={styles.statSecondaryValue}>{secondary}</span>
-            {secondaryLabel && <span className={styles.statSecondaryLabel}>{secondaryLabel}</span>}
-          </span>
-        )}
-      </div>
+      <div className={styles.statValue}>{value}</div>
       {sub && <div className={styles.statSub}>{sub}</div>}
     </div>
   )
-}
-
-function signedTone(n) {
-  return n > 0 ? 'positive' : n < 0 ? 'negative' : undefined
 }
 
 /** Section label — matches DeckView extending-rule style */
@@ -478,6 +458,103 @@ function DeltaBadge({ delta, fmt, label }) {
       {up ? '+' : ''}{fmt(delta.abs)}{delta.pct != null ? ` (${up ? '+' : ''}${delta.pct.toFixed(1)}%)` : ''}
       <span className={styles.valueDeltaLabel}> {label}</span>
     </span>
+  )
+}
+
+function signedMoney(n, fmt) {
+  return `${n > 0 ? '+' : ''}${fmt(n)}`
+}
+
+function toneClassFor(n) {
+  return n > 0 ? styles.ledgerUp : n < 0 ? styles.ledgerDown : ''
+}
+
+/**
+ * Collection summary, laid out like an account statement: the value as the
+ * headline with its 30-day line and movements on the left, and the counts as
+ * a ruled list with dotted leaders on the right.
+ */
+function LedgerPanel({ stats, rows, currentValue, field, fmt, sourceLabel }) {
+  const spark = useMemo(() => {
+    const cutoff = new Date()
+    cutoff.setDate(cutoff.getDate() - 30)
+    const cutoffStr = todayDateString(cutoff)
+    const today = todayDateString()
+    const points = (rows || [])
+      .filter(r => r.snapshot_date >= cutoffStr && r.snapshot_date < today)
+      .map(r => ({ date: r.snapshot_date, value: Number(r[field]) || 0 }))
+    if (currentValue != null) points.push({ date: today, value: currentValue })
+    return points
+  }, [rows, field, currentValue])
+  const d30 = computeValueDelta(rows, currentValue, field, 30)
+  const foilPct = stats.totalQty ? Math.round((stats.foilCount / stats.totalQty) * 100) : 0
+
+  const ledgerRows = [
+    ['Cards owned', stats.totalQty.toLocaleString()],
+    ['Unique entries', stats.uniqueCards.toLocaleString()],
+    ['Sets', stats.uniqueSets.toLocaleString()],
+    ['Average per copy', fmt(stats.avgCardValue)],
+    ['Foils', `${stats.foilCount.toLocaleString()} · ${foilPct}%`],
+    ['Foil value', fmt(stats.foilValue)],
+  ]
+
+  return (
+    <section className={styles.ledger} aria-label="Collection summary">
+      <div className={styles.ledgerMain}>
+        <div className={styles.ledgerEyebrow}>Collection value</div>
+        <div className={styles.ledgerValue}>{fmt(stats.totalValue)}</div>
+        <div className={styles.ledgerSource}>{sourceLabel}</div>
+
+        {spark.length >= 2 && (
+          <div className={styles.ledgerSpark}>
+            <div className={styles.ledgerSparkChart}>
+              <ResponsiveContainer width="100%" height={40}>
+                <LineChart data={spark} margin={{ top: 4, right: 4, bottom: 4, left: 4 }}>
+                  <YAxis hide domain={['dataMin', 'dataMax']} />
+                  <Line
+                    type="monotone"
+                    dataKey="value"
+                    stroke="var(--gold)"
+                    strokeWidth={1.5}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            {d30 && (
+              <span className={`${styles.ledgerSparkNote} ${toneClassFor(d30.abs)}`}>
+                {signedMoney(d30.abs, fmt)}{d30.pct != null ? ` (${d30.abs >= 0 ? '+' : ''}${d30.pct.toFixed(1)}%)` : ''}
+                <span className={styles.ledgerSparkLabel}>30 days</span>
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className={styles.ledgerFigures}>
+          <div className={styles.ledgerFigure}>
+            <span className={styles.ledgerFigureLabel}>Profit &amp; loss</span>
+            <span className={`${styles.ledgerFigureValue} ${toneClassFor(stats.pl)}`}>{signedMoney(stats.pl, fmt)}</span>
+            <span className={styles.ledgerFigureSub}>Cost basis {fmt(stats.totalCost)}</span>
+          </div>
+          <div className={styles.ledgerFigure}>
+            <span className={styles.ledgerFigureLabel}>Last 24 hours</span>
+            <span className={`${styles.ledgerFigureValue} ${toneClassFor(stats.dayChange)}`}>{signedMoney(stats.dayChange, fmt)}</span>
+            <span className={styles.ledgerFigureSub}>Today vs yesterday</span>
+          </div>
+        </div>
+      </div>
+
+      <dl className={styles.ledgerList}>
+        {ledgerRows.map(([label, value]) => (
+          <div key={label} className={styles.ledgerRow}>
+            <dt className={styles.ledgerRowLabel}>{label}</dt>
+            <span className={styles.ledgerLeader} aria-hidden="true" />
+            <dd className={styles.ledgerRowValue}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   )
 }
 
@@ -1630,6 +1707,11 @@ export default function StatsPage() {
   )
   if (!cards.length) return <EmptyState>Import your collection first to see stats.</EmptyState>
 
+  const activeSource = getPriceSource(price_source)
+  const valueField = activeSource.currency === 'EUR' ? 'total_eur' : 'total_usd'
+  const valueRows = dropEmptySnapshots(valueHistoryQuery.data ?? [], valueField)
+  const currentValue = stats ? (valueField === 'total_eur' ? stats.totalValueEur : stats.totalValueUsd) : null
+
   return (
     <div className={styles.page}>
       <SectionHeader title={tab === 'history' ? 'Game History' : tab === 'winrates' ? 'Deck Win Rates' : 'Collection Stats'} />
@@ -1670,51 +1752,21 @@ export default function StatsPage() {
         />
       ) : stats && <>
 
-        {/* ── Summary stat cards ── */}
-        <div className={styles.statGrid}>
-          <StatCard
-            label="Cards Owned"
-            value={stats.totalQty.toLocaleString()}
-            secondary={stats.uniqueCards.toLocaleString()}
-            secondaryLabel="unique"
-            sub={`across ${stats.uniqueSets.toLocaleString()} ${stats.uniqueSets === 1 ? 'set' : 'sets'}`}
-          />
-          <StatCard
-            label="Total Value"
-            value={fmt(stats.totalValue)}
-            sub={getPriceSource(price_source).label}
-          />
-          <StatCard
-            label="P&L"
-            value={`${stats.pl >= 0 ? '+' : ''}${fmt(stats.pl)}`}
-            tone={signedTone(stats.pl)}
-            sub={`Cost basis ${fmt(stats.totalCost)}`}
-          />
-          <StatCard
-            label="24h Change"
-            value={`${stats.dayChange >= 0 ? '+' : ''}${fmt(stats.dayChange)}`}
-            tone={signedTone(stats.dayChange)}
-            sub="Today vs yesterday"
-          />
-          <StatCard
-            label="Avg Card Value"
-            value={fmt(stats.avgCardValue)}
-            sub="Per copy owned"
-          />
-          <StatCard
-            label="Foils"
-            value={stats.foilCount.toLocaleString()}
-            secondary={stats.totalQty ? `${Math.round((stats.foilCount / stats.totalQty) * 100)}%` : null}
-            secondaryLabel="of cards"
-            sub={`${fmt(stats.foilValue)} value`}
-          />
-        </div>
+        {/* ── Summary ledger ── */}
+        <LedgerPanel
+          stats={stats}
+          rows={valueRows}
+          currentValue={currentValue}
+          field={valueField}
+          fmt={fmt}
+          sourceLabel={activeSource.label}
+        />
 
         {/* ── Collection value over time ── */}
         <ValueHistorySection
-          rows={dropEmptySnapshots(valueHistoryQuery.data ?? [], getPriceSource(price_source).currency === 'EUR' ? 'total_eur' : 'total_usd')}
-          currentValue={getPriceSource(price_source).currency === 'EUR' ? stats.totalValueEur : stats.totalValueUsd}
-          field={getPriceSource(price_source).currency === 'EUR' ? 'total_eur' : 'total_usd'}
+          rows={valueRows}
+          currentValue={currentValue}
+          field={valueField}
           fmt={fmt}
           sym={sym}
         />
