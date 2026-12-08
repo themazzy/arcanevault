@@ -679,7 +679,8 @@ async function fetchAndMerge(cards, onProgress) {
 //
 //   Stores via MTGJSON (USD; keys are ours, see src/lib/priceColumns.js):
 //     cardkingdom_retail    → usd_ck / usd_ck_foil   (Card Kingdom sell price)
-//     cardsphere            → usd_cs / usd_cs_foil   (Cardsphere)
+//   usd_cs / usd_cs_foil (Cardsphere) are mapped and synced but not selectable:
+//   MTGJSON's AllPricesToday carried no Cardsphere prices on 2026-12-07/08.
 //   These exist only on cards that went through the card_prices overlay; a card
 //   fetched straight from Scryfall has no such key and prices as "—".
 //
@@ -714,15 +715,6 @@ export const PRICE_SOURCES = [
     symbol:      '$',
     field:       'usd_ck',
     foilField:   'usd_ck_foil',
-  },
-  {
-    id:          'cardsphere',
-    label:       'Cardsphere',
-    description: 'Card-trading marketplace price in USD (via MTGJSON, a day behind)',
-    currency:    'USD',
-    symbol:      '$',
-    field:       'usd_cs',
-    foilField:   'usd_cs_foil',
   },
 ]
 

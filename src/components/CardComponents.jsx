@@ -1266,7 +1266,7 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
                   ? 'Price for one copy, with the total for all your copies underneath.'
                   : 'Price for one copy.'}
                 {(livePrices?.usd_ck || livePrices?.usd_cs || livePrices?.usd_ck_buy) &&
-                  ' Card Kingdom and Cardsphere prices come from MTGJSON and run a day behind.'}
+                  ' Card Kingdom prices come from MTGJSON and run a day behind.'}
               </p>
 
               {card.purchase_price > 0 && (

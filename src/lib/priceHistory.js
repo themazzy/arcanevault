@@ -19,10 +19,9 @@
 export const HISTORY_SOURCES = {
   cardmarket_trend: { symbol: '€', label: 'Cardmarket', currency: 'eur' },
   tcgplayer_market: { symbol: '$', label: 'TCGplayer', currency: 'usd' },
-  // Movers are computed for Cardmarket and TCGplayer only. A Card Kingdom or
-  // Cardsphere user prices in USD, so their alerts follow TCGplayer and say so.
+  // Movers are computed for Cardmarket and TCGplayer only. A Card Kingdom user
+  // prices in USD, so their alerts follow TCGplayer and say so.
   cardkingdom_retail: { symbol: '$', label: 'TCGplayer', currency: 'usd' },
-  cardsphere:       { symbol: '$', label: 'TCGplayer', currency: 'usd' },
 }
 
 export function historySource(priceSourceId) {

@@ -4,7 +4,7 @@ import styles from './Legal.module.css'
 
 const sources = [
   ['Scryfall', 'Card data and imagery used throughout the collection, builder, and scanner flows.'],
-  ['MTGJSON', 'Card Kingdom and Cardsphere prices, and the daily price movers behind price alerts. MTGJSON is open data under the MIT License.'],
+  ['MTGJSON', 'Card Kingdom prices, and the daily price movers behind price alerts. MTGJSON is open data under the MIT License.'],
   ['Supabase', 'Authentication, sync backend, database storage, and feedback attachment storage.'],
   ['Stripe', 'Payment processor for one-time premium theme purchases. Card details are handled directly by Stripe.'],
   ['Google (OAuth)', 'Optional identity provider when signing in with a Google account.'],
