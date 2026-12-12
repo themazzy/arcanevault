@@ -5,7 +5,7 @@ import { queryClient } from '../lib/queryClient'
 import { invalidateOwnedCollectionQueries } from '../lib/queryInvalidation'
 import { beginActivity } from '../lib/activity'
 import { formatPrice, getImageUri, getInstantCache, getPrice, sfGet } from '../lib/scryfall'
-import { searchCardNames, fetchPrintingsForNames } from '../lib/cardSearch'
+import { searchCardNames, fetchPrintingsForNames, MIN_NAME_SEARCH_LENGTH } from '../lib/cardSearch'
 import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { currencyForPriceSource } from '../lib/priceSourceCurrency'
 import {
@@ -239,7 +239,9 @@ function groupWantedPrints(cards) {
 }
 
 async function fetchWantedCards(query) {
-  if (!query.trim()) return []
+  // Below three characters our name search refuses the term, and the Scryfall
+  // fallback would run a full-text search on one or two letters instead.
+  if (query.trim().length < MIN_NAME_SEARCH_LENGTH) return []
   // Our own tables first: ranked name matches, then every paper printing of
   // those names (with shared prices) in one query each.
   try {
@@ -1635,7 +1637,7 @@ export default function TradingPage() {
                     </div>
                   </button>
                 ))}
-                {!wantedLoading && !wantedError && wantedQuery.trim() && wantedResults.length === 0 && (
+                {!wantedLoading && !wantedError && wantedQuery.trim().length >= MIN_NAME_SEARCH_LENGTH && wantedResults.length === 0 && (
                   <EmptyState>No Scryfall results for this search.</EmptyState>
                 )}
               </div>

@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { searchCards, makeDebouncer } from '../lib/deckBuilderApi'
 import { hasSearchSyntax, isIncompleteSyntax } from '../lib/searchSyntax'
+import { meetsCardSearchMinimum } from '../lib/cardSearch'
 
 /**
  * Debounced Supabase card search for the deck-builder Add Cards panel.
@@ -61,7 +62,7 @@ export function useCardSearch({ debounceMs = 350, priceSource = 'cardmarket_tren
   }, [priceSource])
 
   const handleInput = useCallback((q) => {
-    const shouldSearch = q.trim().length >= 2
+    const shouldSearch = meetsCardSearchMinimum(q)
       && !(hasSearchSyntax(q) && isIncompleteSyntax(q))
     // A query owns its result list. Clear the previous query immediately and
     // invalidate any in-flight response so stale cards cannot flash back while

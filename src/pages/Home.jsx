@@ -5,6 +5,7 @@ import { sb } from '../lib/supabase'
 import { getInstantCache, getPriceSource, formatPrice, getPrice, sfGet } from '../lib/scryfall'
 import { sortByNameRelevance } from '../lib/scryfallSearch'
 import { fetchAutocomplete, buildLookupQuery, hasLookupFilters, fetchLookupPage } from '../lib/cardLookup'
+import { MIN_NAME_SEARCH_LENGTH } from '../lib/cardSearch'
 import { hasSearchSyntax } from '../lib/searchSyntax'
 import { rarityColor as rarityDotColor } from '../lib/rarity'
 import { SearchSyntaxHelp } from '../components/SearchSyntaxHelp'
@@ -653,7 +654,7 @@ function CardLookupSection() {
     setActiveSuggIndex(-1)
     clearTimeout(debounce.current)
     // Name suggestions are noise once the box holds syntax ("t:goblin c:r").
-    if (v.length < 2 || hasSearchSyntax(v)) { suggEpoch.current++; setSuggs([]); setShowSuggs(false); return }
+    if (v.trim().length < MIN_NAME_SEARCH_LENGTH || hasSearchSyntax(v)) { suggEpoch.current++; setSuggs([]); setShowSuggs(false); return }
     const epoch = ++suggEpoch.current
     debounce.current = setTimeout(async () => {
       const r = await fetchAutocomplete(v)

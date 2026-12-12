@@ -17,6 +17,7 @@ import {
   fetchDeckBuilderDisplayPrintings,
   fetchPrintingsByName,
   mergeDisplayPrinting,
+  MIN_NAME_SEARCH_LENGTH,
   rowToCard,
 } from './cardSearch'
 import { selectPreferredDeckPrinting } from './deckPrintingResolution'
@@ -256,6 +257,8 @@ export async function searchCards({ query = '', page = 1, priceSource = 'cardmar
   // Scryfall syntax ("t:goblin c:r mv<=2") goes to Scryfall, which understands
   // every keyword; plain names stay on our own oracle_cards RPC.
   if (hasSearchSyntax(trimmedQuery)) return searchCardsBySyntax(trimmedQuery, page, priceSource)
+  // Plain names need a third character before the trigram index can help.
+  if (trimmedQuery.length < MIN_NAME_SEARCH_LENGTH) return { cards: [], hasMore: false }
 
   const safePage = Math.max(1, Number.parseInt(page, 10) || 1)
   const { data, error } = await sb.rpc('search_deck_builder_cards', {
