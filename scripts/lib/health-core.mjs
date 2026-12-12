@@ -2,12 +2,13 @@
 // Tested in src/lib/healthCheck.test.js. No I/O here: the runner gathers the
 // facts, these functions decide what counts as broken.
 //
-// Two levels:
+// Three levels:
 //   critical — users are affected now (site, cert, auth, worker, DB nearly
 //              read-only). Fails every run, so it emails every hour until fixed.
 //   warn     — slow-burning (cron stopped, prices stale, quotas filling, DB
 //              growing). Logged hourly, fails only the once-a-day run, so one
 //              email a day instead of 24.
+//   info     — worth knowing, never fails a run.
 
 export const MB = 1024 * 1024
 
@@ -54,11 +55,38 @@ export function evaluateCert(label, cert, now = Date.now()) {
   return []
 }
 
+// The origin (GitHub Pages) behind Cloudflare's SSL mode "Full". Full accepts
+// any certificate, so what must hold is only that the TLS handshake works.
+// Measured 2026-12-12: Pages answers SNI deckloom.app with GitHub's shared
+// *.github.io certificate, not a deckloom.app one, so "Full (strict)" would
+// 526 every visitor. If a deckloom.app cert ever appears, its expiry is graded.
+export function evaluateOriginCert(cert, host = 'deckloom.app', now = Date.now()) {
+  const label = 'Origin certificate (GitHub Pages)'
+  if (!cert || cert.error) return [finding('critical', label, `TLS handshake failed: ${cert?.error || 'no certificate'}; Cloudflare cannot reach the origin`)]
+  if (cert.names && !certCoversHost(cert.names, host)) {
+    return [finding('info', label, `origin serves a certificate for ${cert.names} — fine under SSL mode Full, Full (strict) would answer 526`)]
+  }
+  return evaluateCert(label, cert, now)
+}
+
+export function certCoversHost(names, host) {
+  return String(names).split(/,\s*/).some(n => {
+    const name = n.replace(/^DNS:/, '').toLowerCase()
+    if (name === host) return true
+    return name.startsWith('*.') && host.endsWith(name.slice(1)) && host.split('.').length === name.split('.').length
+  })
+}
+
 // The homepage must answer 200 and name an entry bundle that itself loads.
-export function evaluateSite({ status, entry, entryStatus } = {}) {
+// Cloudflare challenges GitHub's datacenter runners on HTML (measured
+// 2026-12-12: cf-mitigated: challenge while /sw.js and the Worker answer), so
+// a challenged homepage is read from the origin instead; that is reported as
+// info, since real visitors are not affected and UptimeRobot covers the edge.
+export function evaluateSite({ status, challenged, entry, entryStatus } = {}) {
   if (status !== 200) return [finding('critical', 'Site', `https://deckloom.app/ answered ${status ?? 'nothing'}`)]
   if (!entry) return [finding('critical', 'Site', 'homepage HTML names no assets/index-*.js bundle')]
   if (entryStatus !== 200) return [finding('critical', 'Site', `entry bundle ${entry} answered ${entryStatus ?? 'nothing'}`)]
+  if (challenged) return [finding('info', 'Site', 'Cloudflare challenged the runner on HTML; homepage checked at the origin, bundle through Cloudflare')]
   return []
 }
 

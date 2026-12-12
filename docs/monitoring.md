@@ -22,8 +22,11 @@ the alert: GitHub emails the owner of a scheduled workflow when its run fails.
 **Critical — fails every hourly run until fixed:**
 - `https://deckloom.app/` not 200, or its `assets/index-*.js` entry bundle not loading
 - `/sw.js` not answering
-- Origin cert (GitHub Pages, checked on the Pages IPs directly) or edge cert
-  (Cloudflare) untrusted, or under 7 days left — the 2026-07-27 526 outage
+- Edge cert (Cloudflare) untrusted or under 7 days left; origin (GitHub Pages,
+  checked on the Pages IPs directly) refusing the TLS handshake. Under SSL mode
+  Full any origin cert is accepted, and Pages currently serves GitHub's shared
+  `*.github.io` cert for deckloom.app, which is reported as info only. A
+  deckloom.app origin cert, if one appears, is graded like the edge cert.
 - `/api/decklist/<zero uuid>` not answering the Worker's own `deck not found` 404
   (Pages 404 = Worker route gone, 502 = Worker can't reach Supabase)
 - Supabase `/auth/v1/health` down, or email / Google / Discord sign-in disabled,
@@ -32,7 +35,7 @@ the alert: GitHub emails the owner of a scheduled workflow when its run fails.
 - Database at or above 475 MB (read-only at 500)
 
 **Warning — logged hourly, fails only the 07:47 UTC run (one email a day):**
-- Cert under 21 days left (renewal should have happened at ~30)
+- Edge cert under 21 days left (renewal should have happened at ~30)
 - `/sw.js` served as a Cloudflare cache HIT (bypass rule removed)
 - Database at or above 450 MB
 - pg_cron run not succeeded in the last 25 h, or an active job overdue
@@ -41,6 +44,10 @@ the alert: GitHub emails the owner of a scheduled workflow when its run fails.
 - More than 25 signups in 24 h (signup spam; the busiest real day was 5)
 - Failed pg_net calls to `send-push`
 - Card price sync, price movers, DB backup without a success in 40 h; oracle sync in 8.5 days
+
+Cloudflare challenges GitHub's runners on HTML pages (`cf-mitigated: challenge`),
+so when that happens the homepage is read from the origin directly and the entry
+bundle through Cloudflare; the edge HTML path is UptimeRobot's job.
 
 Every probe is retried once after 20 s, so a single runner network blip does not
 send mail. Run it by hand from Actions → Health Check → Run workflow (a manual run
@@ -66,13 +73,16 @@ Scheduled-run emails go to whoever last edited the workflow's `cron:` lines.
    by Pages through Cloudflare).
 4. Alert contact: the default email contact is created at signup; make sure both
    monitors use it.
+5. If a monitor shows down with a 403 while the site works in a browser, Cloudflare
+   is challenging UptimeRobot: Security → WAF → Custom rules → *Skip* for
+   `cf.client.bot` (known bots) or UptimeRobot's user agent.
 
 **Cloudflare** — dash.cloudflare.com → (account) → **Notifications** → Add:
 1. **HTTP DDoS Attack Alert** → zone deckloom.app → email.
 2. **Universal SSL Alert** → zone deckloom.app → email.
 
 Origin error rate, traffic anomaly and health-check alerts are not on the free plan;
-the Health Check workflow covers the origin cert instead.
+the Health Check workflow probes the origin directly instead.
 
 **Supabase** — the free plan has no configurable usage alerts, so DB size, cron
 and auth are covered by the workflow. Optionally subscribe to status.supabase.com

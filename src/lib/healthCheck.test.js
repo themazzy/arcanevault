@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  MB, decide, evaluateAuth, evaluateCert, evaluateDatabase, evaluateServiceWorker,
+  MB, certCoversHost, decide, evaluateAuth, evaluateCert, evaluateOriginCert, evaluateDatabase, evaluateServiceWorker,
   evaluateSite, evaluateWorker, evaluateWorkflows,
 } from '../../scripts/lib/health-core.mjs'
 
@@ -34,7 +34,28 @@ describe('evaluateCert', () => {
   })
 })
 
+describe('evaluateOriginCert', () => {
+  const GITHUB_WILDCARD = 'DNS:*.github.com, DNS:*.github.io, DNS:*.githubusercontent.com, DNS:github.com, DNS:github.io, DNS:githubusercontent.com'
+  it("notes GitHub's shared cert without failing, since SSL mode Full accepts it", () => {
+    // What Pages actually served for SNI deckloom.app on 2026-12-12.
+    expect(levels(evaluateOriginCert({ validTo: days(76), authorized: false, authError: 'ERR_TLS_CERT_ALTNAME_INVALID', names: GITHUB_WILDCARD }, 'deckloom.app', NOW))).toEqual(['info'])
+  })
+  it('grades a deckloom.app cert like any other and fails a dead handshake', () => {
+    expect(evaluateOriginCert({ validTo: days(40), authorized: true, names: 'DNS:deckloom.app' }, 'deckloom.app', NOW)).toEqual([])
+    expect(levels(evaluateOriginCert({ validTo: days(3), authorized: true, names: 'DNS:deckloom.app' }, 'deckloom.app', NOW))).toEqual(['critical'])
+    expect(levels(evaluateOriginCert({ error: 'ECONNREFUSED' }, 'deckloom.app', NOW))).toEqual(['critical'])
+  })
+  it('matches wildcards one label deep only', () => {
+    expect(certCoversHost('DNS:*.deckloom.app', 'www.deckloom.app')).toBe(true)
+    expect(certCoversHost('DNS:*.deckloom.app', 'deckloom.app')).toBe(false)
+    expect(certCoversHost('DNS:*.github.io', 'deckloom.app')).toBe(false)
+  })
+})
+
 describe('evaluateSite', () => {
+  it('reports a Cloudflare challenge on the runner as info once the origin checks out', () => {
+    expect(levels(evaluateSite({ status: 200, challenged: true, entry: 'assets/index-abc.js', entryStatus: 200 }))).toEqual(['info'])
+  })
   it('needs the homepage and its entry bundle', () => {
     expect(evaluateSite({ status: 200, entry: 'assets/index-abc.js', entryStatus: 200 })).toEqual([])
     expect(levels(evaluateSite({ status: 526 }))).toEqual(['critical'])
@@ -123,6 +144,9 @@ describe('evaluateWorkflows', () => {
 
 describe('decide', () => {
   const findings = [{ level: 'warn', check: 'a', message: '' }]
+  it('never fails on info', () => {
+    expect(decide([{ level: 'info', check: 'c', message: '' }], { daily: true }).failed).toBe(false)
+  })
   it('fails hourly runs only on critical findings, daily runs on warnings too', () => {
     expect(decide(findings).failed).toBe(false)
     expect(decide(findings, { daily: true }).failed).toBe(true)

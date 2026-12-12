@@ -11,10 +11,11 @@
 //      HEALTH_DAILY=1 to fail on warnings too.
 
 import tls from 'node:tls'
+import https from 'node:https'
 import { appendFileSync } from 'node:fs'
 import {
   SCHEDULED_WORKFLOWS, decide, evaluateAuth, evaluateCert, evaluateDatabase,
-  evaluateServiceWorker, evaluateSite, evaluateWorker, evaluateWorkflows,
+  evaluateOriginCert, evaluateServiceWorker, evaluateSite, evaluateWorker, evaluateWorkflows,
 } from './lib/health-core.mjs'
 
 const SITE = 'https://deckloom.app'
@@ -54,9 +55,9 @@ function peerCert(host, servername) {
       let authError = socket.authorizationError ? String(socket.authorizationError) : null
       if (authError === 'ERR_TLS_CERT_ALTNAME_INVALID') {
         const idErr = tls.checkServerIdentity(servername, c)
-        authError = idErr ? `${idErr.code || idErr.message} (names: ${c?.subjectaltname || 'none'})` : null
+        authError = idErr ? (idErr.code || idErr.message) : null
       }
-      resolve({ validTo: c?.valid_to ? new Date(c.valid_to).toISOString() : null, authorized: !authError, authError })
+      resolve({ validTo: c?.valid_to ? new Date(c.valid_to).toISOString() : null, authorized: !authError, authError, names: c?.subjectaltname || null })
       socket.end()
     })
     socket.on('timeout', () => { socket.destroy(); resolve({ error: 'timeout' }) })
@@ -73,17 +74,38 @@ async function originCert() {
   return last
 }
 
+// GET from GitHub Pages directly, as Cloudflare does under SSL mode Full:
+// SNI + Host deckloom.app, certificate not verified.
+function originGet(path) {
+  return new Promise(resolve => {
+    const req = https.request({
+      host: PAGES_IPS[0], port: 443, path, servername: 'deckloom.app', rejectUnauthorized: false,
+      headers: { host: 'deckloom.app', 'user-agent': UA, accept: 'text/html' }, timeout: 15_000,
+    }, res => {
+      let text = ''
+      res.setEncoding('utf8')
+      res.on('data', d => { text += d })
+      res.on('end', () => resolve({ status: res.statusCode, text }))
+    })
+    req.on('timeout', () => req.destroy(new Error('timeout')))
+    req.on('error', err => resolve({ status: null, error: err.code || err.message, text: '' }))
+    req.end()
+  })
+}
+
 async function checkSite() {
-  const home = await get(`${SITE}/`, { headers: { accept: 'text/html' } })
+  let home = await get(`${SITE}/`, { headers: { accept: 'text/html' } })
+  const mitigated = home.headers.get('cf-mitigated')
+  const challenged = home.status === 403 && mitigated === 'challenge'
+  if (challenged) home = await originGet('/')
   const entry = home.text.match(/assets\/index-[^"']+\.js/)?.[0] || null
   const entryRes = entry ? await get(`${SITE}/${entry}`) : null
-  // A Cloudflare challenge or block names itself in cf-mitigated; say so, since
-  // that is a WAF/bot setting rather than the site being down.
-  const mitigated = home.headers.get('cf-mitigated')
+  // A Cloudflare block names itself in cf-mitigated or an error code; say so,
+  // since that is a WAF/bot setting rather than the site being down.
   const cfCode = home.text.match(/error code:?\s*(\d{4})/i)?.[1]
-  const why = mitigated ? `Cloudflare ${mitigated}` : cfCode ? `Cloudflare error ${cfCode}` : null
+  const why = !challenged && mitigated ? `Cloudflare ${mitigated}` : cfCode ? `Cloudflare error ${cfCode}` : null
   const status = home.status == null ? home.error : why ? `${home.status} (${why})` : home.status
-  return evaluateSite({ status: home.status === 200 ? 200 : status, entry, entryStatus: entryRes?.status })
+  return evaluateSite({ status: home.status === 200 ? 200 : status, challenged, entry, entryStatus: entryRes?.status })
 }
 
 async function checkServiceWorker() {
@@ -136,7 +158,7 @@ async function checkWorkflows() {
 const CHECKS = [
   ['Site', checkSite],
   ['Service worker', checkServiceWorker],
-  ['Origin certificate', async () => evaluateCert('Origin certificate (GitHub Pages)', await originCert())],
+  ['Origin certificate', async () => evaluateOriginCert(await originCert())],
   ['Edge certificate', async () => evaluateCert('Edge certificate (Cloudflare)', await peerCert('deckloom.app', 'deckloom.app'))],
   ['og Worker', checkWorker],
   ['Supabase Auth', checkAuth],
@@ -163,7 +185,8 @@ const { failed, failing } = decide(all, { daily })
 
 const lines = [`## Deckloom health ${failed ? 'FAILED' : 'OK'} (${daily ? 'daily' : 'hourly'} run)`, '']
 for (const r of results) {
-  const mark = r.findings.length === 0 ? 'ok' : r.findings.map(f => f.level).includes('critical') ? 'CRITICAL' : 'warn'
+  const lv = r.findings.map(f => f.level)
+  const mark = lv.includes('critical') ? 'CRITICAL' : lv.includes('warn') ? 'warn' : 'ok'
   lines.push(`- **${r.name}**: ${mark}`)
   for (const f of r.findings) lines.push(`  - ${f.message}`)
 }
@@ -171,8 +194,8 @@ console.log(lines.join('\n'))
 if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n')
 
 for (const f of all) {
-  const counts = f.level === 'critical' || daily
-  console.log(`::${counts ? 'error' : 'warning'} title=${f.check}::${f.message}`)
+  const kind = f.level === 'info' ? 'notice' : f.level === 'critical' || daily ? 'error' : 'warning'
+  console.log(`::${kind} title=${f.check}::${f.message}`)
 }
 if (failed) {
   console.log(`\n${failing.length} problem(s) fail this run.`)

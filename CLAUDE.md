@@ -86,6 +86,8 @@ The web app is deployed to **https://deckloom.app/** via GitHub Actions (`.githu
 
 DNS for `deckloom.app` is proxied through Cloudflare, with GitHub Pages as the origin. The origin's Let's Encrypt cert is renewed by GitHub via an HTTP-01 ACME challenge served at `/.well-known/acme-challenge/` **on the origin**.
 
+**As of 2026-12-12 the origin serves no deckloom.app cert at all**: the Health Check's direct TLS probe of the Pages IPs with SNI `deckloom.app` gets GitHub's shared `*.github.io` certificate. Full accepts that, so visitors are unaffected — but it means Full (strict) would 526 immediately, not only on a renewal deadlock.
+
 **Full (strict) deadlocks this.** Strict refuses to connect to an origin whose cert is expired — including for the challenge path — so the cert can never be renewed, so strict keeps refusing. It does not recover on its own. This happened on 2026-07-27: the cert expired at 20:34 UTC and every visitor got **526 Origin SSL Certificate Invalid** for ~20 hours until the mode was switched to Full.
 
 Only return to strict if an uptime monitor exists, or the same deadlock recurs every ~90 days. The risk of Full here is low: the Cloudflare→origin leg carries only the public static bundle — all authenticated traffic goes browser→Supabase over a separate TLS connection that never touches Pages. Browser→Cloudflare TLS is unaffected either way.
@@ -531,12 +533,15 @@ workflows rebuild from Scryfall. A new table goes in the backup automatically; o
 A failed **Health Check** run (`.github/workflows/health-check.yml`, hourly) is the alert:
 GitHub emails the owner. `scripts/lib/health-core.mjs` holds the rules (tested in
 `src/lib/healthCheck.test.js`); `scripts/health-check.mjs` probes the site and entry bundle,
-`/sw.js` cache status, origin + edge certs, the og Worker (`/api/decklist/<zero uuid>` must
+`/sw.js` cache status, the edge cert and the origin TLS handshake, the og Worker (`/api/decklist/<zero uuid>` must
 answer the Worker's own 404), Supabase Auth health and providers, and the service_role-only
 `monitoring_status()` RPC (DB size, pg_cron failures/overdue jobs, price freshness, write
 quotas, signups, send-push errors). **Critical** findings fail every hourly run; slow-burning
 **warnings** fail only the `47 7 * * *` run, so they cost one email a day. Probes retry once
-before failing. Logs are public — print aggregates only, never user ids.
+before failing. **Info** findings never fail: Cloudflare challenges GitHub's runners on HTML
+(`cf-mitigated: challenge`), so a challenged homepage is read from the origin instead, and the
+origin's `*.github.io` cert is noted rather than graded. Logs are public — print aggregates
+only, never user ids.
 
 GitHub runs schedules hours late and sometimes skips them, so an external UptimeRobot check
 on the site plus Cloudflare's free DDoS and Universal SSL alerts sit alongside it. Setup
