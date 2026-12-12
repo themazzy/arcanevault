@@ -8,7 +8,7 @@ import { getPrice, formatPrice, getPriceSource } from '../lib/scryfall'
 import { ensureCardPrints, getCardPrint, withCardPrint } from '../lib/cardPrints'
 import { toOwnedCardRow, toListItemRow, mergeNonNull, buildOwnedCardUpsertRows } from '../lib/deckBuilderWrites'
 import { removeAcquiredFromWishlists } from '../lib/wishlistSync'
-import { searchCardNames, fetchPrintingsByName } from '../lib/cardSearch'
+import { searchCardNames, fetchPrintingsByName, MIN_NAME_SEARCH_LENGTH } from '../lib/cardSearch'
 import { getDiscardDialogModel } from '../lib/addCardDiscard'
 import { scheduleInitialCardSelection } from '../lib/initialCardSelection'
 import { filterPrintings } from '../lib/printingFilter'
@@ -334,7 +334,7 @@ function AddFlow({ userId, onClose, onSaved, folderMode = false, defaultFolderTy
   // Autocomplete — uses search API to get full card objects (for images)
   useEffect(() => {
     if (searchDebounce.current) clearTimeout(searchDebounce.current)
-    if (!query.trim() || query.length < 2 || selectedName) {
+    if (query.trim().length < MIN_NAME_SEARCH_LENGTH || selectedName) {
       setSuggestions([]); setSuggestOpen(false); return
     }
     searchDebounce.current = setTimeout(async () => {

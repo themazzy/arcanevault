@@ -433,7 +433,7 @@ describe('searchCards — Supabase catalogue search', () => {
   })
   afterEach(() => { vi.restoreAllMocks() })
 
-  it.each(['', ' ', 'a'])('does not query for fewer than two characters: %j', async query => {
+  it.each(['', ' ', 'a', 'so', ' so '])('does not query a plain name shorter than three characters: %j', async query => {
     const result = await searchCards({ query })
     expect(result).toEqual({ cards: [], hasMore: false })
     expect(sb.rpc).not.toHaveBeenCalled()

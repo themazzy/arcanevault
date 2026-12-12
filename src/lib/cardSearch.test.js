@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 import {
   buildImageUris,
   displayPrintingRowToCard,
+  meetsCardSearchMinimum,
+  MIN_NAME_SEARCH_LENGTH,
   mergeDisplayPrinting,
   mergePriceRows,
   priceRowToPrices,
@@ -196,5 +198,25 @@ describe('priceRowToPrices / mergePriceRows', () => {
     const cards = [{ id: 'c', name: 'C' }]
     const [c] = mergePriceRows(cards, [], today)
     expect(c.prices).toBeUndefined()
+  })
+})
+
+describe('meetsCardSearchMinimum', () => {
+  // A 2-character name defeats the trigram index and scans all of
+  // oracle_cards (docs/review-2026-12-12.md P2); no card name is that short.
+  it('pins the plain-name minimum at three characters', () => {
+    expect(MIN_NAME_SEARCH_LENGTH).toBe(3)
+  })
+
+  it.each(['', ' ', 'a', 'so', ' so '])('holds plain names shorter than three: %j', q => {
+    expect(meetsCardSearchMinimum(q)).toBe(false)
+  })
+
+  it.each(['sol', 'Fog', '  ow!  '])('lets a three-character name through: %j', q => {
+    expect(meetsCardSearchMinimum(q)).toBe(true)
+  })
+
+  it('lets Scryfall syntax through at its own two-character rule', () => {
+    expect(meetsCardSearchMinimum('t:elf')).toBe(true)
   })
 })

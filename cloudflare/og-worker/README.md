@@ -23,6 +23,15 @@ And the **article thumbnail proxy** at `deckloom.app/api/og-image?url=<article-u
 Home page news section backfills their thumbnails by scraping `og:image` off
 the article page itself. Host allow-listed (`OG_IMAGE_ALLOWED_HOSTS` in
 `worker.js`), edge-cached 24 hours (article art never changes after publish).
+Redirects are followed by hand (`redirects.js`), at most 3 hops and only while
+they stay https and on the allow-list. Nothing in the app calls this route as of
+2026-12-12; the Home feed reads thumbnails from the RSS itself.
+
+And the **Commander Spellbook combo proxy** at `POST deckloom.app/api/combos`
+(`combos.js`), which replaced the `combo-proxy` Supabase Edge Function. The body
+is rebuilt to `{ commanders (≤4), main (≤250) }` before it goes upstream, and
+successful answers are cached for an hour in `caches.default`, keyed by the
+SHA-256 of that body. Helpers are tested in `src/lib/comboWorker.test.js`.
 
 ## How it works
 

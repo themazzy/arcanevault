@@ -26,6 +26,7 @@ import { deckBracketBadge } from '../lib/commanderBracket'
 import { scryfallCardDetailUrls } from '../lib/cardDetailUrls'
 import { useComboCardImage } from '../hooks/useComboCardImage'
 import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
+import { lookupCombos } from '../lib/comboLookup'
 
 // Keep in sync with `.hoverPreview` in DeckView.module.css — CardImg picks the
 // image tier from the width the preview actually paints at.
@@ -399,28 +400,13 @@ export default function DeckViewPage() {
     setCombosLoading(true)
     setCombosCollapsed(false)
     try {
-      const combosUrl = import.meta.env.DEV
-        ? '/api/combos/find-my-combos/'
-        : `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/combo-proxy`
       const body = {
         commanders: cards.filter(c => c.is_commander).map(c => ({ card: c.name })),
         main: cards
           .filter(c => !c.is_commander && normalizeBoard(c.board) === 'main')
           .map(c => ({ card: c.name })),
       }
-      const res = await fetch(combosUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(import.meta.env.DEV ? {} : {
-            apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
-            Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-          }),
-        },
-        body: JSON.stringify(body),
-      })
-      if (!res.ok) throw new Error(`API ${res.status}`)
-      const data = await res.json()
+      const data = await lookupCombos(body)
       const results = data.results || {}
       setCombosIncluded(results.included || [])
     } catch (e) {

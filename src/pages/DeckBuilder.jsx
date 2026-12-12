@@ -17,6 +17,7 @@ import {
   fetchPrintingsByName,
   fetchPrintingsByScryfallIds,
   fetchPrintingsForNames,
+  meetsCardSearchMinimum,
   mergeDisplayPrinting,
 } from '../lib/cardSearch'
 import {
@@ -6180,10 +6181,10 @@ export default function DeckBuilderPage() {
               {!searchLoading && !searchError && searchWarnings.length > 0 && (
                 <div className={styles.searchWarning}>{searchWarnings.join(' ')}</div>
               )}
-              {!searchLoading && !searchError && searchResults.length === 0 && searchQuery.trim().length >= 2 && (
+              {!searchLoading && !searchError && searchResults.length === 0 && meetsCardSearchMinimum(searchQuery) && (
                 <div className={styles.searchEmpty}>No cards found.</div>
               )}
-              {!searchLoading && !searchError && searchResults.length === 0 && searchQuery.trim().length < 2 && (
+              {!searchLoading && !searchError && searchResults.length === 0 && !meetsCardSearchMinimum(searchQuery) && (
                 <div className={styles.searchEmpty}>Search by card name, or use Scryfall syntax (tap ? for keywords).</div>
               )}
               {searchResults.map(c => (

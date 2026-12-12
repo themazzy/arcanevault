@@ -11,7 +11,8 @@ routes = [
   { pattern = "deckloom.app/api/import/*", zone_name = "deckloom.app" },
   { pattern = "deckloom.app/api/decklist/*", zone_name = "deckloom.app" },
   { pattern = "deckloom.app/api/recommend*", zone_name = "deckloom.app" },
-  { pattern = "deckloom.app/api/og-image*", zone_name = "deckloom.app" }
+  { pattern = "deckloom.app/api/og-image*", zone_name = "deckloom.app" },
+  { pattern = "deckloom.app/api/combos*", zone_name = "deckloom.app" }
 ]
 
 [vars]

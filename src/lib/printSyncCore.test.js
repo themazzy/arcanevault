@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { shouldInsertPrint, buildPrintRow, ORACLE_TEXT_CAP } from '../../scripts/lib/print-sync-core.mjs'
+import { shouldInsertPrint, buildPrintRow, printNeedsCorrection, ORACLE_TEXT_CAP } from '../../scripts/lib/print-sync-core.mjs'
 
 function bulkCard(overrides = {}) {
   return {
@@ -139,5 +139,23 @@ describe('buildPrintRow', () => {
     expect(row.oracle_text).toHaveLength(ORACLE_TEXT_CAP)
     expect(row.edhrec_rank).toBeNull()
     expect(row.finishes).toEqual([])
+  })
+})
+
+describe('printNeedsCorrection', () => {
+  it('flags a stored row whose name disagrees with Scryfall', () => {
+    // e.g. a row planted through ensureCardPrints before the sync saw the id
+    expect(printNeedsCorrection('Sol Ring', { name: 'Gleaming Splendor' })).toBe(true)
+  })
+
+  it('leaves a matching row alone', () => {
+    expect(printNeedsCorrection('Fire // Ice', { name: 'Fire // Ice' })).toBe(false)
+  })
+
+  it('never fires without both names to compare', () => {
+    expect(printNeedsCorrection(undefined, { name: 'Sol Ring' })).toBe(false)
+    expect(printNeedsCorrection(null, { name: 'Sol Ring' })).toBe(false)
+    expect(printNeedsCorrection('Sol Ring', {})).toBe(false)
+    expect(printNeedsCorrection('Sol Ring', { name: '' })).toBe(false)
   })
 })

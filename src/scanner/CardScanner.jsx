@@ -45,7 +45,7 @@ import { queryClient } from '../lib/queryClient'
 import { invalidateOwnedCollectionQueries, invalidateWishlistQueries } from '../lib/queryInvalidation'
 import { enrichCards, formatPriceMeta, getPriceWithMeta, sfGet } from '../lib/scryfall'
 import { putCards, putFolderCards, putDeckAllocations } from '../lib/db'
-import { searchCardNames, fetchPrintingsByName } from '../lib/cardSearch'
+import { searchCardNames, fetchPrintingsByName, MIN_NAME_SEARCH_LENGTH } from '../lib/cardSearch'
 import { filterPrintings } from '../lib/printingFilter'
 import { isCurrentManualSearchRequest } from './manualSearchRequest'
 import {
@@ -1303,7 +1303,7 @@ export default function CardScanner({ onMatch, onClose }) {
     if (!manualSearchOpen) return
 
     const q = manualSearchQuery.trim()
-    if (q.length < 2) {
+    if (q.length < MIN_NAME_SEARCH_LENGTH) {
       manualSearchRequestRef.current += 1
       setManualSearchLoading(false)
       setManualSearchResults([])
@@ -2174,7 +2174,7 @@ export default function CardScanner({ onMatch, onClose }) {
   const latestSetIcon = latestPending?.setCode ? getSetIcon(setIcons, latestPending.setCode) : null
   const pendingTotalQty = totalPendingQty(pendingCards)
   const showManualSearchEmpty = manualSearchOpen &&
-    manualSearchQuery.trim().length >= 2 &&
+    manualSearchQuery.trim().length >= MIN_NAME_SEARCH_LENGTH &&
     !manualSearchLoading &&
     manualSearchResults.length === 0
   const hasFoilVersion = !latestPending ? false : (
