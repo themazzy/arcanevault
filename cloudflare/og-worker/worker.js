@@ -15,6 +15,8 @@
 import { extractDeckId, isCrawler, renderOgHtml } from './og.js'
 import { extractDecklistDeckId, renderDecklistText } from './decklist.js'
 import { recordDeckView, shouldCountDeckView } from './deckViews.js'
+import { handleCombos } from './combos.js'
+import { fetchWithinAllowList, isAllowedHttpsUrl } from './redirects.js'
 
 // ── RSS proxy (deckloom.app/api/rss?feed=<url>) ──────────────────────────────
 // The Home page news section needs CORS-free access to third-party RSS feeds;
@@ -69,15 +71,19 @@ async function handleOgImage(request) {
   const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' }
   let target = null
   try { target = raw ? new URL(raw) : null } catch { target = null }
-  if (!target || target.protocol !== 'https:' || !OG_IMAGE_ALLOWED_HOSTS.has(target.hostname)) {
+  if (!isAllowedHttpsUrl(target, OG_IMAGE_ALLOWED_HOSTS)) {
     return new Response(JSON.stringify({ image: null }), { status: 400, headers })
   }
   try {
-    const upstream = await fetch(target.toString(), {
+    // Redirects are followed only while they stay on the allow-list.
+    const upstream = await fetchWithinAllowList(target, {
       headers: { 'User-Agent': 'DeckLoom RSS fetcher (+https://deckloom.app)' },
       // Article art never changes after publish — cache the scrape for a day.
       cf: { cacheTtl: 86400, cacheEverything: true },
-    })
+    }, OG_IMAGE_ALLOWED_HOSTS)
+    if (!upstream || !upstream.ok) {
+      return new Response(JSON.stringify({ image: null }), { status: 502, headers })
+    }
     const html = await upstream.text()
     const match = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
       || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i)
@@ -247,6 +253,7 @@ export default {
     if (pathname === '/api/rss') return handleRss(request)
     if (pathname === '/api/og-image') return handleOgImage(request)
     if (pathname === '/api/recommend') return handleRecommend(request)
+    if (pathname === '/api/combos') return handleCombos(request, ctx)
     if (pathname.startsWith('/api/import/')) return handleImport(request)
     if (pathname.startsWith('/api/decklist/')) return handleDecklist(request, env)
 

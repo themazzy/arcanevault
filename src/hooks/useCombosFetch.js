@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { normalizeBoard } from '../lib/deckBuilderHelpers'
+import { lookupCombos } from '../lib/comboLookup'
 
 /**
  * Commander Spellbook combo lookup state for the right-panel "Combos" tab.
@@ -12,8 +13,8 @@ import { normalizeBoard } from '../lib/deckBuilderHelpers'
  * tab triggers the first fetch when the user opens it, and a Refresh button
  * triggers subsequent ones.
  *
- * Dev hits the Vite proxy with a spoofed Origin (CORS-restricted). Prod hits
- * a Supabase Edge Function that re-issues the request server-side.
+ * The request itself goes through `lookupCombos` (src/lib/comboLookup.js):
+ * the Vite proxy in dev, the Cloudflare Worker in production.
  */
 export function useCombosFetch({ commanderCard, deckCards, accessToken }) {
   const [included, setIncluded] = useState([])
@@ -53,23 +54,7 @@ export function useCombosFetch({ commanderCard, deckCards, accessToken }) {
           .filter(dc => !dc.is_commander && normalizeBoard(dc.board) === 'main')
           .map(dc => ({ card: dc.name })),
       }
-      const isDev = import.meta.env.DEV
-      const url = isDev
-        ? '/api/combos/find-my-combos/'
-        : `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/combo-proxy`
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(isDev ? {} : {
-            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${accessToken ?? import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-          }),
-        },
-        body: JSON.stringify(body),
-      })
-      if (!res.ok) throw new Error(`API ${res.status}`)
-      const data = await res.json()
+      const data = await lookupCombos(body, { accessToken })
       const r = data.results || {}
       const inc = r.included || []
       const alm = [...(r.almostIncluded || []), ...(r.almostIncludedByAddingColors || [])]
