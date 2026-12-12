@@ -22,7 +22,9 @@ const SITE = 'https://deckloom.app'
 const PAGES_IPS = ['185.199.108.153', '185.199.109.153', '185.199.110.153', '185.199.111.153']
 const PROBE_DECK = '00000000-0000-0000-0000-000000000000'
 const RETRY_DELAY_MS = 20_000
-const UA = 'deckloom-health-check'
+// Browser-style "compatible" form, as uptime monitors use: Cloudflare's Browser
+// Integrity Check answers a bare tool UA with 403 on HTML pages.
+const UA = 'Mozilla/5.0 (compatible; deckloom-health-check; +https://github.com/themazzy/arcanevault)'
 
 const env = process.env
 const daily = env.HEALTH_DAILY === '1'
@@ -46,7 +48,15 @@ function peerCert(host, servername) {
   return new Promise(resolve => {
     const socket = tls.connect({ host, port: 443, servername, rejectUnauthorized: false, timeout: 15_000 }, () => {
       const c = socket.getPeerCertificate()
-      resolve({ validTo: c?.valid_to ? new Date(c.valid_to).toISOString() : null, authorized: socket.authorized, authError: socket.authorizationError ? String(socket.authorizationError) : null })
+      // Connecting by IP makes Node check the cert's names against the IP, so an
+      // ALTNAME error here only means "chain fine, name not checked yet". Check
+      // the name against the SNI host ourselves.
+      let authError = socket.authorizationError ? String(socket.authorizationError) : null
+      if (authError === 'ERR_TLS_CERT_ALTNAME_INVALID') {
+        const idErr = tls.checkServerIdentity(servername, c)
+        authError = idErr ? `${idErr.code || idErr.message} (names: ${c?.subjectaltname || 'none'})` : null
+      }
+      resolve({ validTo: c?.valid_to ? new Date(c.valid_to).toISOString() : null, authorized: !authError, authError })
       socket.end()
     })
     socket.on('timeout', () => { socket.destroy(); resolve({ error: 'timeout' }) })
@@ -64,10 +74,16 @@ async function originCert() {
 }
 
 async function checkSite() {
-  const home = await get(`${SITE}/`)
+  const home = await get(`${SITE}/`, { headers: { accept: 'text/html' } })
   const entry = home.text.match(/assets\/index-[^"']+\.js/)?.[0] || null
   const entryRes = entry ? await get(`${SITE}/${entry}`) : null
-  return evaluateSite({ status: home.status ?? home.error, entry, entryStatus: entryRes?.status })
+  // A Cloudflare challenge or block names itself in cf-mitigated; say so, since
+  // that is a WAF/bot setting rather than the site being down.
+  const mitigated = home.headers.get('cf-mitigated')
+  const cfCode = home.text.match(/error code:?\s*(\d{4})/i)?.[1]
+  const why = mitigated ? `Cloudflare ${mitigated}` : cfCode ? `Cloudflare error ${cfCode}` : null
+  const status = home.status == null ? home.error : why ? `${home.status} (${why})` : home.status
+  return evaluateSite({ status: home.status === 200 ? 200 : status, entry, entryStatus: entryRes?.status })
 }
 
 async function checkServiceWorker() {
