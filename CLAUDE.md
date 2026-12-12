@@ -526,6 +526,24 @@ The repo is public and so are its artifacts, so they are only safe while encrypt
 workflows rebuild from Scryfall. A new table goes in the backup automatically; only add it to the
 `-x` list if a workflow can rebuild it. Restore steps are in `docs/database-backup.md`.
 
+### Monitoring and alerts
+
+A failed **Health Check** run (`.github/workflows/health-check.yml`, hourly) is the alert:
+GitHub emails the owner. `scripts/lib/health-core.mjs` holds the rules (tested in
+`src/lib/healthCheck.test.js`); `scripts/health-check.mjs` probes the site and entry bundle,
+`/sw.js` cache status, origin + edge certs, the og Worker (`/api/decklist/<zero uuid>` must
+answer the Worker's own 404), Supabase Auth health and providers, and the service_role-only
+`monitoring_status()` RPC (DB size, pg_cron failures/overdue jobs, price freshness, write
+quotas, signups, send-push errors). **Critical** findings fail every hourly run; slow-burning
+**warnings** fail only the `47 7 * * *` run, so they cost one email a day. Probes retry once
+before failing. Logs are public — print aggregates only, never user ids.
+
+GitHub runs schedules hours late and sometimes skips them, so an external UptimeRobot check
+on the site plus Cloudflare's free DDoS and Universal SSL alerts sit alongside it. Setup
+steps and the full check list: `docs/monitoring.md`. When adding a scheduled workflow or a
+pg_cron job, add it to `SCHEDULED_WORKFLOWS` (workflows; pg_cron is picked up automatically,
+daily vs weekly from the weekday field).
+
 ### Traffic Analytics
 
 Three independent sources feed the **Traffic** tab in `/admin`. They measure different

@@ -1,0 +1,48 @@
+name: Health Check
+
+# Probes deckloom.app, its certificates, the og Worker, Supabase Auth and the
+# database, and fails the run when something is wrong. GitHub emails the owner
+# about a failed scheduled run, so a red run IS the alert.
+#
+# The hourly run fails only on problems users feel now (site down, cert,
+# auth, Worker, DB nearly read-only). The 07:47 UTC run also fails on slow
+# problems (cron stopped, stale prices, write quotas filling, DB past 450 MB),
+# so those cost one email a day rather than 24. Rules: scripts/lib/health-core.mjs.
+#
+# GitHub starts scheduled runs late and sometimes skips them, so this is not
+# the only uptime check: an external monitor (UptimeRobot) watches the site
+# every 5 minutes. See docs/monitoring.md.
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+    - cron: '47 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: health-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Run health check
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          HEALTH_DAILY: ${{ (github.event.schedule == '47 7 * * *' || github.event_name == 'workflow_dispatch') && '1' || '0' }}
+        run: node scripts/health-check.mjs
