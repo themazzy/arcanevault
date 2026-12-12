@@ -2,7 +2,7 @@ import 'dotenv/config'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createClient } from '@supabase/supabase-js'
-import { shouldInsertPrint, buildPrintRow } from './lib/print-sync-core.mjs'
+import { shouldInsertPrint, buildPrintRow, printNeedsCorrection } from './lib/print-sync-core.mjs'
 import { downloadBulkData, streamBulkCardsFromFile } from './lib/scryfall-bulk.mjs'
 import { upsertWithRetry, withRetry } from './lib/sync-retry.mjs'
 import { streamBulkEntries } from './lib/mtgjson-stream.mjs'
@@ -30,6 +30,10 @@ const PRINT_BACKFILL_LIMIT = Number(process.env.PRINT_BACKFILL_LIMIT ?? 20000)
 // of 500 can exceed the statement timeout (bit us on the first backfill run —
 // the standalone backfill script uses 100 for the same reason).
 const PRINT_UPSERT_BATCH_SIZE = 100
+// Rows whose name disagrees with Scryfall (see printNeedsCorrection) are
+// rewritten from the bulk row, capped per run like the metadata backfill so a
+// large one-off disagreement can't flood the table with dead tuples.
+const PRINT_CORRECTION_LIMIT = Number(process.env.PRINT_CORRECTION_LIMIT ?? 2000)
 
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
   console.error('Missing SUPABASE_URL and/or SUPABASE_SERVICE_ROLE_KEY.')
@@ -104,6 +108,7 @@ function shouldKeepCard(card) {
 async function loadCardPrintState() {
   const existingIds = new Set()
   const needsMetadataIds = new Set()
+  const storedNames = new Map()
   let lastScryfallId = null
   while (true) {
     // Retried: this walk took one of the three 504s that killed the
@@ -112,7 +117,7 @@ async function loadCardPrintState() {
       () => {
         let query = sb
           .from('card_prints')
-          .select('scryfall_id,released_at')
+          .select('scryfall_id,released_at,name')
           .not('scryfall_id', 'is', null)
           .order('scryfall_id', { ascending: true })
           .limit(FETCH_BATCH_SIZE)
@@ -127,12 +132,13 @@ async function loadCardPrintState() {
     if (!data?.length) break
     for (const row of data) {
       existingIds.add(row.scryfall_id)
+      storedNames.set(row.scryfall_id, row.name)
       if (row.released_at == null) needsMetadataIds.add(row.scryfall_id)
     }
     if (data.length < FETCH_BATCH_SIZE) break
     lastScryfallId = data[data.length - 1].scryfall_id
   }
-  return { existingIds, needsMetadataIds }
+  return { existingIds, needsMetadataIds, storedNames }
 }
 
 function createPrintSync(printState) {
@@ -140,6 +146,10 @@ function createPrintSync(printState) {
     pending: [],
     inserted: 0,
     backfilled: 0,
+    corrected: 0,
+    // Known rows the bulk export also carries. Whatever is left over at the end
+    // is a scryfall_id Scryfall has never heard of: reported, never deleted.
+    seen: new Set(),
     failed: false,
   }
 
@@ -158,11 +168,18 @@ function createPrintSync(printState) {
   async function offer(card) {
     if (state.failed || !card?.id || card.object !== 'card') return
     try {
-      if (!printState.existingIds.has(card.id)) {
+      const known = printState.existingIds.has(card.id)
+      if (known) state.seen.add(card.id)
+      if (!known) {
         if (!shouldInsertPrint(card)) return
         printState.existingIds.add(card.id)
+        state.seen.add(card.id)
         state.pending.push(buildPrintRow(card))
         state.inserted++
+      } else if (printNeedsCorrection(printState.storedNames.get(card.id), card) && state.corrected < PRINT_CORRECTION_LIMIT) {
+        printState.needsMetadataIds.delete(card.id)
+        state.pending.push(buildPrintRow(card))
+        state.corrected++
       } else if (printState.needsMetadataIds.has(card.id) && state.backfilled < PRINT_BACKFILL_LIMIT) {
         printState.needsMetadataIds.delete(card.id)
         state.pending.push(buildPrintRow(card))
@@ -186,6 +203,7 @@ function createPrintSync(printState) {
       state.failed = true
       console.error('[Price Sync] card_prints final flush failed:', error.message)
     }
+    state.unknown = Math.max(0, printState.existingIds.size - state.seen.size)
     return state
   }
 
@@ -411,7 +429,12 @@ async function main() {
 
     if (printSync) {
       const printResult = await printSync.finish()
-      console.log(`[Price Sync] card_prints: inserted ${printResult.inserted.toLocaleString()} new prints, backfilled ${printResult.backfilled.toLocaleString()} rows.`)
+      console.log(`[Price Sync] card_prints: inserted ${printResult.inserted.toLocaleString()} new prints, backfilled ${printResult.backfilled.toLocaleString()} rows, corrected ${printResult.corrected.toLocaleString()} names.`)
+      if (!printResult.failed && printResult.unknown) {
+        // Rows with no scryfall_id never enter existingIds, so this counts only
+        // ids Scryfall's export doesn't carry: a removed printing, or a planted row.
+        console.log(`[Price Sync] card_prints: ${printResult.unknown.toLocaleString()} stored scryfall_ids are not in the bulk export (left in place).`)
+      }
       if (printResult.failed) process.exitCode = 1
     }
 

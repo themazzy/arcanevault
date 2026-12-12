@@ -106,3 +106,15 @@ export function buildPrintRow(card) {
     digital: card.digital === true,
   }
 }
+
+// True when a row we already hold disagrees with Scryfall about the card's
+// name. Any signed-in account can insert into card_prints (ensureCardPrints),
+// and the insert path above only adds rows that are missing, so a row planted
+// for a not-yet-synced scryfall_id would otherwise keep a fake name in every
+// user's search for good. The daily sync rewrites such rows from the bulk
+// export. Legitimate rows are written by the same rules (buildCardPrintPayload
+// in src/lib/cardPrints.js uses card.name), so this converges to zero.
+export function printNeedsCorrection(storedName, card) {
+  if (typeof storedName !== 'string' || typeof card?.name !== 'string' || !card.name) return false
+  return storedName !== card.name
+}
