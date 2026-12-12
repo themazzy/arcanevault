@@ -21,6 +21,7 @@ import { sb } from './supabase'
 import { sfGet, scryfallImageAtSize } from './scryfall'
 import { sortByNameRelevance } from './scryfallSearch'
 import { PRICE_SELECT, priceRowToPrices } from './priceColumns'
+import { hasSearchSyntax } from './searchSyntax'
 
 const SF = 'https://api.scryfall.com'
 // Page explicitly because PostgREST responses are capped at 1000 rows and the
@@ -226,12 +227,33 @@ async function attachSharedPrices(cards) {
 // ── Name search (autocomplete / manual search) ───────────────────────────────
 
 /**
+ * Plain card-name searches need three characters, for the same reason as
+ * MIN_ART_SEARCH_LENGTH: the trigram index on oracle_cards.name produces no
+ * candidates below that, so a 2-character term scans all ~40k rows (measured
+ * at up to 5.6 s, and statement timeouts in the API logs on 2026-12-12). No
+ * card name is shorter, so this only drops the in-between keystroke. The
+ * search_card_names / search_deck_builder_cards RPCs enforce the same limit.
+ * Scryfall-syntax queries are not name searches and keep their own rule.
+ */
+export const MIN_NAME_SEARCH_LENGTH = 3
+
+/**
+ * Whether a search box should query yet: a plain name needs
+ * MIN_NAME_SEARCH_LENGTH characters, a Scryfall-syntax query (which goes to
+ * Scryfall, not our tables) needs two.
+ */
+export function meetsCardSearchMinimum(query) {
+  const q = String(query || '').trim()
+  return hasSearchSyntax(q) ? q.length >= 2 : q.length >= MIN_NAME_SEARCH_LENGTH
+}
+
+/**
  * Ranked card-name search: one result per card, exact match first, then
  * prefix, then fuzzy. Returns Scryfall-shaped card objects.
  */
 export async function searchCardNames(term, { limit = 20 } = {}) {
   const q = (term || '').trim()
-  if (q.length < 2) return []
+  if (q.length < MIN_NAME_SEARCH_LENGTH) return []
   try {
     const { data, error } = await sb.rpc('search_card_names', {
       search_term: q,

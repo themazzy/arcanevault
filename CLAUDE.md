@@ -1083,6 +1083,8 @@ Every card-art picker in the app runs on `card_prints`, **not** Scryfall's `uniq
 
 `search_card_art(search_term, max_results)` returns one row per distinct artwork (`illustration_id`), and a genuine two-sided print contributes a second row for its back-face art — derived by swapping `/normal/` → `/art_crop/` in `card_faces[1].image_uris.normal`. Split cards ("Fire // Ice") also have two faces but no per-face image, which is what gates that extra row. **Terms shorter than 3 characters return nothing**: the trigram index on `card_prints.name` can't produce candidates below that and `ilike` degrades to a 3.4 s seq scan over ~113k rows. `MIN_ART_SEARCH_LENGTH` in `cardSearch.js` mirrors the limit client-side.
 
+**Plain card-name searches have the same 3-character floor** (since 2026-12-12): `search_card_names` and `search_deck_builder_cards` return nothing below it, and every name search box gates on `MIN_NAME_SEARCH_LENGTH` / `meetsCardSearchMinimum()` from `cardSearch.js`. At 2 characters they scanned all of `oracle_cards` and were half of the logged statement timeouts. Scryfall-syntax queries go to Scryfall and keep a 2-character rule.
+
 `EXECUTE` is granted to **`anon`** as well as `authenticated` — `/join/:code` is a public route and its seat picker must work for a signed-out guest.
 
 Builder decks have no art picker: their tile art is derived from the commander via `useDeckArts`/`coverArtUri` (`src/lib/deckArt.js`), not a name search.
