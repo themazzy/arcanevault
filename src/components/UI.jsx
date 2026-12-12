@@ -405,7 +405,8 @@ export function DropZone({ onFile, title, subtitle, onActivate, accept = '.csv' 
     >
       <div className={styles.dropIcon}>⬡</div>
       <div className={styles.dropTitle}>{title}</div>
-      <div className={styles.dropSub} dangerouslySetInnerHTML={{ __html: subtitle }} />
+      {/* Text, never HTML: the old innerHTML render was an XSS sink waiting for a caller. */}
+      <div className={styles.dropSub}>{subtitle}</div>
       <input ref={ref} type="file" accept={accept} style={{ display: 'none' }}
         onChange={e => e.target.files[0] && onFile(e.target.files[0])} />
     </div>
