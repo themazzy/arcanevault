@@ -95,6 +95,21 @@ export function resolveBracketChoice(state, meta, rulesId = BRACKET_RULES_ID) {
     : { declared: null, legacy: bracket }
 }
 
+// A deck's description with an unreviewed pre-December pick written back in,
+// as an unstamped manual bracket. Copies and backups carry the description
+// but not the deck_bracket_state row; resolveBracketChoice reads this form as
+// legacy, and set_deck_bracket_state seeds the new deck's row from it. Returns
+// the meta unchanged when there is nothing pending (no row, a declaration, or
+// an already reviewed pick).
+export function withPendingLegacyBracket(meta, state) {
+  if (!state || isBracket(state.declared) || !isBracket(state.legacy_bracket) || state.legacy_reviewed_at) {
+    return meta
+  }
+  const next = { ...(meta || {}), bracket: state.legacy_bracket, bracketManual: true }
+  delete next.bracketRules
+  return next
+}
+
 // Whether the analyzer's estimate has to be written: no row yet, a different
 // number, rows from older rules, or a description mirror that drifted from the
 // row (e.g. an older client rewrote it).

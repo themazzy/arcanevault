@@ -11,6 +11,7 @@ import { ensureCardPrints, getCardPrint } from './cardPrints'
 import { additiveSaveOwnedCards, additiveSaveWishlistItems, ownedCardKey } from './deckBuilderWrites'
 import { parseDeckMeta, serializeDeckMeta } from './deckBuilderApi'
 import { getLinkedDeckIds, withLinkedPair } from './deckSync'
+import { withPendingLegacyBracket } from './commanderBracket'
 import { downloadFile } from './exportUtils'
 import { fetchAllByKeyset } from './keysetPager'
 
@@ -121,20 +122,18 @@ function fetchDeckBracketStatesFull(deckIds) {
 // legacy_bracket. A declared bracket needs nothing: its description already
 // carries bracketManual + bracketRules, which the RPC seeds as declared.
 export function withLegacyBracketsInDescriptions(folders, states) {
-  const legacyByFolder = new Map()
-  for (const s of states || []) {
-    if (s?.declared == null && s?.legacy_bracket != null && !s?.legacy_reviewed_at) {
-      legacyByFolder.set(s.folder_id, s.legacy_bracket)
-    }
-  }
-  if (!legacyByFolder.size) return folders
-  return (folders || []).map(f => {
-    const legacy = legacyByFolder.get(f.id)
-    if (legacy == null) return f
-    const meta = { ...parseDeckMeta(f.description), bracket: legacy, bracketManual: true }
-    delete meta.bracketRules
-    return { ...f, description: serializeDeckMeta(meta) }
+  const stateByFolder = new Map((states || []).map(s => [s.folder_id, s]))
+  let changed = false
+  const out = (folders || []).map(f => {
+    const state = stateByFolder.get(f.id)
+    if (!state) return f
+    const meta = parseDeckMeta(f.description)
+    const next = withPendingLegacyBracket(meta, state)
+    if (next === meta) return f
+    changed = true
+    return { ...f, description: serializeDeckMeta(next) }
   })
+  return changed ? out : folders
 }
 
 function fetchDeckCardsFull(deckIds) {

@@ -11,6 +11,7 @@ import {
   deckBracketBadge,
   resolveBracketChoice,
   bracketEstimateNeedsWrite,
+  withPendingLegacyBracket,
   grantsMultipleExtraTurns,
   getGameChangerNames,
   BRACKET_RULES_ID,
@@ -370,5 +371,21 @@ describe('bracketEstimateNeedsWrite', () => {
   it('never writes an out-of-range estimate', () => {
     expect(bracketEstimateNeedsWrite(null, {}, null)).toBe(false)
     expect(bracketEstimateNeedsWrite(null, {}, 6)).toBe(false)
+  })
+})
+
+describe('withPendingLegacyBracket', () => {
+  const meta = { format: 'commander', bracket: 3, bracketManual: false, bracketRules: BRACKET_RULES_ID }
+
+  it('writes an unreviewed legacy pick back as an unstamped manual bracket', () => {
+    const out = withPendingLegacyBracket(meta, { declared: null, legacy_bracket: 4, legacy_reviewed_at: null })
+    expect(out).toEqual({ format: 'commander', bracket: 4, bracketManual: true })
+    expect(resolveBracketChoice(null, out)).toEqual({ declared: null, legacy: 4 })
+  })
+
+  it('returns the same meta when nothing is pending', () => {
+    expect(withPendingLegacyBracket(meta, null)).toBe(meta)
+    expect(withPendingLegacyBracket(meta, { declared: 4, legacy_bracket: 2 })).toBe(meta)
+    expect(withPendingLegacyBracket(meta, { declared: null, legacy_bracket: 4, legacy_reviewed_at: '2026-12-14T20:00:00Z' })).toBe(meta)
   })
 })

@@ -15,6 +15,7 @@
 import { sb } from './supabase'
 import { toDeckCardRow } from './deckBuilderWrites'
 import { parseDeckMeta, serializeDeckMeta } from './deckBuilderApi'
+import { withPendingLegacyBracket } from './commanderBracket'
 
 /**
  * Strip everything that identifies the *original* deck from a copied meta blob.
@@ -64,7 +65,13 @@ export async function duplicateBuilderDeck({ userId, deck }) {
 
   const now = new Date().toISOString()
   const copyName = await getNextCopyDeckName(userId, deck.name)
-  const copyMeta = makeDeckCopyMeta(deck.__meta || parseDeckMeta(deck.description))
+  // The copy has no deck_bracket_state row of its own; carry an unreviewed
+  // pre-December pick over in its description so the RPC can seed it.
+  const { data: bracketRow } = await sb.from('deck_bracket_state')
+    .select('declared, legacy_bracket, legacy_reviewed_at')
+    .eq('folder_id', deck.id)
+    .maybeSingle()
+  const copyMeta = withPendingLegacyBracket(makeDeckCopyMeta(deck.__meta || parseDeckMeta(deck.description)), bracketRow)
 
   const { data: newDeck, error: deckError } = await sb.from('folders').insert({
     user_id: userId,

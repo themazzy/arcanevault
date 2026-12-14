@@ -36,7 +36,7 @@ import { CardDetail } from '../components/CardComponents'
 import DeckWarningPanel from '../components/deckBuilder/DeckWarningPanel'
 import DeckStats, { normalizeDeckBuilderCards, CAT_COLORS, CAT_ORDER } from '../components/DeckStats'
 import BracketBadge from '../components/BracketBadge'
-import { analyzeBracket, fetchGameChangerNames, resolveBracketChoice, bracketEstimateNeedsWrite, BRACKET_RULES_ID } from '../lib/commanderBracket'
+import { analyzeBracket, fetchGameChangerNames, resolveBracketChoice, bracketEstimateNeedsWrite, withPendingLegacyBracket, BRACKET_RULES_ID } from '../lib/commanderBracket'
 import { getScryfallKey, formatPrice, getPrice } from '../lib/scryfall'
 import { getCardCategoryFromCard, isTypeFallbackCategory } from '../lib/cardCategory'
 import { pickPrintingForMode, PRINTING_MODES } from '../lib/printingOptimize'
@@ -944,6 +944,10 @@ export default function DeckBuilderPage() {
   // Owner choices in flight. The estimate write waits for them, so its answer
   // (read before the choice landed) can never overwrite the optimistic choice.
   const bracketChoicePendingRef = useRef(0)
+  // The route reuses this component across /builder/:id changes, so an answer
+  // for the previous deck must not land on the next one.
+  const bracketDeckIdRef = useRef(deckId)
+  bracketDeckIdRef.current = deckId
   const [deckGameResults,        setDeckGameResults]        = useState([])
   const [deckGameResultsLoading, setDeckGameResultsLoading] = useState(false)
   const [deckGameResultsLoaded,  setDeckGameResultsLoaded]  = useState(false)
@@ -1734,15 +1738,18 @@ export default function DeckBuilderPage() {
         : prev?.legacy_reviewed_at ?? null,
     }))
     logDeckChange(deckId, user?.id, 'Bracket', n == null ? 'Reset to auto' : `Set to ${n}`)
+    const requestDeckId = deckId
     bracketChoicePendingRef.current += 1
     setDeckBracketState(deckId, n == null ? 'auto' : 'declare', n, BRACKET_RULES_ID)
       .finally(() => { bracketChoicePendingRef.current -= 1 })
       .then(result => {
+        if (bracketDeckIdRef.current !== requestDeckId) return
         if (result?.state) setBracketState(result.state)
         if (result?.deck_meta) applyLocalDeckMeta(result.deck_meta)
       })
       .catch(err => {
         console.warn('[DeckBuilder] bracket choice save failed:', err)
+        if (bracketDeckIdRef.current !== requestDeckId) return
         setBracketState(previous)
         showToast('Could not save the bracket. Try again.', { tone: 'error' })
       })
@@ -2112,7 +2119,7 @@ export default function DeckBuilderPage() {
     try {
       const now = new Date().toISOString()
       const copyName = await getNextCopyDeckName(user.id, deckName)
-      const copyMeta = makeDeckCopyMeta(deckMeta)
+      const copyMeta = withPendingLegacyBracket(makeDeckCopyMeta(deckMeta), bracketState)
       const { data: newDeck, error: deckError } = await sb.from('folders').insert({
         user_id: user.id,
         type: 'builder_deck',
