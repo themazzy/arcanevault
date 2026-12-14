@@ -266,7 +266,7 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
       const builderInitMeta = {
         format: meta.format || null,
         ...(meta.bracket != null
-          ? { bracket: meta.bracket, bracketManual: !!meta.bracketManual }
+          ? { bracket: meta.bracket, bracketManual: !!meta.bracketManual, ...(meta.bracketRules ? { bracketRules: meta.bracketRules } : {}) }
           : {}),
       }
       const { data: builderFolder, error: builderErr } = await sb

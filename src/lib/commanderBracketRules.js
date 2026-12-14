@@ -31,6 +31,18 @@ export const BRACKET_LIMITS = {
   5: { gc: Infinity, pfm: Infinity, twoCardCombos: true,  multipleExtraTurns: true,  massLandDenial: true,  turns: 'any' },
 }
 
+// Labels of the rules a pre-December manual choice was made under. A legacy
+// choice keeps its old label so "Legacy B4 Optimized" never reads as the new
+// B4 High-Power.
+export const LEGACY_BRACKET_RULES_ID = 'wotc-2026-02-09'
+export const LEGACY_BRACKET_LABELS = {
+  1: 'Exhibition',
+  2: 'Core',
+  3: 'Upgraded',
+  4: 'Optimized',
+  5: 'cEDH',
+}
+
 export const GC_CATEGORY = {
   disruption: 'Disruption',
   tutors: 'Tutors',

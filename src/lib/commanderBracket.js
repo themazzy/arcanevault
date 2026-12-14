@@ -67,12 +67,46 @@ export function deckBracketBadge(formatId, bracket) {
   return resolveBracketBadge(bracket)
 }
 
-// Returns the next deck-meta object to persist when the effective bracket
-// changes, or null when it already matches (avoids redundant Supabase writes).
-export function computeBracketMetaPatch(currentMeta, bracket, manual) {
-  const current = currentMeta || {}
-  if (current.bracket === bracket && !!current.bracketManual === manual) return null
-  return { ...current, bracket, bracketManual: manual }
+// ── Stored bracket state (deck_bracket_state) ───────────────────────────────
+// A deck's bracket choice lives in its deck_bracket_state row; the description
+// keeps a mirror ({ bracket, bracketManual, bracketRules }) for list views.
+// These helpers are the one place that reads either.
+
+const isBracket = n => Number.isInteger(n) && n >= 1 && n <= 5
+
+// The owner's choices for one deck:
+//   declared  a bracket declared under the current rules (null = Auto)
+//   legacy    a manual bracket chosen under the pre-December rules that the
+//             owner has not reviewed yet — shown, never applied
+// Prefers the state row. Without one (no row yet, or the read failed) it falls
+// back to the mirror: a manual value is a declaration only when it is stamped
+// with the current rules, and anything older is legacy.
+export function resolveBracketChoice(state, meta, rulesId = BRACKET_RULES_ID) {
+  if (state) {
+    const declared = isBracket(state.declared) ? state.declared : null
+    const legacy = isBracket(state.legacy_bracket) && !state.legacy_reviewed_at ? state.legacy_bracket : null
+    return { declared, legacy }
+  }
+  const m = meta || {}
+  const bracket = Number(m.bracket)
+  if (!m.bracketManual || !isBracket(bracket)) return { declared: null, legacy: null }
+  return m.bracketRules === rulesId
+    ? { declared: bracket, legacy: null }
+    : { declared: null, legacy: bracket }
+}
+
+// Whether the analyzer's estimate has to be written: no row yet, a different
+// number, rows from older rules, or a description mirror that drifted from the
+// row (e.g. an older client rewrote it).
+export function bracketEstimateNeedsWrite(state, meta, estimate, rulesId = BRACKET_RULES_ID) {
+  if (!isBracket(estimate)) return false
+  if (!state) return true
+  if (state.estimate !== estimate || state.rules_version !== rulesId) return true
+  const m = meta || {}
+  const effective = isBracket(state.declared) ? state.declared : estimate
+  return Number(m.bracket) !== effective
+    || !!m.bracketManual !== isBracket(state.declared)
+    || m.bracketRules !== rulesId
 }
 
 // ── Oracle-text detectors ────────────────────────────────────────────────────

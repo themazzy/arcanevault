@@ -9,9 +9,11 @@ import {
   analyzeBracket,
   resolveBracketBadge,
   deckBracketBadge,
-  computeBracketMetaPatch,
+  resolveBracketChoice,
+  bracketEstimateNeedsWrite,
   grantsMultipleExtraTurns,
   getGameChangerNames,
+  BRACKET_RULES_ID,
 } from './commanderBracket'
 
 afterEach(() => {
@@ -300,23 +302,73 @@ describe('deckBracketBadge', () => {
   })
 })
 
-describe('computeBracketMetaPatch', () => {
-  it('returns a patch when the deck has never had a bracket stored', () => {
-    const patch = computeBracketMetaPatch({}, 3, false)
-    expect(patch).toEqual({ bracket: 3, bracketManual: false })
+describe('resolveBracketChoice', () => {
+  const R = BRACKET_RULES_ID
+
+  it('reads a declaration and an unreviewed legacy choice from the state row', () => {
+    expect(resolveBracketChoice({ declared: 4, legacy_bracket: null }, {})).toEqual({ declared: 4, legacy: null })
+    expect(resolveBracketChoice({ declared: null, legacy_bracket: 4, legacy_reviewed_at: null }, {}))
+      .toEqual({ declared: null, legacy: 4 })
   })
 
-  it('returns null when the stored value already matches (no redundant write)', () => {
-    expect(computeBracketMetaPatch({ bracket: 3, bracketManual: false }, 3, false)).toBeNull()
+  it('hides a legacy choice once the owner has reviewed it', () => {
+    expect(resolveBracketChoice({ declared: 3, legacy_bracket: 4, legacy_reviewed_at: '2026-12-14T10:00:00Z' }, {}))
+      .toEqual({ declared: 3, legacy: null })
   })
 
-  it('returns a patch when only the manual flag changed', () => {
-    const patch = computeBracketMetaPatch({ bracket: 3, bracketManual: false }, 3, true)
-    expect(patch).toEqual({ bracket: 3, bracketManual: true })
+  it('prefers the row over the description mirror', () => {
+    const meta = { bracket: 5, bracketManual: true, bracketRules: R }
+    expect(resolveBracketChoice({ declared: null, estimate: 3 }, meta)).toEqual({ declared: null, legacy: null })
   })
 
-  it('preserves unrelated meta fields already on the deck', () => {
-    const patch = computeBracketMetaPatch({ commanderName: 'Atraxa', bracket: 2, bracketManual: false }, 4, false)
-    expect(patch).toEqual({ commanderName: 'Atraxa', bracket: 4, bracketManual: false })
+  it('without a row, only a manual value stamped with the current rules is a declaration', () => {
+    expect(resolveBracketChoice(null, { bracket: 4, bracketManual: true, bracketRules: R }))
+      .toEqual({ declared: 4, legacy: null })
+    expect(resolveBracketChoice(null, { bracket: 4, bracketManual: true }))
+      .toEqual({ declared: null, legacy: 4 })
+    expect(resolveBracketChoice(null, { bracket: 4, bracketManual: true, bracketRules: 'wotc-2026-02-09' }))
+      .toEqual({ declared: null, legacy: 4 })
+  })
+
+  it('treats estimates and junk as no choice', () => {
+    expect(resolveBracketChoice(null, { bracket: 3, bracketManual: false })).toEqual({ declared: null, legacy: null })
+    expect(resolveBracketChoice(null, { bracket: 9, bracketManual: true })).toEqual({ declared: null, legacy: null })
+    expect(resolveBracketChoice(null, null)).toEqual({ declared: null, legacy: null })
+    expect(resolveBracketChoice({ declared: 0, legacy_bracket: 7 }, {})).toEqual({ declared: null, legacy: null })
+  })
+})
+
+describe('bracketEstimateNeedsWrite', () => {
+  const R = BRACKET_RULES_ID
+  const synced = { bracket: 3, bracketManual: false, bracketRules: R }
+
+  it('writes when there is no row yet', () => {
+    expect(bracketEstimateNeedsWrite(null, {}, 3)).toBe(true)
+  })
+
+  it('skips a row and mirror that already match (no redundant write)', () => {
+    expect(bracketEstimateNeedsWrite({ estimate: 3, declared: null, rules_version: R }, synced, 3)).toBe(false)
+  })
+
+  it('writes when the estimate or the rules version changed', () => {
+    expect(bracketEstimateNeedsWrite({ estimate: 2, declared: null, rules_version: R }, synced, 3)).toBe(true)
+    expect(bracketEstimateNeedsWrite({ estimate: 3, declared: null, rules_version: 'wotc-2026-02-09' }, synced, 3)).toBe(true)
+  })
+
+  it('writes when the description mirror drifted from the row', () => {
+    const row = { estimate: 3, declared: null, rules_version: R }
+    expect(bracketEstimateNeedsWrite(row, { bracket: 3, bracketManual: false }, 3)).toBe(true)
+    expect(bracketEstimateNeedsWrite(row, { bracket: 4, bracketManual: true, bracketRules: R }, 3)).toBe(true)
+  })
+
+  it('mirrors the declaration, not the estimate, when one exists', () => {
+    const row = { estimate: 3, declared: 4, rules_version: R }
+    expect(bracketEstimateNeedsWrite(row, { bracket: 4, bracketManual: true, bracketRules: R }, 3)).toBe(false)
+    expect(bracketEstimateNeedsWrite(row, synced, 3)).toBe(true)
+  })
+
+  it('never writes an out-of-range estimate', () => {
+    expect(bracketEstimateNeedsWrite(null, {}, null)).toBe(false)
+    expect(bracketEstimateNeedsWrite(null, {}, 6)).toBe(false)
   })
 })

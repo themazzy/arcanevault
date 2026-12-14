@@ -1,56 +1,73 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
+const { rpc, from } = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }))
 
 vi.mock('./supabase', () => ({
-  sb: { rpc },
+  sb: { rpc, from },
 }))
 
-import { renameFolder, setLinkedDeckBracket } from './deckSync'
+import { renameFolder, setDeckBracketState, fetchDeckBracketStates } from './deckSync'
 
-describe('setLinkedDeckBracket', () => {
+describe('setDeckBracketState', () => {
   beforeEach(() => {
     rpc.mockReset()
   })
 
-  it('persists an automatic bracket through the linked-pair RPC', async () => {
-    const data = {
-      deck_meta: { bracket: 3, bracketManual: false },
-      counterpart_meta: { bracket: 3, bracketManual: false },
-    }
+  it('records an estimate under a rules version through the pair RPC', async () => {
+    const data = { state: { estimate: 3 }, deck_meta: { bracket: 3, bracketManual: false, bracketRules: 'r' } }
     rpc.mockResolvedValue({ data, error: null })
 
-    await expect(setLinkedDeckBracket('builder-1', 3)).resolves.toBe(data)
-    expect(rpc).toHaveBeenCalledWith('set_linked_deck_bracket', {
+    await expect(setDeckBracketState('builder-1', 'estimate', 3, 'r')).resolves.toBe(data)
+    expect(rpc).toHaveBeenCalledWith('set_deck_bracket_state', {
       p_deck_id: 'builder-1',
-      p_bracket: 3,
-      p_manual: false,
+      p_op: 'estimate',
+      p_value: 3,
+      p_rules_version: 'r',
     })
   })
 
-  it('persists manual overrides and clears both fields with a null bracket', async () => {
+  it('sends nulls for Auto and for clearing', async () => {
     rpc.mockResolvedValue({ data: {}, error: null })
 
-    await setLinkedDeckBracket('builder-1', 5, true)
-    await setLinkedDeckBracket('builder-1', null, true)
+    await setDeckBracketState('builder-1', 'auto', null, 'r')
+    await setDeckBracketState('builder-1', 'clear')
 
-    expect(rpc).toHaveBeenNthCalledWith(1, 'set_linked_deck_bracket', {
-      p_deck_id: 'builder-1',
-      p_bracket: 5,
-      p_manual: true,
+    expect(rpc).toHaveBeenNthCalledWith(1, 'set_deck_bracket_state', {
+      p_deck_id: 'builder-1', p_op: 'auto', p_value: null, p_rules_version: 'r',
     })
-    expect(rpc).toHaveBeenNthCalledWith(2, 'set_linked_deck_bracket', {
-      p_deck_id: 'builder-1',
-      p_bracket: null,
-      p_manual: true,
+    expect(rpc).toHaveBeenNthCalledWith(2, 'set_deck_bracket_state', {
+      p_deck_id: 'builder-1', p_op: 'clear', p_value: null, p_rules_version: null,
     })
   })
 
   it('surfaces Supabase errors', async () => {
-    const error = new Error('linked bracket update failed')
+    const error = new Error('bracket update failed')
     rpc.mockResolvedValue({ data: null, error })
 
-    await expect(setLinkedDeckBracket('builder-1', 4)).rejects.toBe(error)
+    await expect(setDeckBracketState('builder-1', 'declare', 4, 'r')).rejects.toBe(error)
+  })
+})
+
+describe('fetchDeckBracketStates', () => {
+  beforeEach(() => {
+    from.mockReset()
+  })
+
+  it('reads the rows for the given decks, deduplicated, in one flat query', async () => {
+    const rows = [{ folder_id: 'a', estimate: 3 }]
+    const inFn = vi.fn().mockResolvedValue({ data: rows, error: null })
+    const select = vi.fn(() => ({ in: inFn }))
+    from.mockReturnValue({ select })
+
+    await expect(fetchDeckBracketStates(['a', null, 'a', 'b'])).resolves.toBe(rows)
+    expect(from).toHaveBeenCalledWith('deck_bracket_state')
+    expect(select.mock.calls[0][0]).toContain('legacy_bracket')
+    expect(inFn).toHaveBeenCalledWith('folder_id', ['a', 'b'])
+  })
+
+  it('skips the request when there is no deck id', async () => {
+    await expect(fetchDeckBracketStates([null])).resolves.toEqual([])
+    expect(from).not.toHaveBeenCalled()
   })
 })
 
