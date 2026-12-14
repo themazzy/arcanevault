@@ -18,9 +18,7 @@ revoke update on public.deck_bracket_state from authenticated;
 grant update (rules_version, estimate, declared, legacy_bracket, legacy_reviewed_at, updated_at)
   on public.deck_bracket_state to authenticated;
 
-drop policy deck_bracket_state_update_own on public.deck_bracket_state;
-create policy deck_bracket_state_update_own on public.deck_bracket_state
-  for update to authenticated
+alter policy deck_bracket_state_update_own on public.deck_bracket_state
   using (user_id = (select auth.uid()))
   with check (
     user_id = (select auth.uid())
