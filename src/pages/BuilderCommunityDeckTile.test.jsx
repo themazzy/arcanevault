@@ -27,7 +27,7 @@ describe('CommunityDeckTile bracket badge', () => {
       fmt: { id: 'commander', label: 'Commander', isEDH: true },
     })
 
-    expect(html).toContain('B3 · Upgraded')
+    expect(html).toContain('B3 · Clash')
   })
 
   it('does not show stale bracket metadata for non-EDH formats', () => {
@@ -37,7 +37,7 @@ describe('CommunityDeckTile bracket badge', () => {
     })
 
     expect(html).not.toContain('B3')
-    expect(html).not.toContain('Upgraded')
+    expect(html).not.toContain('Clash')
   })
 })
 

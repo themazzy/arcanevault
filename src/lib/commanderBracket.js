@@ -1,52 +1,56 @@
-// Commander Bracket analyzer — estimates a deck's minimum WotC bracket
-// (the official 5-bracket system, current as of the Feb 9, 2026 beta update).
+// Commander Bracket analyzer — estimates a deck's minimum WotC bracket under
+// the rules of the Commander Brackets beta update of 14 December 2026. The
+// dated rules data (limits, the categorised Game Changers list) lives in
+// commanderBracketRules.js; this module applies it to a deck.
 //
-// Hard floors implemented (cross-checked against the official announcements
-// and the major community calculators):
-//   - Baseline is Bracket 2 ("Core", average precon power) — see analyzeBracket
-//   - Game Changers: 1–3 cards → Bracket 3+, 4+ cards → Bracket 4+
-//   - Mass land denial → Bracket 4+
-//   - Two-card infinite combos: fast (combined MV ≤ 6) → Bracket 4+,
-//     otherwise → Bracket 3+
-//   - Extra-turn spells: any → Bracket 2+, 3 or more → Bracket 3+
-//   - Tutor restrictions were REMOVED from the official system (Oct 2025
-//     update) — tutors and fast mana are reported as soft signals only.
-//   - Bracket 1 (Exhibition) and Bracket 5 (cEDH) are self-declared intent,
-//     never auto-assigned — there's no card-level signal for "casual jank"
-//     or "tournament-ready" the way there is for Game Changers or combos.
-//
-// The Game Changers list ships from Scryfall (`is:gamechanger`, 53 cards as of
-// Feb 2026) so the analyzer stays current without code changes when WotC
-// updates the list. Cached in localStorage for 7 days.
+// Floors, taking the highest that applies:
+//   - Baseline is Bracket 2 (Battlecruiser) for any built list. Bracket 1
+//     (Exhibition) has the same measurable limits as 2 and differs only in
+//     intent, so it is never auto-assigned — the owner declares it.
+//   - Game Changers: 1–3 → 3, 4–6 → 4, 7+ → 5
+//   - Permanent Fast Mana (a subset of the Game Changers, spending both
+//     allowances): 1–3 → 4, 4+ → 5. Clash allows none.
+//   - Two-card combos (Commander Spellbook `included` variants of exactly two
+//     cards): any → 4, however expensive. The old "fast combo" mana-value test
+//     is gone with the rule it implemented.
+//   - Extra turns: more than one extra-turn card, or one card granting several
+//     turns → 4. A single ordinary extra turn is allowed through Bracket 3.
+//   - Mass land denial → 5.
+//   - Tutors and non-Game-Changer fast mana (Sol Ring, rituals) are reported as
+//     soft signals only — the December rules have no cap on either.
 
-import { sfGet } from './scryfall'
+import {
+  BRACKET_RULES_ID,
+  GAME_CHANGER_NAMES,
+  gameChangerCategory,
+} from './commanderBracketRules'
 
-const SF = 'https://api.scryfall.com'
-const GC_CACHE_KEY = 'arcanevault_game_changers_v1'
-const GC_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+export { BRACKET_RULES_ID }
 
 export const BRACKET_LABELS = {
   1: 'Exhibition',
-  2: 'Core',
-  3: 'Upgraded',
-  4: 'Optimized',
-  5: 'cEDH',
+  2: 'Battlecruiser',
+  3: 'Clash',
+  4: 'High-Power',
+  5: 'Unlimited',
 }
 
-// Official 5-bracket system (Commander Brackets beta, Feb 2026 rules).
+// Official 5-bracket system (December 2026 rules).
 export const BRACKET_META = {
-  1: { label: BRACKET_LABELS[1], color: '#6aaa6a', desc: 'Themed and experimental decks — winning is not the point.' },
-  2: { label: BRACKET_LABELS[2], color: '#5a9abb', desc: 'Average modern precon power. No Game Changers, no mass land denial.' },
-  3: { label: BRACKET_LABELS[3], color: '#c9a84c', desc: 'Tuned decks with up to three Game Changers; no fast two-card combos.' },
-  4: { label: BRACKET_LABELS[4], color: '#e08a3c', desc: 'No deckbuilding restrictions — anything short of tournament play.' },
-  5: { label: BRACKET_LABELS[5], color: '#cc5555', desc: 'Competitive EDH — a declared tournament intent, never auto-detected.' },
+  1: { label: BRACKET_LABELS[1], color: '#6aaa6a', desc: 'Theme comes before strength. No Game Changers, combos, mass land denial or chained extra turns.' },
+  2: { label: BRACKET_LABELS[2], color: '#5a9abb', desc: 'Gradual games with low early pressure. Same limits as Exhibition.' },
+  3: { label: BRACKET_LABELS[3], color: '#c9a84c', desc: 'Consistent, interactive decks. Up to three Game Changers, no Permanent Fast Mana, no two-card combos.' },
+  4: { label: BRACKET_LABELS[4], color: '#e08a3c', desc: 'Explosive threats and sudden wins. Up to six Game Changers (three Permanent Fast Mana). Combos and extra turns allowed, no mass land denial.' },
+  5: { label: BRACKET_LABELS[5], color: '#cc5555', desc: 'No restrictions — winning comes first. Includes cEDH, but not every Unlimited deck is cEDH.' },
 }
 
 // Read-only bracket badge lookup for list/browser views that only have the
 // persisted bracket number (not a full analyzeBracket() result) to show.
 export function resolveBracketBadge(bracket) {
   if (!bracket) return null
-  return BRACKET_META[bracket] || BRACKET_META[1]
+  // An out-of-range stored value is bad data, not a Bracket 1 deck — show no
+  // badge rather than invent one.
+  return BRACKET_META[bracket] || null
 }
 
 // Format ids the bracket system applies to. Kept local (not imported from
@@ -98,9 +102,17 @@ export function isMassLandDenial(oracleText) {
 }
 
 const EXTRA_TURN_RE = /takes? (?:an|two|three|x) extra turns?/i
+const MULTI_TURN_RE = /takes? (?:two|three|x) extra turns/i
 
 export function isExtraTurn(oracleText) {
   return EXTRA_TURN_RE.test(oracleText || '')
+}
+
+// One effect that grants several turns at once ("Target player takes two extra
+// turns after this one." — Time Stretch) is on its own the "multiple extra
+// turns" the rules cap.
+export function grantsMultipleExtraTurns(oracleText) {
+  return MULTI_TURN_RE.test(oracleText || '')
 }
 
 // Non-land tutor: searches the library for something other than (basic) lands.
@@ -119,8 +131,9 @@ export function isNonlandTutor(oracleText) {
   return false
 }
 
-// Fast mana that is NOT already on the Game Changers list (those are caught
-// by the list itself). Soft signal only.
+// Fast mana that is NOT on the Game Changers list (the Permanent Fast Mana
+// Game Changers are counted by the list itself). Soft signal only — the
+// December rules put no cap on Sol Ring, rituals or Lotus Petal.
 export const FAST_MANA_NAMES = new Set([
   'sol ring',
   'dark ritual',
@@ -132,8 +145,6 @@ export const FAST_MANA_NAMES = new Set([
   'seething song',
   'simian spirit guide',
   'elvish spirit guide',
-  'mox amber',
-  'mox opal',
 ])
 
 // ── Game Changers list ───────────────────────────────────────────────────────
@@ -152,29 +163,21 @@ export function normalizeGameChangerNames(names) {
   return set
 }
 
-export async function fetchGameChangerNames({ force = false } = {}) {
-  if (!force) {
-    try {
-      const cached = JSON.parse(localStorage.getItem(GC_CACHE_KEY) || 'null')
-      if (cached?.names?.length && Date.now() - (cached.fetchedAt || 0) < GC_CACHE_TTL_MS) {
-        return normalizeGameChangerNames(cached.names)
-      }
-    } catch { /* corrupt cache — refetch */ }
-  }
+const GAME_CHANGER_SET = normalizeGameChangerNames(GAME_CHANGER_NAMES)
 
-  const names = []
-  let url = `${SF}/cards/search?q=${encodeURIComponent('is:gamechanger')}&order=name`
-  while (url) {
-    const data = await sfGet(url)
-    for (const card of data?.data || []) names.push(card.name)
-    url = data?.has_more ? data.next_page : null
-  }
-  if (names.length) {
-    try {
-      localStorage.setItem(GC_CACHE_KEY, JSON.stringify({ names, fetchedAt: Date.now() }))
-    } catch { /* storage full/unavailable — fine, just uncached */ }
-  }
-  return normalizeGameChangerNames(names)
+// The bundled, reviewed list (commanderBracketRules.js). Kept async and
+// returning a Set so existing callers are unchanged; it no longer touches the
+// network, so it cannot fail or go stale between rules updates.
+export function getGameChangerNames() {
+  return GAME_CHANGER_SET
+}
+
+export async function fetchGameChangerNames() {
+  try {
+    // The pre-December runtime cache. Nothing reads it any more.
+    localStorage.removeItem('arcanevault_game_changers_v1')
+  } catch { /* storage unavailable — nothing to evict */ }
+  return GAME_CHANGER_SET
 }
 
 // ── Analysis ─────────────────────────────────────────────────────────────────
@@ -187,18 +190,19 @@ function matchesGameChanger(cardName, gameChangerNames) {
   return gameChangerNames.has(front)
 }
 
-const FAST_COMBO_MV_MAX = 6
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /**
  * @param {Object}   opts
  * @param {Array}    opts.cards          Normalized deck cards (main board incl.
  *                                       commander): { name, oracle_text, cmc, qty }
- * @param {Set}      opts.gameChangerNames  From fetchGameChangerNames()
+ * @param {Set}      [opts.gameChangerNames]  Defaults to the bundled list.
  * @param {Array|null} opts.comboCardLists  Arrays of card names per detected
  *                                       combo (from Commander Spellbook), or
  *                                       null when the combo check hasn't run.
  */
-export function analyzeBracket({ cards, gameChangerNames, comboCardLists = null }) {
+export function analyzeBracket({ cards, gameChangerNames = GAME_CHANGER_SET, comboCardLists = null }) {
+  const gcSet = gameChangerNames || GAME_CHANGER_SET
   const seen = new Set()
   const unique = []
   for (const card of cards || []) {
@@ -209,19 +213,29 @@ export function analyzeBracket({ cards, gameChangerNames, comboCardLists = null 
   }
 
   const gameChangers = []
+  const permanentFastMana = []
+  const gameChangersByCategory = {}
   const massLandDenial = []
   const extraTurns = []
+  const multiTurnCards = []
   const tutors = []
   const fastMana = []
-  const cmcByName = new Map()
 
   for (const card of unique) {
     const lower = card.name.toLowerCase()
-    cmcByName.set(lower, card.cmc ?? 0)
-    cmcByName.set(lower.split('//')[0].trim(), card.cmc ?? 0)
-    if (matchesGameChanger(card.name, gameChangerNames)) gameChangers.push(card.name)
+    if (matchesGameChanger(card.name, gcSet)) {
+      gameChangers.push(card.name)
+      // A caller-supplied set may hold a name the bundled list doesn't
+      // categorise; it still counts as a Game Changer, just uncategorised.
+      const cat = gameChangerCategory(card.name) || 'other'
+      ;(gameChangersByCategory[cat] ||= []).push(card.name)
+      if (cat === 'pfm') permanentFastMana.push(card.name)
+    }
     if (isMassLandDenial(card.oracle_text)) massLandDenial.push(card.name)
-    if (isExtraTurn(card.oracle_text)) extraTurns.push(card.name)
+    if (isExtraTurn(card.oracle_text)) {
+      extraTurns.push(card.name)
+      if (grantsMultipleExtraTurns(card.oracle_text)) multiTurnCards.push(card.name)
+    }
     if (isNonlandTutor(card.oracle_text)) tutors.push(card.name)
     if (FAST_MANA_NAMES.has(lower)) fastMana.push(card.name)
   }
@@ -235,15 +249,12 @@ export function analyzeBracket({ cards, gameChangerNames, comboCardLists = null 
     const pairKey = names.map(n => String(n).toLowerCase()).sort().join('|')
     if (seenPairs.has(pairKey)) continue
     seenPairs.add(pairKey)
-    const totalCmc = names.reduce((sum, n) => sum + (cmcByName.get(String(n).toLowerCase()) ?? 0), 0)
-    twoCardCombos.push({ names, totalCmc, early: totalCmc <= FAST_COMBO_MV_MAX })
+    twoCardCombos.push({ names })
   }
 
-  // Baseline is Bracket 2 ("Core" — average modern precon power), not 1.
-  // Bracket 1 ("Exhibition") is a self-declared casual/jank intent with no
-  // detectable card-level signal, same as Bracket 5 (cEDH) below — neither
-  // is ever auto-assigned. Absent any flagged signal, a built 100-card deck
-  // is assumed to meet the Bracket 2 floor.
+  // Baseline is Bracket 2 (Battlecruiser). Bracket 1 (Exhibition) has the
+  // same measurable limits and differs only in intent, so a clean list cannot
+  // be told apart from it — the owner sets 1 manually.
   let bracket = 2
   const reasons = []
   const floor = (level, reason) => {
@@ -251,29 +262,36 @@ export function analyzeBracket({ cards, gameChangerNames, comboCardLists = null 
     reasons.push({ level, reason })
   }
 
-  if (extraTurns.length >= 3) {
-    floor(3, `${extraTurns.length} extra-turn spells`)
-  } else if (extraTurns.length >= 1) {
-    floor(2, `${extraTurns.length} extra-turn spell${extraTurns.length === 1 ? '' : 's'}`)
+  if (multiTurnCards.length >= 1 || extraTurns.length >= 2) {
+    floor(4, multiTurnCards.length && extraTurns.length === 1
+      ? `Multiple extra turns (${multiTurnCards[0]})`
+      : `${plural(extraTurns.length, 'extra-turn card')} — more than one extra turn`)
+  } else if (extraTurns.length === 1) {
+    floor(2, `1 extra-turn card (one extra turn is fine through Bracket 3)`)
   }
 
-  if (gameChangers.length >= 4) {
-    floor(4, `${gameChangers.length} Game Changers (more than 3)`)
-  } else if (gameChangers.length >= 1) {
-    floor(3, `${gameChangers.length} Game Changer${gameChangers.length === 1 ? '' : 's'}`)
+  const gcCount = gameChangers.length
+  if (gcCount >= 7) {
+    floor(5, `${gcCount} Game Changers (more than 6)`)
+  } else if (gcCount >= 4) {
+    floor(4, `${gcCount} Game Changers (more than 3)`)
+  } else if (gcCount >= 1) {
+    floor(3, plural(gcCount, 'Game Changer'))
+  }
+
+  const pfmCount = permanentFastMana.length
+  if (pfmCount >= 4) {
+    floor(5, `${pfmCount} Permanent Fast Mana (more than 3)`)
+  } else if (pfmCount >= 1) {
+    floor(4, `${plural(pfmCount, 'Permanent Fast Mana card')} (${permanentFastMana.join(', ')})`)
   }
 
   if (massLandDenial.length >= 1) {
-    floor(4, `Mass land denial (${massLandDenial.join(', ')})`)
+    floor(5, `Mass land denial (${massLandDenial.join(', ')})`)
   }
 
-  const earlyCombos = twoCardCombos.filter(c => c.early)
-  if (earlyCombos.length >= 1) {
-    floor(4, earlyCombos.length === 1
-      ? `Fast two-card combo (${earlyCombos[0].names.join(' + ')})`
-      : `${earlyCombos.length} fast two-card combos (e.g. ${earlyCombos[0].names.join(' + ')})`)
-  } else if (twoCardCombos.length >= 1) {
-    floor(3, twoCardCombos.length === 1
+  if (twoCardCombos.length >= 1) {
+    floor(4, twoCardCombos.length === 1
       ? `Two-card combo (${twoCardCombos[0].names.join(' + ')})`
       : `${twoCardCombos.length} two-card combos (e.g. ${twoCardCombos[0].names.join(' + ')})`)
   }
@@ -281,8 +299,11 @@ export function analyzeBracket({ cards, gameChangerNames, comboCardLists = null 
   return {
     bracket,
     label: BRACKET_LABELS[bracket],
+    rulesVersion: BRACKET_RULES_ID,
     reasons,
     gameChangers,
+    gameChangersByCategory,
+    permanentFastMana,
     massLandDenial,
     extraTurns,
     tutors,

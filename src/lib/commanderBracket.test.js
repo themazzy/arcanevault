@@ -1,9 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
-vi.mock('./scryfall', () => ({
-  sfGet: vi.fn(),
-}))
-
 import {
   isMassLandDenial,
   isExtraTurn,
@@ -14,8 +10,9 @@ import {
   resolveBracketBadge,
   deckBracketBadge,
   computeBracketMetaPatch,
+  grantsMultipleExtraTurns,
+  getGameChangerNames,
 } from './commanderBracket'
-import { sfGet } from './scryfall'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -108,116 +105,131 @@ describe('normalizeGameChangerNames', () => {
 })
 
 describe('fetchGameChangerNames', () => {
-  it('fetches from Scryfall and caches in localStorage', async () => {
-    const store = new Map()
-    vi.stubGlobal('localStorage', {
-      getItem: (k) => store.get(k) ?? null,
-      setItem: (k, v) => store.set(k, v),
-    })
-    sfGet.mockResolvedValueOnce({ data: [{ name: 'Rhystic Study' }, { name: 'Cyclonic Rift' }], has_more: false })
-
+  it('returns the bundled December 2026 list without touching the network', async () => {
+    const removeItem = vi.fn()
+    vi.stubGlobal('localStorage', { removeItem, getItem: () => null, setItem: () => {} })
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
     const set = await fetchGameChangerNames()
+    expect(set).toBe(getGameChangerNames())
     expect(set.has('rhystic study')).toBe(true)
-    expect(sfGet).toHaveBeenCalledTimes(1)
-
-    // Second call served from cache — no new fetch.
-    const cached = await fetchGameChangerNames()
-    expect(cached.has('cyclonic rift')).toBe(true)
-    expect(sfGet).toHaveBeenCalledTimes(1)
+    expect(set.has('griselbrand')).toBe(true)
+    expect(set.has('consecrated sphinx')).toBe(false)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    // The retired seven-day Scryfall cache is evicted.
+    expect(removeItem).toHaveBeenCalledWith('arcanevault_game_changers_v1')
   })
+})
 
-  it('follows pagination when has_more is set', async () => {
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} })
-    sfGet
-      .mockResolvedValueOnce({ data: [{ name: 'A' }], has_more: true, next_page: 'https://api.scryfall.com/page2' })
-      .mockResolvedValueOnce({ data: [{ name: 'B' }], has_more: false })
-    const set = await fetchGameChangerNames({ force: true })
-    expect(set.has('a')).toBe(true)
-    expect(set.has('b')).toBe(true)
+describe('grantsMultipleExtraTurns', () => {
+  it('detects a single effect granting several turns', () => {
+    expect(grantsMultipleExtraTurns('Target player takes two extra turns after this one.')).toBe(true)
+    expect(grantsMultipleExtraTurns(ORACLE.timeWarp)).toBe(false)
   })
 })
 
 describe('analyzeBracket', () => {
-  const GC = normalizeGameChangerNames(['Rhystic Study', 'Cyclonic Rift', 'Demonic Tutor', 'The One Ring', 'Thassa\'s Oracle'])
   const card = (name, oracle = '', cmc = 0) => ({ name, oracle_text: oracle, cmc, qty: 1 })
+  const GC = ['Rhystic Study', 'Cyclonic Rift', 'Demonic Tutor', 'The One Ring', 'Necropotence', 'Smothering Tithe', 'Force of Will']
+  const PFM = ['Ancient Tomb', 'Chrome Mox', 'Mana Vault', 'Mox Diamond']
+  const deckOf = names => names.map(n => card(n))
 
-  it('returns Bracket 2 (precon baseline) for a deck with no flags', () => {
-    const result = analyzeBracket({ cards: [card('Wrath of God', ORACLE.wrathOfGod, 4), card('Cultivate', ORACLE.cultivate, 3)], gameChangerNames: GC })
+  it('returns Bracket 2 (Battlecruiser baseline) for a deck with no flags', () => {
+    const result = analyzeBracket({ cards: [card('Wrath of God', ORACLE.wrathOfGod, 4), card('Cultivate', ORACLE.cultivate, 3)] })
     expect(result.bracket).toBe(2)
-    expect(result.label).toBe('Core')
+    expect(result.label).toBe('Battlecruiser')
     expect(result.reasons).toHaveLength(0)
+    expect(result.rulesVersion).toBe('wotc-2026-12-14')
   })
 
-  it('floors at 3 for 1-3 Game Changers, 4 for more than 3', () => {
-    const three = analyzeBracket({ cards: [card('Rhystic Study'), card('Cyclonic Rift'), card('Demonic Tutor')], gameChangerNames: GC })
-    expect(three.bracket).toBe(3)
-    expect(three.gameChangers).toHaveLength(3)
-
-    const four = analyzeBracket({ cards: [card('Rhystic Study'), card('Cyclonic Rift'), card('Demonic Tutor'), card('The One Ring')], gameChangerNames: GC })
-    expect(four.bracket).toBe(4)
+  it.each([
+    [0, 2], [1, 3], [3, 3], [4, 4], [6, 4], [7, 5],
+  ])('%i ordinary Game Changers → Bracket %i', (n, expected) => {
+    expect(analyzeBracket({ cards: deckOf(GC.slice(0, n)) }).bracket).toBe(expected)
   })
 
-  it('floors at 4 for mass land denial', () => {
-    const result = analyzeBracket({ cards: [card('Armageddon', ORACLE.armageddon, 4)], gameChangerNames: GC })
-    expect(result.bracket).toBe(4)
+  it('counts Permanent Fast Mana in both allowances', () => {
+    const one = analyzeBracket({ cards: deckOf(['Ancient Tomb']) })
+    expect(one.bracket).toBe(4)
+    expect(one.gameChangers).toEqual(['Ancient Tomb'])
+    expect(one.permanentFastMana).toEqual(['Ancient Tomb'])
+
+    // Three PFM plus three other Game Changers is exactly the B4 limit.
+    expect(analyzeBracket({ cards: deckOf([...PFM.slice(0, 3), ...GC.slice(0, 3)]) }).bracket).toBe(4)
+    // A seventh Game Changer breaks the total cap.
+    expect(analyzeBracket({ cards: deckOf([...PFM.slice(0, 3), ...GC.slice(0, 4)]) }).bracket).toBe(5)
+    // Four PFM alone breaks the PFM cap.
+    expect(analyzeBracket({ cards: deckOf(PFM) }).bracket).toBe(5)
+  })
+
+  it.each([
+    ['Sol Ring', 2], ['Dark Ritual', 2], ['Mana Drain', 3], ['Mox Amber', 4], ['Mox Opal', 4], ['Gemstone Caverns', 4],
+  ])('%s alone → Bracket %i', (name, expected) => {
+    expect(analyzeBracket({ cards: [card(name)] }).bracket).toBe(expected)
+  })
+
+  it('no longer counts the four cards removed in December', () => {
+    const result = analyzeBracket({ cards: deckOf(['Biorhythm', 'Coalition Victory', 'Consecrated Sphinx', 'Panoptic Mirror']) })
+    expect(result.gameChangers).toEqual([])
+    expect(result.bracket).toBe(2)
+  })
+
+  it('groups Game Changers by category', () => {
+    const result = analyzeBracket({ cards: deckOf(['Mana Drain', 'Entomb', 'Ancient Tomb', "Thassa's Oracle"]) })
+    expect(result.gameChangersByCategory).toEqual({
+      resource: ['Mana Drain'], tutors: ['Entomb'], pfm: ['Ancient Tomb'], combo: ["Thassa's Oracle"],
+    })
+  })
+
+  it('floors at 5 for mass land denial', () => {
+    const result = analyzeBracket({ cards: [card('Armageddon', ORACLE.armageddon, 4)] })
+    expect(result.bracket).toBe(5)
     expect(result.massLandDenial).toEqual(['Armageddon'])
   })
 
-  it('floors at 2 for one extra-turn spell, 3 for three or more', () => {
-    const one = analyzeBracket({ cards: [card('Time Warp', ORACLE.timeWarp, 5)], gameChangerNames: GC })
+  it('allows one extra turn through Bracket 3, floors more than one at 4', () => {
+    const one = analyzeBracket({ cards: [card('Time Warp', ORACLE.timeWarp, 5)] })
     expect(one.bracket).toBe(2)
 
-    const three = analyzeBracket({
-      cards: [card('Time Warp', ORACLE.timeWarp, 5), card('Nexus of Fate', ORACLE.nexusOfFate, 7), card('Temporal Mastery', ORACLE.temporalMastery, 7)],
-      gameChangerNames: GC,
-    })
-    expect(three.bracket).toBe(3)
+    const two = analyzeBracket({ cards: [card('Time Warp', ORACLE.timeWarp, 5), card('Nexus of Fate', ORACLE.nexusOfFate, 7)] })
+    expect(two.bracket).toBe(4)
+
+    const stretch = analyzeBracket({ cards: [card('Time Stretch', 'Target player takes two extra turns after this one.', 10)] })
+    expect(stretch.bracket).toBe(4)
   })
 
-  it('floors at 4 for a fast two-card combo, 3 for a slow one', () => {
+  it('floors any two-card combo at 4, however expensive', () => {
     const cards = [card("Thassa's Oracle", '', 2), card('Demonic Consultation', '', 1), card('Big Combo Piece', '', 8), card('Other Big Piece', '', 7)]
-    const fast = analyzeBracket({ cards, gameChangerNames: new Set(), comboCardLists: [["Thassa's Oracle", 'Demonic Consultation']] })
-    expect(fast.bracket).toBe(4)
-    expect(fast.twoCardCombos[0].early).toBe(true)
+    const oracle = analyzeBracket({ cards, comboCardLists: [["Thassa's Oracle", 'Demonic Consultation']] })
+    expect(oracle.bracket).toBe(4)
+    // Both pieces are Game Changers too.
+    expect(oracle.gameChangers).toEqual(["Thassa's Oracle", 'Demonic Consultation'])
 
     const slow = analyzeBracket({ cards, gameChangerNames: new Set(), comboCardLists: [['Big Combo Piece', 'Other Big Piece']] })
-    expect(slow.bracket).toBe(3)
-    expect(slow.twoCardCombos[0].early).toBe(false)
+    expect(slow.bracket).toBe(4)
   })
 
   it('dedupes combo variants that use the same two cards', () => {
     const cards = [card('A', '', 1), card('B', '', 2), card('C', '', 3)]
     const result = analyzeBracket({
       cards,
-      gameChangerNames: new Set(),
       // Spellbook returns one entry per variant — A+B appears twice.
       comboCardLists: [['A', 'B'], ['B', 'A'], ['A', 'C']],
     })
     expect(result.twoCardCombos).toHaveLength(2)
-  })
-
-  it('reports combo counts in the reason when there are several', () => {
-    const cards = [card('A', '', 1), card('B', '', 2), card('C', '', 3)]
-    const result = analyzeBracket({
-      cards,
-      gameChangerNames: new Set(),
-      comboCardLists: [['A', 'B'], ['A', 'C']],
-    })
-    expect(result.bracket).toBe(4)
-    expect(result.reasons[0].reason).toContain('2 fast two-card combos')
+    expect(result.reasons[0].reason).toContain('2 two-card combos')
     expect(result.reasons[0].reason).toContain('e.g.')
   })
 
   it('ignores 3+ card combos for the two-card floor', () => {
-    const result = analyzeBracket({ cards: [card('A'), card('B'), card('C')], gameChangerNames: new Set(), comboCardLists: [['A', 'B', 'C']] })
+    const result = analyzeBracket({ cards: [card('A'), card('B'), card('C')], comboCardLists: [['A', 'B', 'C']] })
     expect(result.bracket).toBe(2)
     expect(result.twoCardCombos).toHaveLength(0)
   })
 
-  it('reports tutors and fast mana as soft signals without raising the bracket', () => {
+  it('reports tutors and non-Game-Changer fast mana as soft signals', () => {
     const result = analyzeBracket({
       cards: [card('Diabolic Tutor', ORACLE.diabolicTutor, 4), card('Sol Ring', ORACLE.solRing, 1)],
-      gameChangerNames: GC,
     })
     expect(result.bracket).toBe(2)
     expect(result.tutors).toEqual(['Diabolic Tutor'])
@@ -225,14 +237,20 @@ describe('analyzeBracket', () => {
   })
 
   it('reports combosChecked=false when the combo check has not run', () => {
-    expect(analyzeBracket({ cards: [], gameChangerNames: new Set() }).combosChecked).toBe(false)
-    expect(analyzeBracket({ cards: [], gameChangerNames: new Set(), comboCardLists: [] }).combosChecked).toBe(true)
+    expect(analyzeBracket({ cards: [] }).combosChecked).toBe(false)
+    expect(analyzeBracket({ cards: [], comboCardLists: [] }).combosChecked).toBe(true)
   })
 
   it('matches a Game Changer commander by front face name', () => {
-    const gc = normalizeGameChangerNames(["Tergrid, God of Fright // Tergrid's Lantern"])
-    const result = analyzeBracket({ cards: [card('Tergrid, God of Fright')], gameChangerNames: gc })
+    expect(analyzeBracket({ cards: [card("Tergrid, God of Fright // Tergrid's Lantern")] }).bracket).toBe(3)
+    expect(analyzeBracket({ cards: [card('Tergrid, God of Fright')] }).bracket).toBe(3)
+  })
+
+  it('still honours a caller-supplied Game Changer set', () => {
+    const gc = normalizeGameChangerNames(['Custom Card'])
+    const result = analyzeBracket({ cards: [card('Custom Card')], gameChangerNames: gc })
     expect(result.bracket).toBe(3)
+    expect(result.gameChangersByCategory).toEqual({ other: ['Custom Card'] })
   })
 })
 
@@ -244,27 +262,30 @@ describe('resolveBracketBadge', () => {
   })
 
   it('returns the matching bracket meta for 1-5', () => {
-    expect(resolveBracketBadge(3).label).toBe('Upgraded')
-    expect(resolveBracketBadge(5).label).toBe('cEDH')
+    expect(resolveBracketBadge(1).label).toBe('Exhibition')
+    expect(resolveBracketBadge(2).label).toBe('Battlecruiser')
+    expect(resolveBracketBadge(3).label).toBe('Clash')
+    expect(resolveBracketBadge(4).label).toBe('High-Power')
+    expect(resolveBracketBadge(5).label).toBe('Unlimited')
   })
 
-  it('falls back to bracket 1 for an out-of-range value', () => {
-    expect(resolveBracketBadge(9)).toBe(resolveBracketBadge(1))
+  it('shows no badge for an out-of-range value instead of inventing Bracket 1', () => {
+    expect(resolveBracketBadge(9)).toBeNull()
   })
 })
 
 describe('deckBracketBadge', () => {
   it('returns the bracket meta for EDH-style formats', () => {
-    expect(deckBracketBadge('commander', 3)?.label).toBe('Upgraded')
-    expect(deckBracketBadge('oathbreaker', 4)?.label).toBe('Optimized')
-    expect(deckBracketBadge('brawl', 2)?.label).toBe('Core')
-    expect(deckBracketBadge('standardbrawl', 5)?.label).toBe('cEDH')
+    expect(deckBracketBadge('commander', 3)?.label).toBe('Clash')
+    expect(deckBracketBadge('oathbreaker', 4)?.label).toBe('High-Power')
+    expect(deckBracketBadge('brawl', 2)?.label).toBe('Battlecruiser')
+    expect(deckBracketBadge('standardbrawl', 5)?.label).toBe('Unlimited')
   })
 
   it('defaults a missing format id to commander (same rule as the Builder index)', () => {
-    expect(deckBracketBadge(null, 3)?.label).toBe('Upgraded')
-    expect(deckBracketBadge(undefined, 3)?.label).toBe('Upgraded')
-    expect(deckBracketBadge('', 3)?.label).toBe('Upgraded')
+    expect(deckBracketBadge(null, 3)?.label).toBe('Clash')
+    expect(deckBracketBadge(undefined, 3)?.label).toBe('Clash')
+    expect(deckBracketBadge('', 3)?.label).toBe('Clash')
   })
 
   it('returns null for non-EDH formats even when a stale bracket is stored', () => {

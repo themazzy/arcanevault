@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { BRACKET_META } from '../lib/commanderBracket'
+import { BRACKET_LIMITS } from '../lib/commanderBracketRules'
 import { EditIcon } from '../icons'
 import styles from './BracketBadge.module.css'
 
@@ -81,8 +82,13 @@ export default function BracketBadge({ analysis, bracket, isOverridden, onOverri
 
   if (!analysis) return null
 
+  // Caps follow the bracket on the pill (the declared one when overridden),
+  // so "5 / 6" reads against the limit the owner is actually claiming.
+  const limits = BRACKET_LIMITS[bracket] || null
+  const capOf = n => (limits && Number.isFinite(n) ? n : null)
   const chipGroups = [
-    { title: 'Game Changers', items: analysis.gameChangers, cap: bracket >= 4 ? null : 3 },
+    { title: 'Game Changers', items: analysis.gameChangers, cap: capOf(limits?.gc) },
+    { title: 'Permanent Fast Mana', items: analysis.permanentFastMana || [], cap: capOf(limits?.pfm) },
     { title: 'Mass land denial', items: analysis.massLandDenial },
     { title: 'Extra turns', items: analysis.extraTurns },
   ].filter(g => g.items.length > 0)
@@ -130,8 +136,9 @@ export default function BracketBadge({ analysis, bracket, isOverridden, onOverri
             {analysis.reasons.length === 0 ? (
               <div className={styles.popClean}>
                 No Game Changers, mass land denial, extra turns, or detected two-card
-                combos — sits at the Bracket 2 baseline. Set to 1 manually for an
-                intentionally casual/exhibition deck.
+                combos, so it sits at the Bracket 2 (Battlecruiser) baseline. Exhibition
+                has the same limits and differs only in intent, so set 1 manually for a
+                theme-first deck.
               </div>
             ) : (
               <ul className={styles.reasonList}>
@@ -148,7 +155,7 @@ export default function BracketBadge({ analysis, bracket, isOverridden, onOverri
             <div key={group.title} className={styles.popSection}>
               <div className={styles.popSectionTitle}>
                 {group.title}
-                <span className={styles.flagCount}>{group.items.length}{group.cap ? ` / ${group.cap}` : ''}</span>
+                <span className={styles.flagCount}>{group.items.length}{group.cap != null ? ` / ${group.cap}` : ''}</span>
               </div>
               <div className={styles.chipRow}>
                 {group.items.map(name => <span key={name} className={styles.chip}>{name}</span>)}
@@ -166,7 +173,6 @@ export default function BracketBadge({ analysis, bracket, isOverridden, onOverri
                 {shownCombos.map(c => (
                   <div key={c.names.join('|')} className={styles.comboRow}>
                     <span className={styles.comboNames}>{c.names.join(' + ')}</span>
-                    {c.early && <span className={styles.comboFastTag}>fast</span>}
                   </div>
                 ))}
               </div>
@@ -243,8 +249,9 @@ export default function BracketBadge({ analysis, bracket, isOverridden, onOverri
           )}
 
           <div className={styles.popFootnote}>
-            Estimated minimum bracket from the official rules; Game Changers list
-            is live from Scryfall. Brackets are a pregame conversation tool.
+            Estimated minimum bracket from the official rules and Game Changers list
+            of 14 December 2026. Brackets are a pregame conversation tool, and intent
+            matters as much as the list.
             {!analysis.combosChecked && combos ? ' Combo detection has not run yet.' : ''}
           </div>
         </div>,

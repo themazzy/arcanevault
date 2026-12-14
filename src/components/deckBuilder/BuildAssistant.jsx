@@ -185,10 +185,11 @@ const SUGGESTION_SOURCES = [
 
 // One-line meaning for each Commander Bracket, shown under the option.
 const BRACKET_DESC = {
-  1: 'Ultra-casual — no Game Changers',
-  2: 'Average precon power level',
-  3: 'Upgraded — a few Game Changers',
-  4: 'High-power, no restrictions',
+  1: 'Theme first — no Game Changers',
+  2: 'Gradual games — no Game Changers',
+  3: 'Up to 3 Game Changers, no fast mana or 2-card combos',
+  4: 'Up to 6 Game Changers (3 fast mana), combos allowed',
+  5: 'No restrictions',
 }
 
 // Mana pip colors for the manabase step. A color is "thin" (amber) below this
@@ -1286,7 +1287,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
     })
   }, [combos.fetched, combos.almost, deckNames, ownedNameSet, commander])
 
-  // Combos that suit the target bracket (B3 → 3+ card, B4/cEDH → incl. fast
+  // Combos that suit the target bracket (B3 → 3+ card, B4/B5 → incl.
   // 2-card, B≤2 → none). Drives the summary suggestion list. Bracket filter
   // first, display cap second — capping first could read as "no combos" while
   // bracket-fitting ones sat beyond the cut. When combos were hidden purely by
@@ -2580,7 +2581,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
             desc="No power-level target">
             Any
           </MenuOption>
-          {[1, 2, 3, 4].map(b => (
+          {[1, 2, 3, 4, 5].map(b => (
             <MenuOption key={b} active={targetBracket === b} onClick={() => { setTargetBracket(b); close() }}
               desc={BRACKET_DESC[b]}>
               {b} · {BRACKET_LABELS[b]}
@@ -2989,7 +2990,9 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
                     <div className={styles.grid}>
                       {shown.slice(0, MAX_TILES).map(item => {
                         const cand = onLands ? item.cand : item
-                        const flag = onLands ? null : bracketFlagFor(cand.name, cand.sfCard, gameChangers)
+                        // Lands are flagged too: Ancient Tomb, Gaea's Cradle and
+                        // the rest of Permanent Fast Mana are lands.
+                        const flag = bracketFlagFor(cand.name, cand.sfCard, gameChangers)
                         // Everything in this section is a binder copy, so it
                         // shows that copy's art and price throughout.
                         const art = tileArt({

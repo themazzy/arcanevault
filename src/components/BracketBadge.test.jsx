@@ -30,7 +30,7 @@ describe('BracketBadge', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /core/i }))
+    fireEvent.click(screen.getByRole('button', { name: /battlecruiser/i }))
     fireEvent.click(screen.getByRole('button', { name: /run combo check/i }))
 
     expect(onCheck).toHaveBeenCalledOnce()
@@ -51,7 +51,7 @@ describe('BracketBadge', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /core/i }))
+    fireEvent.click(screen.getByRole('button', { name: /battlecruiser/i }))
     const status = screen.getByRole('status')
     expect(status.textContent).toBe(message)
     expect(status.classList.contains(styles[toneClass])).toBe(true)
@@ -72,8 +72,8 @@ describe('BracketBadge', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /core/i }))
-    fireEvent.click(screen.getByTitle('Optimized'))
+    fireEvent.click(screen.getByRole('button', { name: /battlecruiser/i }))
+    fireEvent.click(screen.getByTitle('High-Power'))
     expect(onOverride).toHaveBeenLastCalledWith(4)
     expect(screen.getByText('Set manually')).toBeTruthy()
 
@@ -88,5 +88,33 @@ describe('BracketBadge', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset to auto' }))
     expect(onOverride).toHaveBeenLastCalledWith(null)
     expect(screen.getByText('Set manually')).toBeTruthy()
+  })
+
+  it('shows Game Changer and Permanent Fast Mana counts against the bracket caps', () => {
+    render(
+      <BracketBadge
+        analysis={{
+          ...analysis,
+          bracket: 4,
+          gameChangers: ['Ancient Tomb', 'Chrome Mox', 'Mana Vault', 'Rhystic Study', 'Demonic Tutor'],
+          permanentFastMana: ['Ancient Tomb', 'Chrome Mox', 'Mana Vault'],
+        }}
+        bracket={4}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /high-power/i }))
+    expect(screen.getByText('Game Changers').textContent).toContain('5 / 6')
+    expect(screen.getByText('Permanent Fast Mana').textContent).toContain('3 / 3')
+  })
+
+  it('shows no cap at Unlimited', () => {
+    render(
+      <BracketBadge
+        analysis={{ ...analysis, bracket: 5, gameChangers: ['Rhystic Study'] }}
+        bracket={5}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /unlimited/i }))
+    expect(screen.getByText('Game Changers').textContent).toBe('Game Changers1')
   })
 })

@@ -12,7 +12,8 @@
 
 import { getCardCategoryFromCard } from './cardCategory'
 import { getCardLegalityWarnings } from './deckLegality'
-import { isMassLandDenial, isExtraTurn } from './commanderBracket'
+import { isMassLandDenial, isExtraTurn, grantsMultipleExtraTurns } from './commanderBracket'
+import { isPermanentFastMana } from './commanderBracketRules'
 import { cardNameMatchKeys, isGroupFolder } from './deckBuilderHelpers'
 import { isBasicLandName } from './basicLands'
 import {
@@ -248,13 +249,21 @@ export function faceTypeLine(sf, card) {
 // mass land denial / extra turns need oracle text (owned cards). Both faces are
 // scanned, so a back-face Armageddon / extra-turn on an MDFC is caught. Returns
 // { label, level } (the bracket floor the card implies) or null.
+//
+// This is a per-card signal. It cannot see deck-wide caps (a fourth Game
+// Changer, a fourth Permanent Fast Mana) — the running-total check is a later
+// section of the December 2026 brackets work.
 export function bracketFlagFor(name, sfCard, gameChangerNames) {
   const lower = String(name || '').toLowerCase()
   if (gameChangerNames && (gameChangerNames.has(lower) || gameChangerNames.has(lower.split('//')[0].trim()))) {
-    return { label: 'Game Changer', level: 3 }
+    // Permanent Fast Mana is a Game Changer Clash does not allow at all.
+    return isPermanentFastMana(name)
+      ? { label: 'Fast mana', level: 4 }
+      : { label: 'Game Changer', level: 3 }
   }
   const oracle = faceOracleText(sfCard)
-  if (oracle && isMassLandDenial(oracle)) return { label: 'Land denial', level: 4 }
+  if (oracle && isMassLandDenial(oracle)) return { label: 'Land denial', level: 5 }
+  if (oracle && grantsMultipleExtraTurns(oracle)) return { label: 'Extra turns', level: 4 }
   if (oracle && isExtraTurn(oracle)) return { label: 'Extra turn', level: 2 }
   return null
 }
@@ -1278,12 +1287,12 @@ function takeRowsByQty(ranked, target) {
 }
 
 // ── Combo inclusion by bracket ────────────────────────────────────────────────
-// How many-piece a combo should be to suit a target Commander Bracket, following
-// the WotC bracket guidance that fast 2-card infinite combos belong to
-// high-power decks while lower brackets prefer longer chains — or none:
-//   • null (Any) / 4+ (Optimized, cEDH) : any combo, incl. fast 2-card
-//   • 3        (Upgraded)                : 3-or-more-card combos only
-//   • ≤ 2      (Core / Exhibition)       : no combos suggested
+// How many-piece a combo should be to suit a target Commander Bracket. Under
+// the December 2026 rules two-card combos belong to High-Power and above (at
+// any speed); Clash bars them, so it only takes longer chains:
+//   • null (Any) / 4+ (High-Power, Unlimited) : any combo, incl. 2-card
+//   • 3        (Clash)                         : 3-or-more-card combos only
+//   • ≤ 2      (Battlecruiser / Exhibition)    : no combos suggested
 // `pieceCount` is the total number of cards the combo uses.
 export function comboFitsBracket(pieceCount, targetBracket) {
   if (targetBracket == null) return true
@@ -1342,9 +1351,9 @@ export function mapAlmostCombos({ almost = [], deckNameKeys = new Set(), ownedNa
 // get aggressively comboed. Bracket ≤ 2 explicitly wants none.
 export function comboTargetForBracket(targetBracket) {
   if (targetBracket == null) return 1  // no bracket → aim for ~bracket 2 / low 3
-  if (targetBracket <= 2) return 0     // Core / Exhibition — combos discouraged
-  if (targetBracket === 3) return 2    // Upgraded
-  return 3                             // Optimized / cEDH
+  if (targetBracket <= 2) return 0     // Battlecruiser / Exhibition — combos discouraged
+  if (targetBracket === 3) return 2    // Clash
+  return 3                             // High-Power / Unlimited
 }
 
 // The bracket used to FILTER combos by piece count in the pass. A null target
@@ -1479,12 +1488,14 @@ export function archetypeAdjustments(themeSlug = '') {
 
 // ── Bracket-aware quota flexing ───────────────────────────────────────────────
 // Target Commander Bracket reshapes the WHOLE fixed-role template off the B3
-// "Upgraded" baseline (= COMMANDER_TEMPLATE as-is). Higher power → fewer lands +
+// "Clash" baseline (= COMMANDER_TEMPLATE as-is). Higher power → fewer lands +
 // more ramp (lower curves, more fast mana), more card advantage + interaction,
 // fewer board wipes (games end faster), more protection (defend the wincon), and
 // fewer dedicated finisher slots (a compact combo wins). Lower power inverts it.
-// The wizard's picker only offers 1–4 (cEDH/5 is never a *target*), so B4 is the
-// competitive ceiling. null (no target) → no shift. These SUM with the archetype
+// December 2026 made Unlimited (5) a real target: it takes the high-power shape
+// the old B4 "Optimized" had, and the new B4 High-Power keeps it for now —
+// retuning B4 between the two is part of the Auto Build section of that work.
+// null (no target) → no shift. These SUM with the archetype
 // deltas (see combineTemplateDeltas), so e.g. a B4 Landfall deck's −2 land bracket
 // shift and +2 land archetype shift cancel, keeping its lands high on purpose.
 export const BRACKET_TEMPLATE_DELTAS = {
@@ -1492,6 +1503,7 @@ export const BRACKET_TEMPLATE_DELTAS = {
   2: { [ROLE_LANDS]: 1,  [ROLE_RAMP]: -1, [ROLE_DRAW]: -1, [ROLE_REMOVAL]: -1, [ROLE_WIPE]: 1,  [ROLE_WINCON]: 1 },
   3: {},
   4: { [ROLE_LANDS]: -2, [ROLE_RAMP]: 2,  [ROLE_DRAW]: 1,  [ROLE_REMOVAL]: 2,  [ROLE_WIPE]: -1, [ROLE_PROTECTION]: 1,  [ROLE_WINCON]: -2 },
+  5: { [ROLE_LANDS]: -2, [ROLE_RAMP]: 2,  [ROLE_DRAW]: 1,  [ROLE_REMOVAL]: 2,  [ROLE_WIPE]: -1, [ROLE_PROTECTION]: 1,  [ROLE_WINCON]: -2 },
 }
 
 // Quota delta map for a target bracket ({} for null / unknown / the B3 baseline).

@@ -320,17 +320,6 @@
   white-space: nowrap;
 }
 
-.comboFastTag {
-  flex-shrink: 0;
-  font-size: 0.62rem;
-  text-transform: uppercase;
-  letter-spacing: var(--label-tracking);
-  color: #e08a3c;
-  border: 1px solid rgba(224, 138, 60, 0.45);
-  border-radius: 999px;
-  padding: 1px 7px;
-}
-
 .moreBtn {
   margin-top: 6px;
   background: none;
