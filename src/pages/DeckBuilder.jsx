@@ -944,6 +944,15 @@ export default function DeckBuilderPage() {
   // Owner choices in flight. The estimate write waits for them, so its answer
   // (read before the choice landed) can never overwrite the optimistic choice.
   const bracketChoicePendingRef = useRef(0)
+  // Owner choices run one at a time, in click order, so the server always ends
+  // on the last pick. Only the newest choice may touch local state: an older
+  // answer arriving later would otherwise put back a superseded bracket.
+  const bracketChoiceChainRef = useRef(Promise.resolve())
+  const bracketChoiceSeqRef = useRef(0)
+  // Last state the server confirmed while choices are in flight: what a failed
+  // newest choice rolls back to (the optimistic state of an earlier click may
+  // never have been saved).
+  const bracketChoiceBaseRef = useRef({ deckId: null, state: null, deckMeta: null })
   // The route reuses this component across /builder/:id changes, so an answer
   // for the previous deck must not land on the next one.
   const bracketDeckIdRef = useRef(deckId)
@@ -1729,7 +1738,9 @@ export default function DeckBuilderPage() {
   // Owner declares a bracket (n) or returns to Auto (null). Either one also
   // marks a pre-December legacy choice as reviewed.
   const handleBracketChoice = useCallback((n) => {
-    const previous = bracketState
+    if (bracketChoicePendingRef.current === 0 || bracketChoiceBaseRef.current.deckId !== deckId) {
+      bracketChoiceBaseRef.current = { deckId, state: bracketState, deckMeta: null }
+    }
     setBracketState(prev => ({
       ...(prev || {}),
       declared: n,
@@ -1739,18 +1750,34 @@ export default function DeckBuilderPage() {
     }))
     logDeckChange(deckId, user?.id, 'Bracket', n == null ? 'Reset to auto' : `Set to ${n}`)
     const requestDeckId = deckId
+    const seq = ++bracketChoiceSeqRef.current
+    const isCurrent = () => bracketChoiceSeqRef.current === seq && bracketDeckIdRef.current === requestDeckId
     bracketChoicePendingRef.current += 1
-    setDeckBracketState(deckId, n == null ? 'auto' : 'declare', n, BRACKET_RULES_ID)
+    const run = bracketChoiceChainRef.current
+      .catch(() => {})
+      .then(() => setDeckBracketState(requestDeckId, n == null ? 'auto' : 'declare', n, BRACKET_RULES_ID))
+    bracketChoiceChainRef.current = run
+    run
       .finally(() => { bracketChoicePendingRef.current -= 1 })
       .then(result => {
         if (bracketDeckIdRef.current !== requestDeckId) return
+        if (result?.state || result?.deck_meta) {
+          bracketChoiceBaseRef.current = {
+            deckId: requestDeckId,
+            state: result.state ?? bracketChoiceBaseRef.current.state,
+            deckMeta: result.deck_meta ?? bracketChoiceBaseRef.current.deckMeta,
+          }
+        }
+        if (!isCurrent()) return
         if (result?.state) setBracketState(result.state)
         if (result?.deck_meta) applyLocalDeckMeta(result.deck_meta)
       })
       .catch(err => {
         console.warn('[DeckBuilder] bracket choice save failed:', err)
-        if (bracketDeckIdRef.current !== requestDeckId) return
-        setBracketState(previous)
+        if (!isCurrent()) return
+        const base = bracketChoiceBaseRef.current
+        setBracketState(base.state)
+        if (base.deckMeta) applyLocalDeckMeta(base.deckMeta)
         showToast('Could not save the bracket. Try again.', { tone: 'error' })
       })
   }, [bracketState, deckId, user?.id, showToast])
