@@ -13,6 +13,7 @@ import {
   comboTargetForBracket,
   spendableSlotsAfterLands,
 } from './deckBuildAssistant'
+import { isPermanentFastMana } from './commanderBracketRules'
 
 // Both passes run BEFORE the basics top-up, so the slots the manabase still
 // needs are open and look spendable. Counting them as free is how a build ends
@@ -173,7 +174,11 @@ export async function runComboPass({
 /**
  * Post-fill Game Changer top-up (Bracket 4 only). The estimator floors a deck
  * at Bracket 4 once it runs 4+ Game Changers, so a "target 4" build that landed
- * fewer would still read Bracket 3. Adds the shortfall from the commander's OWN
+ * fewer would still read Bracket 3. It never adds Permanent Fast Mana: B4 caps
+ * that subset at three, and this pass cannot see the rest of the deck's fast
+ * mana well enough to spend that allowance. (December 2026 made the top-up
+ * optional in spirit — B4 needs no Game Changers at all — and the Auto Build
+ * section of that work removes it.) Adds the shortfall from the commander's OWN
  * recommended pool (owned candidates first, then suggestion upgrades) — so the
  * picks stay on-theme and in color — capped to `maxAdd` slots the caller has
  * already reserved away from the basics top-up. Source-aware: 'owned' only
@@ -207,9 +212,11 @@ export async function runGameChangerPass({
     const l = String(name || '').toLowerCase()
     return gameChangerNames.has(l) || gameChangerNames.has(l.split('//')[0].trim())
   }
+  // The commander counts: under the December 2026 rules a Game Changer in the
+  // command zone spends a slot like any other.
   const gcInDeck = new Set()
   for (const d of populated) {
-    if (!d?.is_commander && isGC(d?.name)) gcInDeck.add(String(d.name).toLowerCase())
+    if (isGC(d?.name)) gcInDeck.add(String(d.name).toLowerCase())
   }
   const need = 4 - gcInDeck.size
   if (need <= 0) return empty
@@ -221,7 +228,7 @@ export async function runGameChangerPass({
   for (const role of roles) {
     for (const c of role.ownedCandidates || []) {
       const name = c?.name
-      if (!name || !isGC(name)) continue
+      if (!name || !isGC(name) || isPermanentFastMana(name)) continue
       const key = name.toLowerCase()
       if (seen.has(key) || deckKeys.has(key) || !passesBudget(name)) continue
       seen.add(key)
@@ -232,7 +239,7 @@ export async function runGameChangerPass({
     for (const role of roles) {
       for (const u of upgradesFor(role) || []) {
         const name = u?.name
-        if (!name || !isGC(name)) continue
+        if (!name || !isGC(name) || isPermanentFastMana(name)) continue
         const key = name.toLowerCase()
         if (seen.has(key) || deckKeys.has(key) || !passesBudget(name)) continue
         seen.add(key)

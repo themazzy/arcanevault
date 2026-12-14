@@ -925,8 +925,8 @@ export default function DeckStats({ cards, bracketOverride, onBracketOverride, p
   const [curveMode, setCurveMode] = useState('flat')
   const [tokenImages, setTokenImages] = useState({}) // name → img uri | null
 
-  // Commander Bracket estimate — Game Changers list is live from Scryfall
-  // (7-day localStorage cache inside fetchGameChangerNames). A caller that
+  // Commander Bracket estimate — the Game Changers list ships in the bundle
+  // (commanderBracketRules.js; fetchGameChangerNames resolves at once). A caller that
   // already computed this (e.g. DeckBuilder, to share it with the art banner)
   // can pass it in directly and skip the fetch/analysis below entirely.
   const [gameChangerNamesState, setGameChangerNames] = useState(null)

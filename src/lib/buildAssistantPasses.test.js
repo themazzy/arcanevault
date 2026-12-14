@@ -216,6 +216,29 @@ describe('runGameChangerPass', () => {
     expect(out.gcRows.map(r => r.name)).toEqual(['Rhystic Study'])
   })
 
+  it('never adds Permanent Fast Mana, and counts a Game Changer commander', async () => {
+    const addCards = vi.fn(async items => ({ rows: items.map((it, i) => ({ id: `g${i}`, name: it.name })) }))
+    const gc = new Set([...gcNames, 'ancient tomb', 'mana vault', 'griselbrand'])
+    const out = await runGameChangerPass({
+      // Commander Griselbrand + 2 GCs in the 99 → 3 counted → need 1.
+      populated: [
+        { name: 'Griselbrand', qty: 1, is_commander: true },
+        ...deckWith(['Rhystic Study', 'Fierce Guardianship']),
+      ],
+      maxAdd: 4,
+      targetBracket: 4,
+      source: 'owned',
+      gameChangerNames: gc,
+      roles: [{ role: 'Ramp', ownedCandidates: [
+        { name: 'Ancient Tomb', edhrecInclusion: 95 },
+        { name: 'Mana Vault', edhrecInclusion: 90 },
+        { name: 'Smothering Tithe', edhrecInclusion: 40 },
+      ] }],
+      addCards,
+    })
+    expect(out.gcRows.map(r => r.name)).toEqual(['Smothering Tithe'])
+  })
+
   it('does nothing off-target, at the floor, or without room', async () => {
     const addCards = vi.fn()
     const base = { populated: deckWith([]), maxAdd: 4, gameChangerNames: gcNames, roles, addCards }

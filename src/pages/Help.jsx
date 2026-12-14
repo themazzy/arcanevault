@@ -69,7 +69,7 @@ const FAQS = [
   },
   {
     q: 'What is the Commander Bracket on my deck?',
-    a: 'It is an estimate of a Commander deck’s power level on a 1–5 scale (Exhibition, Core, Upgraded, Optimized, cEDH). It looks for Game Changers, mass land denial, extra-turn effects, and two-card combos. It is a guide, not an official rating, and you can override it manually.',
+    a: 'It is an estimate of a Commander deck’s bracket on Wizards’ 1–5 scale (Exhibition, Battlecruiser, Clash, High-Power, Unlimited), following the December 2026 rules. It counts Game Changers and the Permanent Fast Mana among them, and looks for mass land denial, multiple extra turns and two-card combos. It is an estimate, not an official rating, and you can set the bracket yourself.',
   },
   {
     q: 'Can I link a Deckbuilder deck to an owned Deck?',
@@ -624,9 +624,10 @@ export default function HelpPage() {
         <section id="bracket" className={styles.section}>
           <h2>Commander Bracket</h2>
           <p>
-            For Commander decks, DeckLoom estimates a power level using the community 1–5 bracket
-            scale. It is shown as a clickable badge in the deck stats, and opening it explains why
-            the deck landed where it did.
+            For Commander decks, DeckLoom estimates a bracket on Wizards’ 1–5 Commander Brackets
+            scale, using the rules and Game Changers list of 14 December 2026. It is shown as a
+            clickable badge in the deck stats, and opening it explains why the deck landed where
+            it did.
           </p>
 
           <div className={styles.tableWrap}>
@@ -634,15 +635,16 @@ export default function HelpPage() {
               <thead>
                 <tr>
                   <th>Bracket</th>
-                  <th>Roughly means</th>
+                  <th>Play expectation</th>
+                  <th>Limits</th>
                 </tr>
               </thead>
               <tbody>
-                <tr><td>1 — Exhibition</td><td>Casual, theme-first decks built for fun over power.</td></tr>
-                <tr><td>2 — Core</td><td>Typical precon-level decks and gentle upgrades.</td></tr>
-                <tr><td>3 — Upgraded</td><td>Tuned decks with stronger cards and a clearer plan.</td></tr>
-                <tr><td>4 — Optimized</td><td>Highly tuned decks pushing toward the top of the format.</td></tr>
-                <tr><td>5 — cEDH</td><td>Competitive EDH built to win as fast and consistently as possible.</td></tr>
+                <tr><td>1 — Exhibition</td><td>Theme comes before strength.</td><td>No Game Changers, two-card combos, mass land denial or chained extra turns</td></tr>
+                <tr><td>2 — Battlecruiser</td><td>Low early pressure and gradual wins.</td><td>Same as Exhibition</td></tr>
+                <tr><td>3 — Clash</td><td>Consistent plans and plenty of interaction.</td><td>Up to 3 Game Changers, none of them Permanent Fast Mana; no two-card combos</td></tr>
+                <tr><td>4 — High-Power</td><td>Explosive threats and sudden wins.</td><td>Up to 6 Game Changers, at most 3 Permanent Fast Mana; combos and extra turns allowed; no mass land denial</td></tr>
+                <tr><td>5 — Unlimited</td><td>Winning comes first. Includes cEDH.</td><td>None</td></tr>
               </tbody>
             </table>
           </div>
@@ -651,26 +653,27 @@ export default function HelpPage() {
             <article className={styles.infoCard}>
               <h3>What it looks at</h3>
               <ul className={styles.list}>
-                <li>Game Changers — the format’s flagged high-power cards</li>
+                <li>Game Changers — the 59 cards Wizards flags, in five categories</li>
+                <li>Permanent Fast Mana — the 12 Game Changers like Ancient Tomb and Mana Vault that count against both limits</li>
                 <li>Mass land denial</li>
-                <li>Extra-turn effects</li>
-                <li>Known two-card combos</li>
+                <li>More than one extra turn</li>
+                <li>Two-card combos, once you run the combo check</li>
               </ul>
             </article>
             <article className={styles.infoCard}>
               <h3>Good to know</h3>
               <ul className={styles.list}>
                 <li>The badge lists the specific cards that influenced the estimate</li>
-                <li>You can set a manual 1–5 override if you disagree</li>
+                <li>You can set the bracket yourself if you disagree; Exhibition and Battlecruiser share the same limits, so 1 is always your call</li>
                 <li>It only appears for Commander/EDH decks</li>
               </ul>
             </article>
           </div>
 
           <Callout kind="note" title="An estimate, not an official rating">
-            The bracket is a helpful conversation starter for matching decks at a table. It is not an
-            official Wizards rating, and edge cases exist — use the manual override when you know your
-            deck better than the heuristic does.
+            Brackets are a pregame conversation tool, and intent matters as much as the list. The
+            estimate is not an official Wizards rating, and edge cases exist — set the bracket yourself
+            when you know your deck better than the heuristic does.
           </Callout>
         </section>
 

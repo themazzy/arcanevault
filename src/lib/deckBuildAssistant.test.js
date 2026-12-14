@@ -939,10 +939,21 @@ describe('bracketFlagFor', () => {
   })
 
   it('flags mass land denial and extra turns from oracle text', () => {
+    // December 2026: mass land denial is Unlimited-only.
     expect(bracketFlagFor('Armageddon', { oracle_text: 'Destroy all lands.' }, gc))
-      .toEqual({ label: 'Land denial', level: 4 })
+      .toEqual({ label: 'Land denial', level: 5 })
     expect(bracketFlagFor('Time Warp', { oracle_text: 'Target player takes an extra turn after this one.' }, gc))
       .toEqual({ label: 'Extra turn', level: 2 })
+    expect(bracketFlagFor('Time Stretch', { oracle_text: 'Target player takes two extra turns after this one.' }, gc))
+      .toEqual({ label: 'Extra turns', level: 4 })
+  })
+
+  it('flags Permanent Fast Mana above Clash, lands included', () => {
+    const set = new Set(['ancient tomb', 'mana vault', 'mana drain'])
+    expect(bracketFlagFor('Ancient Tomb', null, set)).toEqual({ label: 'Fast mana', level: 4 })
+    expect(bracketFlagFor('Mana Vault', null, set)).toEqual({ label: 'Fast mana', level: 4 })
+    // Mana Drain is a Game Changer but not fast mana.
+    expect(bracketFlagFor('Mana Drain', null, set)).toEqual({ label: 'Game Changer', level: 3 })
   })
 
   it('returns null for ordinary cards and tolerates a missing GC set', () => {
@@ -960,7 +971,7 @@ describe('bracketFlagFor', () => {
         { type_line: 'Sorcery', oracle_text: 'Destroy all lands.' },
       ],
     }
-    expect(bracketFlagFor('Faceless Menace', sf, gc)).toEqual({ label: 'Land denial', level: 4 })
+    expect(bracketFlagFor('Faceless Menace', sf, gc)).toEqual({ label: 'Land denial', level: 5 })
   })
 })
 
