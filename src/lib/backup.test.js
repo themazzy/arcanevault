@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 vi.mock('./supabase', () => ({ sb: {} }))
 
 import {
+  withLegacyBracketsInDescriptions,
   BACKUP_APP, BACKUP_KIND, BACKUP_VERSION,
   validateBackupFile, summarizeBackup,
   buildFolderInsertRows, buildLinkedPairUpdates, buildCardIdMap,
@@ -203,5 +204,31 @@ describe('buildDeckCardInsertRows', () => {
     const folderIdMap = new Map([['deck-old', 'deck-new']])
     const rows = buildDeckCardInsertRows([{ deck_id: 'deck-old', scryfall_id: 'missing' }], folderIdMap, new Map(), printMap, 'user-1', getCardPrintFn, genId)
     expect(rows).toEqual([])
+  })
+})
+
+describe('withLegacyBracketsInDescriptions', () => {
+  const folders = [
+    { id: 'a', type: 'builder_deck', description: JSON.stringify({ format: 'commander', bracket: 3, bracketManual: false, bracketRules: 'wotc-2026-12-14' }) },
+    { id: 'b', type: 'builder_deck', description: JSON.stringify({ bracket: 4, bracketManual: true, bracketRules: 'wotc-2026-12-14' }) },
+    { id: 'c', type: 'binder', description: null },
+  ]
+
+  it('writes an unreviewed legacy pick back as an unstamped manual bracket', () => {
+    const out = withLegacyBracketsInDescriptions(folders, [{ folder_id: 'a', declared: null, legacy_bracket: 4, legacy_reviewed_at: null }])
+    const meta = JSON.parse(out[0].description)
+    expect(meta).toMatchObject({ format: 'commander', bracket: 4, bracketManual: true })
+    expect(meta.bracketRules).toBeUndefined()
+    expect(out[1]).toBe(folders[1])
+    expect(out[2]).toBe(folders[2])
+  })
+
+  it('leaves reviewed, declared and absent states alone', () => {
+    const states = [
+      { folder_id: 'a', declared: null, legacy_bracket: 4, legacy_reviewed_at: '2026-12-14T20:00:00Z' },
+      { folder_id: 'b', declared: 4, legacy_bracket: 2, legacy_reviewed_at: null },
+    ]
+    expect(withLegacyBracketsInDescriptions(folders, states)).toBe(folders)
+    expect(withLegacyBracketsInDescriptions(folders, [])).toBe(folders)
   })
 })

@@ -104,6 +104,39 @@ function fetchDeckCategoriesFull(deckIds, userId) {
     .range(from, to))
 }
 
+function fetchDeckBracketStatesFull(deckIds) {
+  return pagedSelectByIds(deckIds, (ids, from, to) => sb.from('deck_bracket_state')
+    .select('folder_id,declared,legacy_bracket,legacy_reviewed_at')
+    .in('folder_id', ids)
+    .order('folder_id')
+    .range(from, to))
+}
+
+// A pre-December manual bracket the owner has not reviewed lives only in
+// deck_bracket_state: the migration cleared the description's manual flag.
+// The backup carries folder descriptions, not state rows, so write the pick
+// back into the exported description as an unstamped manual bracket. On
+// restore that reads as legacy (resolveBracketChoice), and the first
+// set_deck_bracket_state call seeds the new deck's row with it as
+// legacy_bracket. A declared bracket needs nothing: its description already
+// carries bracketManual + bracketRules, which the RPC seeds as declared.
+export function withLegacyBracketsInDescriptions(folders, states) {
+  const legacyByFolder = new Map()
+  for (const s of states || []) {
+    if (s?.declared == null && s?.legacy_bracket != null && !s?.legacy_reviewed_at) {
+      legacyByFolder.set(s.folder_id, s.legacy_bracket)
+    }
+  }
+  if (!legacyByFolder.size) return folders
+  return (folders || []).map(f => {
+    const legacy = legacyByFolder.get(f.id)
+    if (legacy == null) return f
+    const meta = { ...parseDeckMeta(f.description), bracket: legacy, bracketManual: true }
+    delete meta.bracketRules
+    return { ...f, description: serializeDeckMeta(meta) }
+  })
+}
+
 function fetchDeckCardsFull(deckIds) {
   return pagedSelectByIds(deckIds, (ids, from, to) => sb.from('deck_cards_view')
     .select('id,deck_id,scryfall_id,name,set_code,collector_number,qty,foil,is_commander,board,category_id')
@@ -131,13 +164,14 @@ export async function buildCollectionBackup(userId) {
   const listIds = folders.filter(f => f.type === 'list').map(f => f.id)
   const builderDeckIds = folders.filter(f => f.type === 'builder_deck').map(f => f.id)
 
-  const [cards, folderCards, deckAllocations, listItems, deckCategories, deckCards] = await Promise.all([
+  const [cards, folderCards, deckAllocations, listItems, deckCategories, deckCards, bracketStates] = await Promise.all([
     fetchOwnedCards(userId),
     fetchFolderCardsFull(binderIds),
     fetchDeckAllocationsFull(deckIds, userId),
     fetchListItemsFull(listIds),
     fetchDeckCategoriesFull(builderDeckIds, userId),
     fetchDeckCardsFull(builderDeckIds),
+    fetchDeckBracketStatesFull([...deckIds, ...builderDeckIds]),
   ])
 
   return {
@@ -145,7 +179,7 @@ export async function buildCollectionBackup(userId) {
     kind: BACKUP_KIND,
     version: BACKUP_VERSION,
     exported_at: new Date().toISOString(),
-    folders,
+    folders: withLegacyBracketsInDescriptions(folders, bracketStates),
     cards,
     folder_cards: folderCards,
     deck_allocations: deckAllocations,

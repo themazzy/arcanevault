@@ -789,8 +789,8 @@ export default function BuilderPage() {
     backfillMissingBrackets(withArt)
   }
 
-  // Background bracket estimate for decks with no stored value, or with an
-  // automatic value from before the current rules (BRACKET_RULES_ID), so "My
+  // Background bracket estimate for decks with no stored value, or with a
+  // value not stamped with the current rules (BRACKET_RULES_ID), so "My
   // Decks" tiles show a December pill without the user opening every deck.
   // A bracket the owner declared under the current rules is never touched; a
   // pre-December manual choice keeps its legacy marker in deck_bracket_state
@@ -802,7 +802,11 @@ export default function BuilderPage() {
       const fmt = FORMATS.find(f => f.id === (d.__meta.format || 'commander'))
       if (!fmt?.isEDH) return false
       if (d.__meta.bracket == null) return true
-      return !d.__meta.bracketManual && d.__meta.bracketRules !== BRACKET_RULES_ID
+      // Anything not stamped with the current rules: an automatic value from
+      // older rules, or an unstamped manual pick (a restored backup, or a tab
+      // on an older bundle). For the latter the RPC seeds a legacy marker from
+      // the description, so the pick is kept for the owner to review.
+      return d.__meta.bracketRules !== BRACKET_RULES_ID
     }).slice(0, BRACKET_BACKFILL_PER_VISIT)
     if (!targets.length) return
     backfillRunningRef.current = true
