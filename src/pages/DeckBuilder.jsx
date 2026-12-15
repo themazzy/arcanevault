@@ -2280,15 +2280,18 @@ export default function DeckBuilderPage() {
   }
 
   // After a server-side change of the whole list (Tune apply or undo): the
-  // rows and categories as the server now has them, ids included.
-  async function reloadDeckCardsFromServer() {
-    const [rows, categories] = await Promise.all([fetchDeckCards(deckId), fetchDeckCategories(deckId)])
+  // rows and categories as the server now has them, ids included. The page
+  // component is reused across /builder/:id, so if the owner has moved to
+  // another deck meanwhile nothing is installed and null comes back.
+  async function reloadDeckCardsFromServer(forDeckId) {
+    const [rows, categories] = await Promise.all([fetchDeckCards(forDeckId), fetchDeckCategories(forDeckId)])
     const enriched = await enrichDeckCardsWithMetadata(rows)
+    replaceDeckCards(forDeckId, enriched).catch(() => {})
+    if (openDeckIdRef.current !== forDeckId) return null
     deckCategoriesRef.current = categories
     setDeckCategories(categories)
     deckCardsRef.current = enriched
     setDeckCards(enriched)
-    replaceDeckCards(deckId, enriched).catch(() => {})
     return enriched
   }
 
@@ -2312,11 +2315,13 @@ export default function DeckBuilderPage() {
       target,
     })
     logDeckChange(deckId, user.id, 'Tune', `${result.summary}, applied to this deck`)
+    if (openDeckIdRef.current !== deckId) return
     setShowBuildAssistant(false)
     setAssistantTune(false)
     let rows
     try {
-      rows = await reloadDeckCardsFromServer()
+      rows = await reloadDeckCardsFromServer(deckId)
+      if (!rows) return
     } catch (err) {
       console.error('[DeckBuilder] reload after tune failed:', err)
       showToast('The tune was applied, but the deck couldn’t reload. Refresh the page to see it.', { tone: 'error', duration: 6000 })
@@ -2342,14 +2347,21 @@ export default function DeckBuilderPage() {
   async function handleUndoTune() {
     if (!deckId || !user?.id || tuneUndoBusyRef.current) return
     tuneUndoBusyRef.current = true
+    const forDeck = deckId
     try {
       assertOnline('You’re offline. Undoing a tune needs a connection.')
       await flushPendingQtyWrites()
-      const res = await undoLastTune(deckId)
+      const before = new Set(deckCardsRef.current.map(dc => dc.id))
+      const res = await undoLastTune(forDeck)
+      logDeckChange(forDeck, user.id, 'Tune', `Undid ${res.summary || 'the last tune'}`)
+      if (openDeckIdRef.current !== forDeck) return
       setTuneUndo(null)
-      logDeckChange(deckId, user.id, 'Tune', `Undid ${res.summary || 'the last tune'}`)
       try {
-        await reloadDeckCardsFromServer()
+        const rows = await reloadDeckCardsFromServer(forDeck)
+        if (!rows) return
+        // Rows the tune had removed come back; their allocation badges were
+        // never loaded on this page.
+        queueOwnershipRefreshForRows(rows.filter(r => !before.has(r.id)))
       } catch (err) {
         console.error('[DeckBuilder] reload after tune undo failed:', err)
         showToast('The tune was undone, but the deck couldn’t reload. Refresh the page to see it.', { tone: 'error', duration: 6000 })
@@ -2357,7 +2369,7 @@ export default function DeckBuilderPage() {
       }
       showToast('Tune undone. The deck is back as it was.', { tone: 'info' })
     } catch (err) {
-      setTuneUndo(null)
+      if (openDeckIdRef.current === forDeck) setTuneUndo(null)
       showToast(err?.message || 'Undoing the tune failed.', { tone: 'error', duration: 5000 })
     } finally {
       tuneUndoBusyRef.current = false
