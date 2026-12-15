@@ -172,6 +172,47 @@ function cursorWithOverlap(cursor) {
 // since every row requires a per-row join against card_prints). Reads/writes
 // through IDB and returns the merged full list — same contract as a full
 // fetch, callers don't need to know it's incremental under the hood.
+// Columns every owned_cards_view row carries (null or not) but that the
+// partial projections some screens read do not. Before 2026-12 the deck
+// placement snapshot wrote such projections over full cached rows, and the
+// cursor sync below never rewrites a row whose updated_at hasn't moved, so a
+// damaged row stayed damaged. The key check finds them; a value of null is fine.
+const FULL_CARD_KEYS = ['condition', 'language', 'purchase_price']
+export const CARD_REPAIR_LIMIT = 2000
+
+export function isIncompleteCachedCard(row) {
+  if (!row || typeof row !== 'object') return false
+  return FULL_CARD_KEYS.some(key => !(key in row))
+}
+
+// Refetch incomplete cached rows by id. Bounded per sync, so a large damaged
+// cache heals over a few loads instead of in one burst. Never moves the
+// cursor, and a failure only logs: the rows are still usable for first paint.
+async function repairIncompleteCards(userId, localCards, skipIds) {
+  const ids = []
+  for (const row of localCards) {
+    if (ids.length >= CARD_REPAIR_LIMIT) break
+    if (!skipIds.has(row.id) && isIncompleteCachedCard(row)) ids.push(row.id)
+  }
+  if (!ids.length) return 0
+  try {
+    const fetched = []
+    for (const batch of chunkIds(ids)) {
+      const { data, error } = await sb.from('owned_cards_view')
+        .select('*')
+        .eq('user_id', userId)
+        .in('id', batch)
+      if (error) throw error
+      if (data?.length) fetched.push(...data)
+    }
+    await putCards(fetched)
+    return fetched.length
+  } catch (err) {
+    console.warn('[collection] could not repair incomplete cached cards:', err?.message || err)
+    return 0
+  }
+}
+
 export async function syncOwnedCards(userId) {
   const cursor = await getMeta(cardsSyncCursorKey(userId))
 
@@ -194,6 +235,8 @@ export async function syncOwnedCards(userId) {
     fetchOwnedCardCount(userId),
   ])
   await putCards(changed)
+  const changedIds = new Set(changed.map(row => row.id))
+  await repairIncompleteCards(userId, localCards, changedIds)
 
   // The id scan pages the whole collection — a round trip per 1000 cards on
   // every sync, which dominated Home's load for a large collection. The count

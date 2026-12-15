@@ -2,7 +2,7 @@
 // polyfilled globals.
 import 'fake-indexeddb/auto'
 import { describe, it, expect } from 'vitest'
-import { getMeta, setMeta, getDeckCards, putDeckCards, replaceDeckCards, deleteDeckCardsLocal, _simulateExternalConnectionClose } from './db'
+import { getMeta, setMeta, getCardsByIds, getLocalFolders, putCards, putFolders, mergeCardsIfPresent, mergeFolders, getDeckCards, putDeckCards, replaceDeckCards, deleteDeckCardsLocal, _simulateExternalConnectionClose } from './db'
 
 describe('IDB connection recovery', () => {
   it('reads and writes through the meta store', async () => {
@@ -95,5 +95,40 @@ describe('replaceDeckCards', () => {
     await putDeckCards([{ id: 'dc-x', deck_id: deckId, name: 'Removed' }])
     await replaceDeckCards(deckId, [])
     expect(await getDeckCards(deckId)).toEqual([])
+  })
+})
+
+// Placement snapshots read ~15 columns of owned_cards_view. They used to be
+// written back with a whole-record put, which stripped condition, language and
+// purchase_price from the cached card — and the cursor sync never rewrites a
+// row whose updated_at is unchanged, so the damage stayed.
+describe('mergeCardsIfPresent', () => {
+  it('keeps the cached columns a partial projection lacks', async () => {
+    await putCards([{ id: 'm1', user_id: 'u-merge', name: 'Sol Ring', qty: 1, condition: 'near_mint', language: 'en', purchase_price: 1.5 }])
+
+    await mergeCardsIfPresent([{ id: 'm1', user_id: 'u-merge', name: 'Sol Ring', qty: 2 }])
+
+    const [row] = await getCardsByIds(['m1'])
+    expect(row).toMatchObject({ qty: 2, condition: 'near_mint', language: 'en', purchase_price: 1.5 })
+  })
+
+  it('never inserts a card the cache does not hold', async () => {
+    await mergeCardsIfPresent([{ id: 'm-new', user_id: 'u-merge', name: 'Forest', qty: 1 }])
+    expect(await getCardsByIds(['m-new'])).toEqual([])
+  })
+})
+
+describe('mergeFolders', () => {
+  it('keeps cached folder columns and inserts folders the cache lacks', async () => {
+    await putFolders([{ id: 'f1', user_id: 'u-mf', name: 'Old', type: 'deck', description: '{}', updated_at: '2026-01-01T00:00:00Z' }])
+
+    await mergeFolders([
+      { id: 'f1', user_id: 'u-mf', name: 'New', type: 'deck', description: '{}' },
+      { id: 'f2', user_id: 'u-mf', name: 'Binder', type: 'binder', description: null },
+    ])
+
+    const byId = Object.fromEntries((await getLocalFolders('u-mf')).map(f => [f.id, f]))
+    expect(byId.f1).toMatchObject({ name: 'New', updated_at: '2026-01-01T00:00:00Z' })
+    expect(byId.f2).toMatchObject({ name: 'Binder' })
   })
 })

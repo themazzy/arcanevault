@@ -10,6 +10,7 @@ import CardImg from '../CardImg'
 import { useCombosFetch } from '../../hooks/useCombosFetch'
 import { useSettings } from '../SettingsContext'
 import { fetchEdhrecCommander, fetchRecommendationMetadataByNames, fetchCardsByScryfallIds, fetchRecommenderRecs, getCardImageUri } from '../../lib/deckBuilderApi'
+import { createOwnedPrintingCandidateSession } from '../../lib/deckPlacementData'
 import { PHASE, createAutoFillProgress, planAutoFillPhases } from '../../lib/autoFillProgress'
 import { cardImageUrl, tileArt } from './buildAssistantTiles'
 import { resolveDisplayPrintings } from './buildAssistantPricing'
@@ -625,7 +626,15 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
   // Names owned overall but with every copy allocated to another collection
   // deck — excluded from the owned pool, badged on suggestion tiles instead.
   const [inOtherDeckNames, setInOtherDeckNames] = useState(() => new Set())
-  const metaFetchedRef = useRef(false) // owned-card oracle-text backfill ran for this commander
+  const metaFetchedRef = useRef(false) // owned-card oracle-text backfill settled for this commander
+  // Scryfall ids the backfill already asked for (found or not), so a run the
+  // plan cancelled halfway resumes instead of refetching or giving up.
+  const metaAttemptedRef = useRef(new Set())
+  // The running Auto Build's owned-printing lookup: every pass of one run
+  // shares it, so the user's placements are read once per run, not per pass.
+  const runOwnedLookupRef = useRef(null)
+  // Enriched metadata is in dataRef but no plan has been built from it yet.
+  const metaReplanPendingRef = useRef(false)
   const selectedThemeRef = useRef('')  // latest theme, read by the async backfill to avoid a stale-closure revert
   const targetBracketRef = useRef(null) // latest target bracket, read by the async re-plans (same stale-closure guard)
 
@@ -758,6 +767,8 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
         setSelectedTheme('')
         selectedThemeRef.current = ''
         metaFetchedRef.current = false
+        metaAttemptedRef.current = new Set()
+        metaReplanPendingRef.current = false
         const [owned, prints, cache, edhrec, gcNames, folders] = await Promise.all([
           getLocalCards(userId),
           getLocalCardPrints().catch(() => []),
@@ -1366,16 +1377,25 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
   // and fall back to Scryfall (by exact scryfall_id, preserving the printing)
   // only for the residual it can't supply. Merged into the shared sfById map,
   // then we re-plan. Progressive enhancement: the first plan renders instantly
-  // from cache, this corrects it shortly after. Runs once per commander.
+  // from cache, this corrects it shortly after. Settles once per commander.
+  //
+  // The effect re-runs on every plan change, and a change cancels the run in
+  // flight. It used to mark itself done before fetching, so a plan change mid-
+  // fetch (a theme pick, the recommender landing) dropped the enrichment for
+  // good and left owned cards stuck in Synergy. Now fetched metadata is kept in
+  // dataRef even when cancelled, attempted ids are remembered, and the run only
+  // counts as settled once a plan was built from the enriched data.
   useEffect(() => {
     const d = dataRef.current
     if (!plan || !d || !commander?.name || metaFetchedRef.current) return
+    const attempted = metaAttemptedRef.current
     const identity = (commander.color_identity || []).filter(c => 'WUBRG'.includes(c))
     const ids = []
     const seen = new Set()
     for (const c of d.ownedNorm || []) {
       const sid = c?.scryfall_id
       if (!sid || seen.has(sid)) continue
+      if (attempted.has(sid)) continue
       const entry = d.sfById[sid]
       if (entry?.oracle_text) continue // already have oracle text → classifiable
       const colors = entry?.color_identity || c?.color_identity || []
@@ -1391,39 +1411,57 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
     for (const dc of deckCards || []) {
       if (dc?.is_commander) continue
       const sid = dc?.scryfall_id
-      if (!sid || seen.has(sid)) continue
+      if (!sid || seen.has(sid) || attempted.has(sid)) continue
       if (d.sfById[sid]?.oracle_text) continue
       seen.add(sid)
       ids.push(sid)
     }
-    metaFetchedRef.current = true
-    if (!ids.length) return
+    if (!ids.length && !metaReplanPendingRef.current) {
+      metaFetchedRef.current = true
+      return
+    }
     let cancelled = false
     ;(async () => {
-      const merged = { ...d.sfById }
-      let enrichedAny = false
-      // 1) Supabase card_prints first (our DB, no rate limit, has oracle text).
-      const stillMissing = []
-      try {
-        const printRows = await fetchCardPrintsByScryfallIds(ids)
-        for (const sid of ids) {
-          const row = printRows.get(sid)
-          const entry = row ? cardPrintRowToSfEntry(row) : null
-          if (entry) { merged[sid] = overlayNonNull(merged[sid], entry); enrichedAny = true }
-          if (!entry || entry.oracle_text == null) stillMissing.push(sid)
+      if (ids.length) {
+        const fetched = {} // only the entries this run enriched
+        let enrichedAny = false
+        // 1) Supabase card_prints first (our DB, no rate limit, has oracle text).
+        const stillMissing = []
+        try {
+          const printRows = await fetchCardPrintsByScryfallIds(ids)
+          for (const sid of ids) {
+            const row = printRows.get(sid)
+            const entry = row ? cardPrintRowToSfEntry(row) : null
+            if (entry) { fetched[sid] = overlayNonNull(d.sfById[sid], entry); enrichedAny = true }
+            if (!entry || entry.oracle_text == null) stillMissing.push(sid)
+          }
+        } catch {
+          stillMissing.push(...ids)
         }
-      } catch {
-        stillMissing.push(...ids)
-      }
-      // 2) Scryfall fallback only for what card_prints couldn't supply.
-      if (stillMissing.length) {
-        const cards = await fetchCardsByScryfallIds(stillMissing.slice(0, 500)).catch(() => [])
-        for (const sf of cards) {
-          if (sf?.id) { merged[sf.id] = overlayNonNull(merged[sf.id], sf); enrichedAny = true }
+        // 2) Scryfall fallback only for what card_prints couldn't supply.
+        if (stillMissing.length) {
+          const cards = await fetchCardsByScryfallIds(stillMissing.slice(0, 500)).catch(() => [])
+          for (const sf of cards) {
+            if (sf?.id) { fetched[sf.id] = overlayNonNull(fetched[sf.id] ?? d.sfById[sf.id], sf); enrichedAny = true }
+          }
+        }
+        // Keep what was fetched even if the plan moved on meanwhile: it is
+        // data, not a plan, and rebuildPlan reads dataRef too. A commander
+        // switch replaces dataRef, so this never leaks into another deck.
+        for (const sid of ids) attempted.add(sid)
+        if (enrichedAny) {
+          d.sfById = { ...d.sfById, ...fetched }
+          metaReplanPendingRef.current = true
         }
       }
-      if (cancelled || !enrichedAny) return
-      d.sfById = merged
+      // A newer plan cancelled this run; the effect runs again for it and
+      // re-plans from the metadata kept above.
+      if (cancelled) return
+      if (!metaReplanPendingRef.current) {
+        metaFetchedRef.current = true
+        return
+      }
+      const merged = d.sfById
       setSfMap(merged)
       // Re-plan with the enriched metadata, reading the *live* theme from the
       // ref (not the stale closure) so a theme picked during the fetch isn't
@@ -1444,13 +1482,22 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
       const edhrec = await fetchEdhrecCommander(
         commander.name, 'commander', { themeSlug: theme || '', partnerName: commander.partnerName || '' },
       ).catch(() => null)
-      // Bail if the user switched themes again while we were fetching EDHREC —
-      // rebuildPlan owns the plan for the newer selection.
-      if (cancelled || selectedThemeRef.current !== theme) return
+      if (cancelled) return
+      // The user switched themes again while we were fetching EDHREC —
+      // rebuildPlan owns the plan for the newer selection, and it reads the
+      // enriched dataRef, so the backfill is settled either way.
+      if (selectedThemeRef.current !== theme) {
+        metaReplanPendingRef.current = false
+        metaFetchedRef.current = true
+        return
+      }
       setCurveTarget(planTargetAvgCmc(edhrec, theme))
       const enriched = await enrichPlanWithEdhrec(base, async () => edhrec, fetchUpgradeMeta)
       const withRecs = await mergeRecommender(enriched, deckCards)
-      if (!cancelled && selectedThemeRef.current === theme) setPlan(withRecs)
+      if (cancelled) return
+      metaReplanPendingRef.current = false
+      metaFetchedRef.current = true
+      if (selectedThemeRef.current === theme) setPlan(withRecs)
     })()
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1994,11 +2041,17 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
         return fitsBracketTotals(targetBracket, totals, newNames.map(name => factsOf(candidateByName(name) || { name })))
       },
       analyzeCutFn: runCutAnalysis,
-      addCards: onAddCards,
+      addCards: runAddCards,
       removeCards: onRemoveCards,
     })
     markAdded(pass.comboRows)
     return pass
+  }
+
+  // The bulk add, bound to the running Auto Build's shared owned lookup.
+  function runAddCards(items, opts = {}) {
+    const ownedLookup = runOwnedLookupRef.current
+    return onAddCards(items, ownedLookup ? { ...opts, ownedLookup } : opts)
   }
 
   // Fold rows a pass added into the session "added" set so their tiles flip.
@@ -2082,7 +2135,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
         return ok
       },
       analyzeCutFn: runCutAnalysis,
-      addCards: onAddCards,
+      addCards: runAddCards,
       removeCards: onRemoveCards,
       maxAdd: activeCfg.engineMaxAdd,
     })
@@ -2267,9 +2320,10 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
       }))
       setAutoFilling({ total: picks.length, bulk: true })
       emitProgress(progressRef.current.beginPhase(PHASE.fill))
+      runOwnedLookupRef.current = userId ? createOwnedPrintingCandidateSession(userId) : null
       try {
         const items = toAutomaticDeckPrintingRequests(picks.map(p => p.cand))
-        const res = await onAddCards(items, {
+        const res = await runAddCards(items, {
           onProgress: (step, steps) => emitProgress(progressRef.current?.phaseStep(step, steps)),
         })
         emitProgress(progressRef.current?.completePhase())
@@ -2289,6 +2343,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
           : `Could not verify card printings: ${err?.message || 'network error'}`)
         setAutoFillResult({ added: 0, basics: 0, left: 0, addedCardIds: [], basicCounts: null })
       } finally {
+        runOwnedLookupRef.current = null
         setAutoFilling(null)
         setAutoFillProgress(null)
         progressRef.current = null

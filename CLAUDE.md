@@ -205,6 +205,8 @@ User action
 
 **Owned-card sync:** `syncOwnedCards(userId)` in `src/lib/collectionFetchers.js` persists the per-user IDB cursor `cards_synced_at:<userId>`. The first sync loads the full `owned_cards_view`; later syncs fetch only rows with a newer `updated_at`, then compare against a cheap ID-only `cards` query to catch hard deletes. Preserve this cursor and delete-detection behavior when changing card sync.
 
+**Never `putCards`/`putFolders` a partial projection.** Those are whole-record puts, and the cursor sync never rewrites a row whose `updated_at` hasn't moved, so a projection written over a full cached card (no `condition`, `language`, `purchase_price`) stayed that way — which is what the deck placement snapshot did until 2026-12. Scoped reads merge instead: `mergeCardsIfPresent` (cached ids only) and `mergeFolders` in `db.js`. Each incremental sync also refetches up to `CARD_REPAIR_LIMIT` (2000) cached rows missing one of those keys, by id, without moving the cursor (`isIncompleteCachedCard`).
+
 **React Query layer:** Collection data loading is migrated to **TanStack React Query** (`@tanstack/react-query`). The `queryClient` is in `src/lib/queryClient.js` (staleTime 5 min, gcTime 30 min, networkMode `offlineFirst`). On startup, `hydrateCollectionQueriesFromIdb()` from `src/lib/idbQueryBridge.js` seeds the cache from IDB so the first render is instant. Query keys: `['cards', userId]`, `['folders', userId]`. Pages that previously read IDB directly may now use `useQuery` hooks backed by `src/lib/collectionFetchers.js`.
 
 **Key gotcha:** Never use Supabase's nested `select('folder_cards(cards(*))')` — it requires FK relationships configured in PostgREST and silently returns empty. Always do flat queries and join in memory.
