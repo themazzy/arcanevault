@@ -95,14 +95,33 @@ export async function setLinkedDeckVisibility(deckId, isPublic) {
   return data
 }
 
-export async function setLinkedDeckBracket(deckId, bracket, manual = false) {
-  const { data, error } = await sb.rpc('set_linked_deck_bracket', {
+// December 2026 bracket state (deck_bracket_state). One call writes both
+// halves of a linked pair and mirrors the effective value (declared ?? estimate)
+// into each description, so list views keep reading `bracket`.
+//   op: 'estimate' | 'declare' | 'auto' | 'clear'
+// Returns { deck_id, state, deck_meta, counterpart_id, changed }.
+export async function setDeckBracketState(deckId, op, value = null, rulesVersion = null) {
+  const { data, error } = await sb.rpc('set_deck_bracket_state', {
     p_deck_id: deckId,
-    p_bracket: bracket ?? null,
-    p_manual: !!manual,
+    p_op: op,
+    p_value: value ?? null,
+    p_rules_version: rulesVersion ?? null,
   })
   if (error) throw error
   return data
+}
+
+// The stored state rows for a deck and (optionally) its linked counterpart.
+// Owner-only by RLS; a guest or a missing row just yields [].
+export async function fetchDeckBracketStates(folderIds) {
+  const ids = [...new Set((folderIds || []).filter(Boolean))]
+  if (!ids.length) return []
+  const { data, error } = await sb
+    .from('deck_bracket_state')
+    .select('folder_id, rules_version, estimate, declared, legacy_bracket, legacy_reviewed_at')
+    .in('folder_id', ids)
+  if (error) throw error
+  return data || []
 }
 
 /**

@@ -333,3 +333,28 @@
 .moreBtn:hover {
   color: var(--text);
 }
+
+.legacySection {
+  border-top-color: var(--orange);
+}
+
+.legacyText {
+  font-size: 0.76rem;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+
+.legacyKeepBtn {
+  margin-top: 6px;
+  background: none;
+  border: 1px solid var(--s-border2);
+  border-radius: 4px;
+  padding: 5px 10px;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.legacyKeepBtn:hover {
+  color: var(--text);
+}

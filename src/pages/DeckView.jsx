@@ -22,7 +22,7 @@ import { BuilderIcon, CheckIcon, ChevronDownIcon, GridViewIcon, SearchIcon, Sort
 import BRAND_MARK from '../icons/DeckLoom_logo.png'
 import Markdown, { extractHeadings } from '../lib/miniMarkdown.jsx'
 import { DeckLikeButton, DeckComments } from '../components/community/DeckSocial'
-import { deckBracketBadge } from '../lib/commanderBracket'
+import { deckBracketBadge, resolveBracketChoice } from '../lib/commanderBracket'
 import { scryfallCardDetailUrls } from '../lib/cardDetailUrls'
 import { useComboCardImage } from '../hooks/useComboCardImage'
 import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
@@ -380,7 +380,9 @@ export default function DeckViewPage() {
 
       setDeck(folder)
       setDeckMeta(meta)
-      setStatsBracketOverride(meta.bracketManual ? (meta.bracket ?? null) : null)
+      // Only a choice stamped with the current rules counts as declared; an
+      // older manual number is a legacy marker the owner reviews in the builder.
+      setStatsBracketOverride(resolveBracketChoice(null, meta).declared)
 
       // Fetch creator nickname via security-definer RPC (bypasses user_settings RLS)
       sb.rpc('get_user_nickname', { p_user_id: folder.user_id })

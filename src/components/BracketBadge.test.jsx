@@ -117,4 +117,23 @@ describe('BracketBadge', () => {
     fireEvent.click(screen.getByRole('button', { name: /unlimited/i }))
     expect(screen.getByText('Game Changers').textContent).toBe('Game Changers1')
   })
+
+  it('shows an unreviewed pre-December choice with its old label, and keeps the estimate on request', () => {
+    const onOverride = vi.fn()
+    render(<BracketBadge analysis={{ ...analysis, bracket: 3 }} bracket={3} legacy={4} onOverride={onOverride} />)
+
+    const pill = screen.getByRole('button', { name: /clash/i })
+    expect(pill.textContent).toContain('review')
+    fireEvent.click(pill)
+    expect(screen.getByText(/Legacy B4 Optimized/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /keep the estimate \(bracket 3\)/i }))
+    expect(onOverride).toHaveBeenCalledWith(null)
+  })
+
+  it('shows the legacy note read-only when the viewer cannot choose', () => {
+    render(<BracketBadge analysis={analysis} bracket={2} legacy={5} />)
+    fireEvent.click(screen.getByRole('button', { name: /battlecruiser/i }))
+    expect(screen.getByText(/Legacy B5 cEDH/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /keep the estimate/i })).toBeNull()
+  })
 })

@@ -5,7 +5,7 @@ import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
 import { Button, ConfirmModal, Modal, EmptyState, SectionHeader, ResponsiveMenu, SearchInput } from '../components/UI'
 import { parseDeckMeta, serializeDeckMeta, FORMATS } from '../lib/deckBuilderApi'
-import { unlinkPairedDeck, patchDeckMeta, setLinkedDeckVisibility, renameFolder } from '../lib/deckSync'
+import { unlinkPairedDeck, patchDeckMeta, setLinkedDeckVisibility, renameFolder, setDeckBracketState } from '../lib/deckSync'
 import { useDeckArts, enrichDecksWithCommanderArt } from '../lib/deckArt'
 import { fetchTrendingDeckRows } from '../lib/trendingDecks'
 import styles from './Builder.module.css'
@@ -20,7 +20,7 @@ import {
 } from '../icons'
 import { GuidedCommanderPicker } from '../components/deckBuilder/GuidedCommanderPicker'
 import GuidedBuildOverlay from '../components/deckBuilder/GuidedBuildOverlay'
-import { resolveBracketBadge, analyzeBracket, fetchGameChangerNames, computeBracketMetaPatch, BRACKET_LABELS } from '../lib/commanderBracket'
+import { resolveBracketBadge, analyzeBracket, fetchGameChangerNames, BRACKET_LABELS, BRACKET_RULES_ID } from '../lib/commanderBracket'
 import {
   EMPTY_DECK_INDEX_FILTERS, DECK_INDEX_SORTS, COLOR_MODE_LABELS, COLOR_MATCH_MODES,
   TAG_MODE_LABELS, COMPLETION_LABELS,
@@ -72,6 +72,10 @@ function plainPreview(md) {
 // Truncate a tag list to a rough character budget so it fits within
 // the fixed-height tile. Appends a '…' chip if any tags were dropped.
 const TAG_CHAR_BUDGET = 64
+
+// Decks re-estimated per visit to "My Decks" (see backfillMissingBrackets).
+const BRACKET_BACKFILL_PER_VISIT = 25
+
 function clampTags(tags) {
   if (!Array.isArray(tags) || tags.length === 0) return []
   const out = []
@@ -785,31 +789,45 @@ export default function BuilderPage() {
     backfillMissingBrackets(withArt)
   }
 
-  // One-time-per-deck bracket estimate for decks that existed before bracket
-  // persistence shipped (or were never opened in Builder since). Runs quietly
-  // in the background so "My Decks" tiles show a pill without the user having
-  // to open every deck once. Skips anything that already has a stored value.
+  // Background bracket estimate for decks with no stored value, or with a
+  // value not stamped with the current rules (BRACKET_RULES_ID), so "My
+  // Decks" tiles show a December pill without the user opening every deck.
+  // A bracket the owner declared under the current rules is never touched; a
+  // pre-December manual choice keeps its legacy marker in deck_bracket_state
+  // (the RPC never writes `declared` on an estimate). Capped per visit so a
+  // 100-deck account spreads the card fetches over a few visits.
   async function backfillMissingBrackets(deckList) {
     if (backfillRunningRef.current) return
     const targets = (deckList || []).filter(d => {
       const fmt = FORMATS.find(f => f.id === (d.__meta.format || 'commander'))
-      return fmt?.isEDH && d.__meta.bracket == null
-    })
+      if (!fmt?.isEDH) return false
+      if (d.__meta.bracket == null) return true
+      // Anything not stamped with the current rules: an automatic value from
+      // older rules, or an unstamped manual pick (a restored backup, or a tab
+      // on an older bundle). For the latter the RPC seeds a legacy marker from
+      // the description, so the pick is kept for the owner to review.
+      return d.__meta.bracketRules !== BRACKET_RULES_ID
+    }).slice(0, BRACKET_BACKFILL_PER_VISIT)
     if (!targets.length) return
     backfillRunningRef.current = true
     try {
       const gameChangerNames = await fetchGameChangerNames()
       for (const deck of targets) {
         try {
-          const cardList = deck.type === 'deck'
-            ? await fetchDeckAllocations(deck.id)
-            : await fetchDeckCards(deck.id)
+          // A linked collection deck is estimated from its builder half, the
+          // same list DeckBuilder estimates, so the pair agrees.
+          const linkedBuilderId = deck.type === 'deck' ? deck.__meta.linked_builder_id : null
+          const cardList = linkedBuilderId
+            ? await fetchDeckCards(linkedBuilderId)
+            : deck.type === 'deck'
+              ? await fetchDeckAllocations(deck.id)
+              : await fetchDeckCards(deck.id)
           const sfMap = cardList.length ? await loadCardMapWithSharedPrices(cardList, { requireOracle: true }) : {}
           const normalized = normalizeDeckBuilderCards(cardList, sfMap)
           const { bracket } = analyzeBracket({ cards: normalized, gameChangerNames })
-          const nextMeta = computeBracketMetaPatch(deck.__meta, bracket, false)
-          if (!nextMeta) continue
-          const persisted = await patchDeckMeta(deck.id, deck.__meta, nextMeta)
+          const result = await setDeckBracketState(deck.id, 'estimate', bracket, BRACKET_RULES_ID)
+          const persisted = result?.deck_meta
+          if (!persisted) continue
           setDecks(prev => prev.map(d => d.id === deck.id ? { ...d, description: serializeDeckMeta(persisted), __meta: persisted } : d))
         } catch (err) {
           console.warn('[Builder] bracket backfill failed for deck', deck.id, err)

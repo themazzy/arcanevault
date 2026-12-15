@@ -36,7 +36,7 @@ import { CardDetail } from '../components/CardComponents'
 import DeckWarningPanel from '../components/deckBuilder/DeckWarningPanel'
 import DeckStats, { normalizeDeckBuilderCards, CAT_COLORS, CAT_ORDER } from '../components/DeckStats'
 import BracketBadge from '../components/BracketBadge'
-import { analyzeBracket, fetchGameChangerNames, computeBracketMetaPatch } from '../lib/commanderBracket'
+import { analyzeBracket, fetchGameChangerNames, resolveBracketChoice, bracketEstimateNeedsWrite, withPendingLegacyBracket, BRACKET_RULES_ID } from '../lib/commanderBracket'
 import { getScryfallKey, formatPrice, getPrice } from '../lib/scryfall'
 import { getCardCategoryFromCard, isTypeFallbackCategory } from '../lib/cardCategory'
 import { pickPrintingForMode, PRINTING_MODES } from '../lib/printingOptimize'
@@ -74,7 +74,8 @@ import {
   patchDeckMeta,
   persistLinkedSyncSnapshot,
   renameFolder,
-  setLinkedDeckBracket,
+  fetchDeckBracketStates,
+  setDeckBracketState,
   setLinkedDeckVisibility,
   reconcileCleanPair,
   summarizeSyncDiff,
@@ -936,7 +937,26 @@ export default function DeckBuilderPage() {
 
   // Right panel tabs: 'deck' | 'stats' | 'combos'
   const [rightTab,            setRightTab]            = useState('deck')
-  const [statsBracketOverride, setStatsBracketOverride] = useState(null)
+  // This deck's deck_bracket_state row (null = none yet). `loaded` gates the
+  // estimate write so it never runs on a guess before the row has been read.
+  const [bracketState, setBracketState] = useState(null)
+  const [bracketStateLoaded, setBracketStateLoaded] = useState(false)
+  // Owner choices in flight. The estimate write waits for them, so its answer
+  // (read before the choice landed) can never overwrite the optimistic choice.
+  const bracketChoicePendingRef = useRef(0)
+  // Owner choices run one at a time, in click order, so the server always ends
+  // on the last pick. Only the newest choice may touch local state: an older
+  // answer arriving later would otherwise put back a superseded bracket.
+  const bracketChoiceChainRef = useRef(Promise.resolve())
+  const bracketChoiceSeqRef = useRef(0)
+  // Last state the server confirmed while choices are in flight: what a failed
+  // newest choice rolls back to (the optimistic state of an earlier click may
+  // never have been saved).
+  const bracketChoiceBaseRef = useRef({ deckId: null, state: null, deckMeta: null })
+  // The route reuses this component across /builder/:id changes, so an answer
+  // for the previous deck must not land on the next one.
+  const bracketDeckIdRef = useRef(deckId)
+  bracketDeckIdRef.current = deckId
   const [deckGameResults,        setDeckGameResults]        = useState([])
   const [deckGameResultsLoading, setDeckGameResultsLoading] = useState(false)
   const [deckGameResultsLoaded,  setDeckGameResultsLoaded]  = useState(false)
@@ -1320,6 +1340,7 @@ export default function DeckBuilderPage() {
       setLoading(true)
       setOwnershipReady(false)
       setDeckHydrated(false)
+      setBracketStateLoaded(false)
 
       // Seed the first paint from the last sync. putDeckCards has always
       // written this store and nothing ever read it, so every deck open sat on
@@ -1372,6 +1393,9 @@ export default function DeckBuilderPage() {
         const folderPromise     = sb.from('folders').select('*').eq('id', deckId).single()
         const categoriesPromise = fetchDeckCategories(deckId).then(rows => rows, () => [])
         const cardsPromise      = fetchDeckCards(deckId).then(rows => ({ rows }), err => ({ err }))
+        // A failed read resolves to null: the choice then falls back to the
+        // description mirror, and the server-side write still sees the real row.
+        const bracketStatePromise = fetchDeckBracketStates([deckId]).then(rows => rows[0] || null, () => null)
 
         // Load deck folder
         const { data: folder, error } = await folderPromise
@@ -1401,7 +1425,11 @@ export default function DeckBuilderPage() {
         setDeckName(folder.name)
         setCmdDescription(meta.deckDescription || '')
         setCmdTags(meta.tags || [])
-        setStatsBracketOverride(meta.bracketManual ? (meta.bracket ?? null) : null)
+        const bracketRow = await bracketStatePromise
+        if (!ignore) {
+          setBracketState(bracketRow)
+          setBracketStateLoaded(true)
+        }
         const categoryRows = await categoriesPromise
         if (!ignore) setDeckCategories(categoryRows)
 
@@ -1681,23 +1709,78 @@ export default function DeckBuilderPage() {
     })
   }, [isEDH, normalizedStatsCards, gameChangerNames, combosFetched, comboNameLists])
 
+  const bracketChoice = useMemo(() => resolveBracketChoice(bracketState, deckMeta), [bracketState, deckMeta])
+  const statsBracketOverride = bracketChoice.declared
   const effectiveBracket = statsBracketOverride ?? bracketAnalysis?.bracket ?? 1
 
-  // Persist the effective bracket to the deck's meta blob so list/browser views
-  // (Builder.jsx tiles, DeckBrowser) can show a pill without re-fetching every
-  // deck's cards and re-running analyzeBracket just to render a list.
+  // Persist the estimate to deck_bracket_state. The RPC mirrors the effective
+  // bracket (declared ?? estimate) into both halves of a linked pair's
+  // description, so list/browser views (Builder.jsx tiles, DeckBrowser) show a
+  // pill without re-fetching every deck's cards just to render a list.
   useEffect(() => {
-    // Do not persist the default empty-deck analysis during the initial load.
-    // Besides being view-only work, that race could overwrite a stored manual
-    // bracket before the folder metadata and cards had arrived.
-    if (!deckId || loading || !deck || !isEDH || !bracketAnalysis) return
-    const nextMeta = computeBracketMetaPatch(deckMetaRef.current, effectiveBracket, statsBracketOverride != null)
-    if (!nextMeta) return
-    applyLocalDeckMeta(nextMeta)
-    setLinkedDeckBracket(deckId, effectiveBracket, statsBracketOverride != null)
-      .then(result => applyLocalDeckMeta(result?.deck_meta || nextMeta))
-      .catch(err => console.warn('[DeckBuilder] bracket metadata save failed:', err))
-  }, [deckId, loading, deck, isEDH, bracketAnalysis, effectiveBracket, statsBracketOverride])
+    // Do not persist the default empty-deck analysis during the initial load,
+    // nor before the stored row has been read.
+    if (!deckId || loading || !deck || !isEDH || !bracketAnalysis || !bracketStateLoaded) return
+    if (bracketChoicePendingRef.current > 0) return
+    const estimate = bracketAnalysis.bracket
+    if (!bracketEstimateNeedsWrite(bracketState, deckMetaRef.current, estimate)) return
+    let active = true
+    setDeckBracketState(deckId, 'estimate', estimate, BRACKET_RULES_ID)
+      .then(result => {
+        if (!active || !result) return
+        if (result.state) setBracketState(result.state)
+        if (result.deck_meta) applyLocalDeckMeta(result.deck_meta)
+      })
+      .catch(err => console.warn('[DeckBuilder] bracket estimate save failed:', err))
+    return () => { active = false }
+  }, [deckId, loading, deck, isEDH, bracketAnalysis, bracketState, bracketStateLoaded])
+
+  // Owner declares a bracket (n) or returns to Auto (null). Either one also
+  // marks a pre-December legacy choice as reviewed.
+  const handleBracketChoice = useCallback((n) => {
+    if (bracketChoicePendingRef.current === 0 || bracketChoiceBaseRef.current.deckId !== deckId) {
+      bracketChoiceBaseRef.current = { deckId, state: bracketState, deckMeta: null }
+    }
+    setBracketState(prev => ({
+      ...(prev || {}),
+      declared: n,
+      legacy_reviewed_at: prev?.legacy_bracket != null && !prev?.legacy_reviewed_at
+        ? new Date().toISOString()
+        : prev?.legacy_reviewed_at ?? null,
+    }))
+    logDeckChange(deckId, user?.id, 'Bracket', n == null ? 'Reset to auto' : `Set to ${n}`)
+    const requestDeckId = deckId
+    const seq = ++bracketChoiceSeqRef.current
+    const isCurrent = () => bracketChoiceSeqRef.current === seq && bracketDeckIdRef.current === requestDeckId
+    bracketChoicePendingRef.current += 1
+    const run = bracketChoiceChainRef.current
+      .catch(() => {})
+      .then(() => setDeckBracketState(requestDeckId, n == null ? 'auto' : 'declare', n, BRACKET_RULES_ID))
+    bracketChoiceChainRef.current = run
+    run
+      .finally(() => { bracketChoicePendingRef.current -= 1 })
+      .then(result => {
+        if (bracketDeckIdRef.current !== requestDeckId) return
+        if (result?.state || result?.deck_meta) {
+          bracketChoiceBaseRef.current = {
+            deckId: requestDeckId,
+            state: result.state ?? bracketChoiceBaseRef.current.state,
+            deckMeta: result.deck_meta ?? bracketChoiceBaseRef.current.deckMeta,
+          }
+        }
+        if (!isCurrent()) return
+        if (result?.state) setBracketState(result.state)
+        if (result?.deck_meta) applyLocalDeckMeta(result.deck_meta)
+      })
+      .catch(err => {
+        console.warn('[DeckBuilder] bracket choice save failed:', err)
+        if (!isCurrent()) return
+        const base = bracketChoiceBaseRef.current
+        setBracketState(base.state)
+        if (base.deckMeta) applyLocalDeckMeta(base.deckMeta)
+        showToast('Could not save the bracket. Try again.', { tone: 'error' })
+      })
+  }, [bracketState, deckId, user?.id, showToast])
 
   // Auto-collapse format/commander section on mobile once commander is set
   useEffect(() => {
@@ -2063,7 +2146,7 @@ export default function DeckBuilderPage() {
     try {
       const now = new Date().toISOString()
       const copyName = await getNextCopyDeckName(user.id, deckName)
-      const copyMeta = makeDeckCopyMeta(deckMeta)
+      const copyMeta = withPendingLegacyBracket(makeDeckCopyMeta(deckMeta), bracketState)
       const { data: newDeck, error: deckError } = await sb.from('folders').insert({
         user_id: user.id,
         type: 'builder_deck',
@@ -2998,12 +3081,13 @@ export default function DeckBuilderPage() {
       delete newMeta.commanders
       delete newMeta.bracket
       delete newMeta.bracketManual
-      setStatsBracketOverride(null)
+      delete newMeta.bracketRules
+      setBracketState(null)
     }
     applyLocalDeckMeta(newMeta)
     if (!FORMATS.find(f => f.id === fmtId)?.isEDH) {
       const persisted = await persistMetaNow(newMeta, baseMeta)
-      const result = await setLinkedDeckBracket(deckId, null, false)
+      const result = await setDeckBracketState(deckId, 'clear')
       applyLocalDeckMeta(result?.deck_meta || persisted)
       return
     }
@@ -5224,7 +5308,7 @@ export default function DeckBuilderPage() {
           description: serializeDeckMeta({
             format: builderMeta.format || 'commander',
             ...(builderMeta.bracket != null
-              ? { bracket: builderMeta.bracket, bracketManual: !!builderMeta.bracketManual }
+              ? { bracket: builderMeta.bracket, bracketManual: !!builderMeta.bracketManual, ...(builderMeta.bracketRules ? { bracketRules: builderMeta.bracketRules } : {}) }
               : {}),
           }),
         })
@@ -6441,11 +6525,9 @@ export default function DeckBuilderPage() {
                         analysis={bracketAnalysis}
                         bracket={effectiveBracket}
                         isOverridden={statsBracketOverride != null}
+                        legacy={bracketChoice.legacy}
                         variant="onArt"
-                        onOverride={(n) => {
-                          setStatsBracketOverride(n)
-                          logDeckChange(deckId, user?.id, 'Bracket', n == null ? 'Reset to auto' : `Set to ${n}`)
-                        }}
+                        onOverride={handleBracketChoice}
                         combos={{ fetched: combosFetched, loading: combosLoading, nameLists: comboNameLists, onCheck: fetchCombos }}
                       />
                     </div>
@@ -6989,10 +7071,8 @@ export default function DeckBuilderPage() {
                   cards={normalizedStatsCards}
                   price_source={price_source}
                   bracketOverride={statsBracketOverride}
-                  onBracketOverride={(n) => {
-                    setStatsBracketOverride(n)
-                    logDeckChange(deckId, user?.id, 'Bracket', n == null ? 'Reset to auto' : `Set to ${n}`)
-                  }}
+                  onBracketOverride={handleBracketChoice}
+                  bracketLegacy={bracketChoice.legacy}
                   showBracket={isEDH}
                   bracketAnalysis={bracketAnalysis}
                   gameChangerNames={gameChangerNames}

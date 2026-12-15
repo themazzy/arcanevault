@@ -920,8 +920,9 @@ function TokensExtras({ allItems, tokenImages }) {
  * @param {Array}    cards            - Normalized cards (use normalizeDeckBrowserCards or normalizeDeckBuilderCards)
  * @param {number|null} bracketOverride  - Manual bracket override (null = auto)
  * @param {Function} onBracketOverride  - Callback to set override
+ * @param {number|null} bracketLegacy    - Unreviewed pre-December 2026 manual bracket, shown for review
  */
-export default function DeckStats({ cards, bracketOverride, onBracketOverride, price_source, showBracket = true, combos = null, bracketAnalysis: bracketAnalysisProp = null, gameChangerNames: gameChangerNamesProp = null }) {
+export default function DeckStats({ cards, bracketOverride, onBracketOverride, bracketLegacy = null, price_source, showBracket = true, combos = null, bracketAnalysis: bracketAnalysisProp = null, gameChangerNames: gameChangerNamesProp = null }) {
   const [curveMode, setCurveMode] = useState('flat')
   const [tokenImages, setTokenImages] = useState({}) // name → img uri | null
 
@@ -1089,6 +1090,7 @@ export default function DeckStats({ cards, bracketOverride, onBracketOverride, p
             bracket={effectiveBracket}
             isOverridden={bracketOverride != null}
             onOverride={onBracketOverride}
+            legacy={bracketLegacy}
             combos={combos}
           />
         </div>

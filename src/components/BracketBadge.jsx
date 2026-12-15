@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { BRACKET_META } from '../lib/commanderBracket'
-import { BRACKET_LIMITS } from '../lib/commanderBracketRules'
+import { BRACKET_LIMITS, LEGACY_BRACKET_LABELS } from '../lib/commanderBracketRules'
 import { EditIcon } from '../icons'
 import styles from './BracketBadge.module.css'
 
@@ -17,10 +17,15 @@ export { BRACKET_META }
  * @param {boolean}  isOverridden Whether a manual override is active
  * @param {Function} onOverride   (n|null) => void — null resets to auto
  * @param {Object}   combos       Optional: { fetched, loading, onCheck }
+ * @param {number}   legacy       Optional: a manual bracket the owner chose
+ *                                under the pre-December 2026 rules and has not
+ *                                reviewed yet. Shown, never applied: the numbers
+ *                                changed meaning, so the owner re-picks or keeps
+ *                                the estimate (onOverride(null)).
  */
 const COMBO_PREVIEW_COUNT = 5
 
-export default function BracketBadge({ analysis, bracket, isOverridden, onOverride, combos, variant }) {
+export default function BracketBadge({ analysis, bracket, isOverridden, onOverride, combos, variant, legacy = null }) {
   const [open, setOpen] = useState(false)
   const [showAllCombos, setShowAllCombos] = useState(false)
   const [popoverStyle, setPopoverStyle] = useState(null)
@@ -28,6 +33,7 @@ export default function BracketBadge({ analysis, bracket, isOverridden, onOverri
   const popoverRef = useRef(null)
   const meta = BRACKET_META[bracket] || BRACKET_META[1]
   const canOverride = typeof onOverride === 'function'
+  const legacyLabel = legacy != null ? LEGACY_BRACKET_LABELS[legacy] : null
 
   useEffect(() => {
     if (!open) return
@@ -113,7 +119,9 @@ export default function BracketBadge({ analysis, bracket, isOverridden, onOverri
         <span className={styles.pillLabel}>{meta.label}</span>
         {isOverridden
           ? <span className={styles.pillMark} title="Manually set"><EditIcon size={10} /></span>
-          : <span className={styles.pillMark}>est.</span>}
+          : legacyLabel
+            ? <span className={styles.pillMark} title="A bracket chosen under the old rules needs a review">review</span>
+            : <span className={styles.pillMark}>est.</span>}
         <span className={styles.pillChevron}>{open ? '▴' : '▾'}</span>
       </button>
 
@@ -128,6 +136,22 @@ export default function BracketBadge({ analysis, bracket, isOverridden, onOverri
               <div className={styles.popDesc}>{meta.desc}</div>
             </div>
           </div>
+
+          {legacyLabel && (
+            <div className={`${styles.popSection} ${styles.legacySection}`}>
+              <div className={styles.popSectionTitle}>Set before the December 2026 rules</div>
+              <div className={styles.legacyText}>
+                You chose Legacy B{legacy} {legacyLabel}. The brackets were redefined on
+                14 December 2026, so that number no longer means the same thing.
+                {canOverride ? ' Pick a bracket below, or keep the new estimate.' : ''}
+              </div>
+              {canOverride && (
+                <button type="button" className={styles.legacyKeepBtn} onClick={() => onOverride(null)}>
+                  Keep the estimate (Bracket {analysis.bracket})
+                </button>
+              )}
+            </div>
+          )}
 
           <div className={styles.popSection}>
             <div className={styles.popSectionTitle}>
