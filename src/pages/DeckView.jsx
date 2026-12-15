@@ -5,6 +5,10 @@ import GuestCta from '../components/GuestCta'
 import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
+import OfficialBadge from '../components/OfficialBadge'
+import { useOfficialAccounts } from '../lib/officialAccounts'
+import { withNewDeckVisibility } from '../lib/newDeckVisibility'
+import { makeDeckCopyMeta } from '../lib/deckDuplicate'
 import { serializeDeckMeta, FORMATS, classifyCardType, groupDeckCards, TYPE_GROUPS } from '../lib/deckBuilderApi'
 import { toDeckCardRow } from '../lib/deckBuilderWrites'
 import { cardNameMatchKeys } from '../lib/deckBuilderHelpers'
@@ -328,7 +332,7 @@ function DeckViewSkeleton({ user, onBack }) {
 export default function DeckViewPage() {
   const { id } = useParams()
   const { user } = useAuth()
-  const { price_source } = useSettings()
+  const { price_source, new_decks_public } = useSettings()
   const navigate = useNavigate()
 
   // ── All state up top (before any conditional returns) ─────────────────────
@@ -338,6 +342,7 @@ export default function DeckViewPage() {
   const [loading, setLoading]       = useState(true)
   const [error, setError]           = useState(null)
   const [creatorNick, setCreatorNick] = useState(null)
+  const officialAccounts = useOfficialAccounts()
 
   const [detailCard, setDetailCard] = useState(null)
   const [viewMode, setViewMode]     = useState('grid')
@@ -431,7 +436,9 @@ export default function DeckViewPage() {
     if (!user || copying) return
     setCopying(true)
     try {
-      const newMeta = serializeDeckMeta({ ...deckMeta, copiedFrom: id })
+      // makeDeckCopyMeta drops the source's visibility and pair links: copying
+      // a public deck used to carry is_public (and the owner's linked ids) over.
+      const newMeta = serializeDeckMeta(makeDeckCopyMeta({ ...deckMeta, copiedFrom: id }))
       const { data: existingDecks, error: namesErr } = await sb
         .from('folders')
         .select('name')
@@ -453,7 +460,7 @@ export default function DeckViewPage() {
 
       const { data: newFolder, error: folderErr } = await sb
         .from('folders')
-        .insert({ name: nextName, type: 'builder_deck', user_id: user.id, description: newMeta })
+        .insert(withNewDeckVisibility({ name: nextName, type: 'builder_deck', user_id: user.id, description: newMeta }, new_decks_public))
         .select()
         .single()
       if (folderErr) throw folderErr
@@ -796,6 +803,7 @@ export default function DeckViewPage() {
                 <Link to={`/profile/${encodeURIComponent(creatorNick)}`} className={styles.deckCreatorLink}>
                   {creatorNick}
                 </Link>
+                {' '}<OfficialBadge label={officialAccounts.get(deck.user_id)} />
               </div>
             )}
             <div className={styles.deckMeta}>

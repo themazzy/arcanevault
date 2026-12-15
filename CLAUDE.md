@@ -284,7 +284,19 @@ Categories: Navigation · Actions · Folder types · View modes · Status · Gam
 
 `useSettings()` returns all user preferences plus `save(patch)`, `syncNow()`, sync status, and the last sync error. Settings write to `localStorage` immediately and debounce a Supabase upsert (800 ms).
 
-Important settings: `theme`, `oled_mode`, `higher_contrast`, `reduce_motion`, `font_size`, `font_weight`, `card_name_size`, `price_source`, `grid_density`, `show_price`, `default_grouping`, `nickname`, `anonymize_email`, `keep_screen_awake`, `show_sync_errors`, `premium`, `profile_config`.
+Important settings: `theme`, `oled_mode`, `higher_contrast`, `reduce_motion`, `font_size`, `font_weight`, `card_name_size`, `price_source`, `grid_density`, `show_price`, `default_grouping`, `nickname`, `anonymize_email`, `keep_screen_awake`, `show_sync_errors`, `premium`, `profile_config`, `new_decks_public`.
+
+**`new_decks_public`** (Settings → Deck Builder → *Make New Decks Public*, off by default, a
+`user_settings` column since 2026-12-15) stamps `is_public: true` into every deck the user
+creates **or copies** — Builder's New deck, duplicates, copying someone else's deck from
+`/d/<id>`, and each "new deck" box in Decks / Collection / Import / Scanner. Wrap any new
+`folders` insert of a deck in `withNewDeckVisibility(row, new_decks_public)`
+(`src/lib/newDeckVisibility.js`); it ignores binders, wishlists and group containers. It never
+touches existing decks. The **second half of a linked pair** (Make collection deck, Edit in
+Builder) takes its partner's visibility via `pairedDeckVisibility()` instead: the community
+browser hides a linked collection deck, so a private builder half would make a public deck
+vanish. Because a public deck can now exist before it has a card, `get_community_decks`
+skips decks whose `deck_card_count` is 0.
 
 The Scryfall metadata cache TTL is **not** a user setting — it's the static `SCRYFALL_CACHE_TTL_MS` (24 h) exported from `src/lib/scryfall.js`. The old `cache_ttl_h` setting and its `user_settings` column were removed 2026-07-17.
 
@@ -475,7 +487,35 @@ code ships with the web deploy, and on Android a dispatch to an event the runner
 never resolves and blocks the thread every plugin call shares. Runner changes therefore need a new
 APK to reach a phone.
 
-### Age declaration
+### Official account and Commander precons
+
+`public.official_accounts` lists accounts run by Deckloom itself; each gets the **Deckloom badge**
+(`components/OfficialBadge.jsx`, fed by `useOfficialAccounts()` in `src/lib/officialAccounts.js`) on
+community deck tiles, `/d/<id>` and its profile. Rows are added only from the SQL Editor or
+service_role — clients can read the list (signed out too) and nothing else, the same trust model as
+`premium`. Never derive "official" from a nickname: anyone can pick one.
+
+The first official account publishes **every released Commander precon** from MTGJSON
+(`scripts/sync-precons.mjs`, pure helpers in `scripts/lib/precon-core.mjs`, run by the
+*Sync Commander Precons* workflow — **daily at 05:50 UTC**, after the price sync has inserted new
+prints, so a new set's precons appear on release day; a manual run is a dry run by default). A
+skipped precon turns the run red, and the Health Check warns after 40 h without a success. Rules it keeps:
+
+- **Exact printing and finish.** Each card is the precon's own `scryfallId` → `card_prints` row,
+  foil as sold (etched is stored as foil: `deck_cards` has one finish flag). A missing print is
+  fetched from Scryfall through `shouldInsertPrint`/`buildPrintRow`; a deck that still has an
+  unresolved printing is **skipped whole**, never loaded with a substitute.
+- **Release date, not load date.** `created_at` and `deck_modified_at` are the release date (the
+  `deck_cards` insert trigger stamps now(), so the loader writes it back afterwards). Precons whose
+  release date is still ahead wait for a later run.
+- **Idempotent.** A loaded deck's meta carries `precon.file`; a re-run only adds new files and never
+  edits or deletes. Reissues with the same name (Commander Anthology) get the set name as a suffix.
+- Planechase planes / Archenemy schemes and tokens are not stored (not deck cards, and
+  `card_prints` excludes those layouts). Every precon is tagged `Precon`, so the community tag
+  filter can find them.
+- Measured 2026-12-15: 206 Commander precons (2011-06 → 2026-11), all 100 cards, ~18k card lines.
+
+
 
 `MINIMUM_AGE = 16` (`src/lib/ageGate.js`). **GDPR Art 8 sets 16 as the consent age unless the
 user's own member state lowered it** — the range in force is 13-16 across the EU (Bulgaria 14,

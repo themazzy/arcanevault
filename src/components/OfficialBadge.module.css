@@ -1,0 +1,17 @@
+/* Small accent pill: gold text on a gold tint, so a gold edge is allowed
+   (DESIGN.md §1, "small accent chips/pills whose text is already gold"). */
+.badge {
+  composes: labelSm from '../styles/typography.module.css';
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+  color: var(--gold);
+  font-family: var(--font-display);
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+}

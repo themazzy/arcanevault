@@ -1,0 +1,59 @@
+name: Sync Commander Precons
+
+# Publishes every released Commander precon from MTGJSON under the official
+# Deckloom account (the one row of public.official_accounts). A run only adds
+# precons that are not loaded yet, and only once their release date has come,
+# so the daily schedule is what publishes a new set's precons on release day.
+# Scheduled runs write for real; a manual run is a dry run unless unticked.
+# A precon with a printing that can't be resolved is skipped and turns the run
+# red, which is the alert (GitHub mails the owner); it retries the next day.
+on:
+  schedule:
+    # After the 03:20 card-price sync, which inserts newly released prints into
+    # card_prints, and well clear of the 07:15 Sunday oracle sync.
+    - cron: '50 5 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Report what would be loaded, write nothing'
+        type: boolean
+        default: true
+      limit:
+        description: 'Load at most this many decks (empty = all)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: precon-sync
+  cancel-in-progress: false
+
+jobs:
+  sync_precons:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync precons
+        run: |
+          set -- 
+          if [ "$DRY_RUN" = "true" ]; then set -- "$@" --dry-run; fi
+          if [ -n "$LIMIT" ]; then set -- "$@" --limit "$LIMIT"; fi
+          node scripts/sync-precons.mjs "$@"
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
+          LIMIT: ${{ inputs.limit }}
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

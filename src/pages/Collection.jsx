@@ -7,6 +7,7 @@ import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { getLocalCards, putCards, deleteCard, deleteAllCards, putFolderCards, getLocalFolders, putFolders, setMeta, getMeta, deleteFolder as deleteLocalFolder, replaceLocalFolderCards, putDeckAllocations, replaceDeckAllocations, deleteDeckAllocationsByCardIds, deleteFolderCardsByCardIds } from '../lib/db'
 import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
+import { withNewDeckVisibility } from '../lib/newDeckVisibility'
 import { useToast } from '../components/ToastContext'
 import { CardDetail, FilterBar, BulkActionBar, EMPTY_FILTERS } from '../components/CardComponents'
 import VirtualCardGrid from '../components/VirtualCardGrid'
@@ -192,7 +193,7 @@ function OrphanModal({ cards, folders, userId, onAssigned, onDeleted }) {
 export default function CollectionPage() {
   const { user } = useAuth()
   const toast = useToast()
-  const { price_source, default_sort, grid_density, show_price, loaded: settingsLoaded } = useSettings()
+  const { price_source, default_sort, grid_density, show_price, new_decks_public, loaded: settingsLoaded } = useSettings()
   const queryClient = useQueryClient()
 
   const [sfMap, setSfMap]   = useState({})
@@ -1443,7 +1444,7 @@ export default function CollectionPage() {
             folders={folders}
             onCreateFolder={async (type, name) => {
               const { data: newFolder } = await sb.from('folders')
-                .insert({ name, type, user_id: user.id }).select().single()
+                .insert(withNewDeckVisibility({ name, type, user_id: user.id }, new_decks_public)).select().single()
               if (newFolder) {
                 setFolders(prev => [...prev, newFolder])
                 await handleMoveToFolder(newFolder)
