@@ -8,11 +8,10 @@
 -- get_community_decks: also hides public decks with no cards. With the setting
 -- on, a deck is listed from the moment it exists, while it is still empty.
 -- Measured 2026-12-15: the browser lists 119 decks before and after this
--- filter (all 133 public deck rows have deck_card_count > 0), so nothing
--- listed today disappears.
+-- filter, so nothing listed today disappears.
 --
 -- The function body is the one 20261215001000_bracket_filters_current_rules
--- put in production, plus the one deck_card_count line. Same signature, so a
+-- put in production, plus the one emptiness predicate. Same signature, so a
 -- plain replace keeps its grants.
 
 alter table public.user_settings
@@ -101,10 +100,20 @@ begin
       )
       -- An empty deck is not a deck to browse. With "Make new decks public" on,
       -- a deck is public from the moment it is created, before any card is in
-      -- it. deck_card_count is the rollup refresh_deck_rollups maintains, so
-      -- this costs no extra join. Here, before 'tags' and 'total', so neither
+      -- it. Same source per type as card_count above (deck_cards for a builder
+      -- deck, deck_allocations for a collection deck), not the deck_card_count
+      -- rollup: that prefers leftover deck_cards rows on a collection deck, so
+      -- it can stay positive after the last allocation is gone and the tile
+      -- would read "0 cards". Here, before 'tags' and 'total', so neither
       -- counts a deck the page will not show.
-      and coalesce(f.deck_card_count, 0) > 0
+      and case f.type
+        when 'builder_deck' then exists (
+          select 1 from deck_cards dc where dc.deck_id = f.id and dc.qty > 0
+        )
+        else exists (
+          select 1 from deck_allocations da where da.deck_id = f.id and da.qty > 0
+        )
+      end
   ),
   filtered as (
     select b.*,

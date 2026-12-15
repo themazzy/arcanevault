@@ -364,6 +364,21 @@ export default function ImportModal({
     resolvePreview(result.entries)
   }
 
+  // Returns a predicate for the CSV source decks that don't exist yet, which are
+  // the only ones the "Make new decks public" setting may touch.
+  const findNewPublicDeckSpecs = useCallback(async (specs) => {
+    const deckSpecs = specs.filter(spec => spec.type === 'deck' || spec.type === 'builder_deck')
+    if (!new_decks_public || !deckSpecs.length) return () => false
+    const { data, error } = await sb.from('folders')
+      .select('name,type')
+      .eq('user_id', userId)
+      .in('type', [...new Set(deckSpecs.map(spec => spec.type))])
+      .in('name', [...new Set(deckSpecs.map(spec => spec.name))])
+    if (error) throw error
+    const existing = new Set((data || []).map(row => `${row.type}|${row.name}`))
+    return spec => (spec.type === 'deck' || spec.type === 'builder_deck') && !existing.has(`${spec.type}|${spec.name}`)
+  }, [new_decks_public, userId])
+
   const handleCreateFolder = async () => {
     if (!newName.trim()) return
     const { data } = await sb.from('folders')
@@ -462,13 +477,26 @@ export default function ImportModal({
           setProgressPhase('Saving destinations')
           setTotal(1)
           setProgress(0)
-          const { data: savedFolders, error: folderError } = await sb.from('folders')
-            .upsert(
-              folderSpecs.map(folder => ({ user_id: userId, name: folder.name, type: folder.type })),
-              { onConflict: 'user_id,name,type' }
-            )
-            .select('*')
-          if (folderError) throw folderError
+          // "Make new decks public" applies only to decks this import creates.
+          // Those go in their own upsert because a row in a bulk upsert that
+          // lacks `description` would be sent as null and wipe an existing
+          // deck's meta; the plain upsert never names the column, so matched
+          // destinations keep their description and visibility.
+          const isNewPublicDeck = await findNewPublicDeckSpecs(folderSpecs)
+          const plainSpecs = folderSpecs.filter(folder => !isNewPublicDeck(folder))
+          const newDeckSpecs = folderSpecs.filter(isNewPublicDeck)
+          const savedFolders = []
+          for (const [specs, toRow] of [
+            [plainSpecs, folder => ({ user_id: userId, name: folder.name, type: folder.type })],
+            [newDeckSpecs, folder => withNewDeckVisibility({ user_id: userId, name: folder.name, type: folder.type }, true)],
+          ]) {
+            if (!specs.length) continue
+            const { data, error: folderError } = await sb.from('folders')
+              .upsert(specs.map(toRow), { onConflict: 'user_id,name,type' })
+              .select('*')
+            if (folderError) throw folderError
+            savedFolders.push(...(data || []))
+          }
           if (savedFolders?.length) {
             await putFolders(savedFolders)
             for (const folder of savedFolders) {
@@ -755,7 +783,7 @@ export default function ImportModal({
     setImported(importedCopies || importedRows)
     setSkippedOwnedCount(skippedOwned)
     setStep('done')
-  }, [folderId, parsed, resolvedRows, selectedDestinationType, userId, hasSourceFolders, sourceFolders, beginImportProgress, trackImportBatch])
+  }, [folderId, parsed, resolvedRows, selectedDestinationType, userId, hasSourceFolders, sourceFolders, beginImportProgress, trackImportBatch, findNewPublicDeckSpecs])
 
   // On 'done' the parent still has to invalidate its caches — dismissing there
   // used to commit the import and skip `onSaved`, leaving the collection stale
