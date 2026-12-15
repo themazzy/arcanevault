@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
-import { useParams, Link, useNavigate } from 'react-router-dom'
+import { lazy, Suspense, useState, useEffect, useMemo, useCallback } from 'react'
+import { useParams, Link, useLocation, useNavigate } from 'react-router-dom'
 import PublicPageFooter from '../components/PublicPageFooter'
 import GuestCta from '../components/GuestCta'
 import { sb } from '../lib/supabase'
@@ -40,6 +40,7 @@ import { lookupCombos } from '../lib/comboLookup'
 // Tune on a shared deck runs the Build Assistant in its tune-only mode. Lazy:
 // it is the builder's largest module and most visitors never open it.
 const BuildAssistant = lazyModal(() => import('../components/deckBuilder/BuildAssistant'), 'BuildAssistant')
+const FantasyDeckView = lazy(() => import('./FantasyDeckView'))
 
 // Keep in sync with `.hoverPreview` in DeckView.module.css — CardImg picks the
 // image tier from the width the preview actually paints at.
@@ -336,8 +337,30 @@ function DeckViewSkeleton({ user, onBack }) {
   )
 }
 
+// Pointer movement should reposition only the preview, not re-render the deck.
+function HoverPreview({ image }) {
+  const [pos, setPos] = useState(null)
+  useEffect(() => {
+    if (!image) return
+    const handler = ({ clientX: x, clientY: y }) => setPos({
+      left: x + HOVER_PREVIEW_W + 18 > window.innerWidth ? x - HOVER_PREVIEW_W - 18 : x + 18,
+      top: Math.max(4, Math.min(y - 60, window.innerHeight - 290)),
+    })
+    window.addEventListener('mousemove', handler)
+    return () => window.removeEventListener('mousemove', handler)
+  }, [image])
+  return image && pos && <CardImg url={image} width={HOVER_PREVIEW_W} className={styles.hoverPreview} style={pos} />
+}
+
 export default function DeckViewPage() {
   const { id } = useParams()
+  return <DeckView key={id} id={id} />
+}
+
+function DeckView({ id }) {
+  const { search: query } = useLocation()
+  const fantasy = new URLSearchParams(query).get('style') === 'fantasy'
+  const [board, setBoard] = useState('main')
   const { user } = useAuth()
   const { price_source, new_decks_public } = useSettings()
   const navigate = useNavigate()
@@ -354,12 +377,6 @@ export default function DeckViewPage() {
   const [detailCard, setDetailCard] = useState(null)
   const [viewMode, setViewMode]     = useState('grid')
   const [hoverImg, setHoverImg]     = useState(null)
-  const [hoverPos, setHoverPos]     = useState({ x: 0, y: 0 })
-  useEffect(() => {
-    const handler = e => setHoverPos({ x: e.clientX, y: e.clientY })
-    window.addEventListener('mousemove', handler)
-    return () => window.removeEventListener('mousemove', handler)
-  }, [])
   const [copying, setCopying]       = useState(false)
   const [copyDone, setCopyDone]     = useState(false)
   const [tuneOpen, setTuneOpen]     = useState(false)
@@ -384,11 +401,13 @@ export default function DeckViewPage() {
 
   // ── Load deck data ──────────────────────────────────────────────────────────
   useEffect(() => {
+    let active = true
     ;(async () => {
       const { deck: folder, meta, cards: deckCards, error: loadErr } = await fetchDeckForView({
         id,
         viewerId: user?.id ?? null,
       })
+      if (!active) return
       if (loadErr) {
         setError(loadErr)
         setLoading(false)
@@ -400,21 +419,24 @@ export default function DeckViewPage() {
       setBracketState(undefined)
       if (user?.id && folder.user_id === user.id) {
         fetchDeckBracketStates([id])
-          .then(rows => setBracketState(rows[0] || null))
-          .catch(() => setBracketState(null))
+          .then(rows => { if (active) setBracketState(rows[0] || null) })
+          .catch(() => { if (active) setBracketState(null) })
       }
 
-      // Fetch creator nickname via security-definer RPC (bypasses user_settings RLS)
-      sb.rpc('get_user_nickname', { p_user_id: folder.user_id })
-        .then(({ data }) => { if (data) setCreatorNick(data) })
+      // Guests can only look up a creator through the public deck.
+      const byline = user
+        ? sb.rpc('get_user_nickname', { p_user_id: folder.user_id })
+        : sb.rpc('get_deck_og_meta', { p_deck_id: id })
+      byline.then(({ data }) => { if (active) setCreatorNick(user ? data : data?.creator) })
         .catch(() => {})
 
       setCards(deckCards)
       setLoading(false)
       if (deckCards.length) {
-        loadCardMapWithSharedPrices(deckCards).then(setSfMap).catch(() => {})
+        loadCardMapWithSharedPrices(deckCards).then(map => { if (active) setSfMap(map) }).catch(() => {})
       }
     })()
+    return () => { active = false }
   }, [id, user])
 
   const fetchCombos = useCallback(async () => {
@@ -548,8 +570,8 @@ export default function DeckViewPage() {
   const bracketChoice = resolveBracketChoice(isOwner ? bracketState ?? null : null, deckMeta)
   const bracketLegacy = isOwner ? bracketChoice.legacy : null
   const statsCards = useMemo(
-    () => normalizeDeckBuilderCards(cards.filter(card => normalizeBoard(card.board) === 'main'), sfMap),
-    [cards, sfMap],
+    () => normalizeDeckBuilderCards(cards.filter(card => normalizeBoard(card.board) === 'main'), sfMap, { price_source }),
+    [cards, sfMap, price_source],
   )
   const totalCards = useMemo(() => cards.filter(c => normalizeBoard(c.board) === 'main').reduce((s, c) => s + c.qty, 0), [cards])
 
@@ -607,6 +629,12 @@ export default function DeckViewPage() {
   }
   const allCardsTotal = useMemo(() => cards.reduce((s, c) => s + c.qty, 0), [cards])
   const attractionCount = useMemo(() => cards.filter(c => normalizeBoard(c.board) === 'attraction').reduce((s, c) => s + c.qty, 0), [cards])
+  const boards = useMemo(() => BOARD_ORDER.map(key => ({
+    board: key,
+    label: BOARD_LABELS[key],
+    count: cards.reduce((sum, c) => normalizeBoard(c.board) === key ? sum + c.qty : sum, 0),
+  })).filter(item => item.count > 0), [cards])
+  const activeBoard = boards.find(item => item.board === board) || boards[0]
   const visibleCards = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return cards
@@ -704,7 +732,10 @@ export default function DeckViewPage() {
   }, [price_source, sfMap, sortBy])
 
   const groupedCards  = useMemo(() => groupDeckCards(cards), [cards])
-  const sortedFlat    = useMemo(() => sortCards(visibleCards), [sortCards, visibleCards])
+  const sortedFlat = useMemo(() => sortCards(fantasy
+    ? visibleCards.filter(card => normalizeBoard(card.board) === activeBoard?.board)
+    : visibleCards
+  ), [activeBoard, fantasy, sortCards, visibleCards])
   // Split the deck into board sections (Mainboard / Attraction Deck / Sideboard /
   // Maybeboard) so supplementary boards never blend into the maindeck under the
   // chosen grouping. Headers only appear when a deck actually has more than one
@@ -821,6 +852,11 @@ export default function DeckViewPage() {
   }, [cards, groupBy, groupedCards, sortCards])
 
   // ── Loading / error states ─────────────────────────────────────────────────
+  if (fantasy && (loading || error)) return (
+    <Suspense fallback={null}>
+      <FantasyDeckView loading={loading} error={error} user={user} />
+    </Suspense>
+  )
   if (loading) return <DeckViewSkeleton user={user} onBack={() => navigate('/decks')} />
 
   if (error) return (
@@ -830,33 +866,168 @@ export default function DeckViewPage() {
     </div>
   )
 
+  const onBack = () => {
+    if (window.history.length > 1) navigate(-1)
+    else navigate(deck?.type === 'builder_deck' ? '/builder' : '/decks')
+  }
+  const detail = detailCard && <CardDetailModal {...detailNav} card={detailCard} sfMap={sfMap} priceSource={price_source} onClose={() => setDetailCard(null)} />
+  const preview = <HoverPreview image={hoverImg} />
+  const tune = tuneOpen && canTune && (
+    <BuildAssistant
+      userId={user.id}
+      commander={tuneCommander}
+      format={deckMeta.format || 'commander'}
+      deckCards={tuneDeckCards}
+      rulebreakers={tuneRulebreakers}
+      declaredBracket={bracketChoice.declared}
+      tuneOnly
+      ownerLabel={creatorNick || 'The owner'}
+      onSaveTunedCopy={saveTunedCopy}
+      onClose={() => setTuneOpen(false)}
+    />
+  )
+
+  const primer = deckMeta.description?.trim() && (() => {
+    const headings = extractHeadings(deckMeta.description)
+    return (
+      <div className={styles.primer}>
+        <div className={styles.primerLabel}>Primer</div>
+        {headings.length >= 2 && (
+          <nav className={styles.primerToc} aria-label="Primer contents">
+            {headings.map(h => (
+              <button
+                key={h.slug}
+                className={styles.primerTocItem}
+                style={{ paddingLeft: `${(h.level - 1) * 12}px` }}
+                onClick={() => document.getElementById(h.slug)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              >
+                {h.text}
+              </button>
+            ))}
+          </nav>
+        )}
+        <Markdown source={deckMeta.description} headingSlugs className={styles.primerBody} />
+      </div>
+    )
+  })()
+
+  const combos = (
+    <div className={styles.combosPanel}>
+      <div className={styles.combosHeader}>
+        <div>
+          <div className={styles.combosEyebrow}>Commander Spellbook</div>
+          <div className={styles.combosTitle}>Combos</div>
+        </div>
+        <div className={styles.combosActions}>
+          {!combosLoading && combosFetched && (
+            <button className={styles.comboRefreshBtn} onClick={() => setCombosCollapsed(v => !v)}>
+              <ChevronDownIcon size={12} className={`${styles.comboCollapseIcon}${combosCollapsed ? ' ' + styles.comboCollapseIconClosed : ''}`} />
+              {combosCollapsed ? 'Expand' : 'Collapse'}
+            </button>
+          )}
+          {!combosLoading && (
+            <button className={styles.comboRefreshBtn} onClick={fetchCombos}>
+              {combosFetched ? 'Refresh' : 'Find Combos'}
+            </button>
+          )}
+        </div>
+      </div>
+      {!combosFetched && !combosLoading && (
+        <div className={styles.combosPrompt}>Check this deck for complete combo lines already included in the list.</div>
+      )}
+      {combosLoading && <div className={styles.combosLoading}>Checking Commander Spellbook...</div>}
+      {!combosLoading && combosFetched && combosIncluded.length === 0 && (
+        <div className={styles.combosEmpty}>No combos found for this deck.</div>
+      )}
+      {!combosLoading && combosFetched && combosIncluded.length > 0 && combosCollapsed && (
+        <div className={styles.combosSummary}>
+          {combosIncluded.length} complete combo{combosIncluded.length === 1 ? '' : 's'} found.
+        </div>
+      )}
+      {!combosLoading && combosFetched && combosIncluded.length > 0 && !combosCollapsed && (
+        <>
+          <div className={styles.comboSubLabel}>
+            Complete <span className={styles.comboCount}>{combosIncluded.length}</span>
+          </div>
+          {combosIncluded.map((combo, index) => (
+            <ComboCard
+              key={`included-${index}`}
+              combo={combo}
+              deckNames={cards.map(card => card.name)}
+              deckImages={Object.fromEntries(cards.map(card => [card.name, card.image_uri]).filter(([, uri]) => uri))}
+              onOpenDetail={setDetailCard}
+            />
+          ))}
+        </>
+      )}
+    </div>
+  )
+
+  const stats = (
+    <DeckStats
+      cards={statsCards}
+      price_source={price_source}
+      showBracket={isBracketFormat}
+      bracketUnofficial={isUnofficialBracketFormat(deckMeta.format)}
+      bracketOverride={bracketChoice.declared}
+      bracketLegacy={bracketLegacy}
+    />
+  )
+  const renderBoard = (section, renderGroups) => (
+    <CardBrowserContent
+      renderGroups={renderGroups}
+      cards={section.cards}
+      sfMap={sfMap}
+      priceSource={price_source}
+      viewMode={effectiveViewMode}
+      groupBy={groupBy}
+      groupResolver={groupResolver}
+      groupOrder={groupOrder}
+      density={cardSize}
+      onSelect={card => setDetailCard(card)}
+      onHover={effectiveViewMode !== 'grid' ? img => setHoverImg(img) : undefined}
+      onHoverEnd={effectiveViewMode !== 'grid' ? () => setHoverImg(null) : undefined}
+      onVisibleOrder={keys => reportBoardOrder(section.board, keys)}
+    />
+  )
+
+  if (fantasy) return (
+    <Suspense fallback={null}>
+      <FantasyDeckView
+        deck={deck} meta={deckMeta} format={format} officialLabel={officialAccounts.get(deck.user_id)}
+        user={user} creator={creatorNick} totalCards={totalCards} value={totalValueFmt}
+        cards={cards} sfMap={sfMap} priceSource={price_source}
+        onBack={onBack} builderId={isOwner ? builderEditId : null}
+        onCopy={isViewer ? copyDeck : null} copying={copying} copyDone={copyDone}
+        onTune={canTune ? () => setTuneOpen(true) : null}
+        buildDecklist={buildDecklist}
+        boards={boards} activeBoard={activeBoard} setBoard={setBoard}
+        section={boardSections[0]} renderBoard={renderBoard}
+        search={search} setSearch={setSearch}
+        sort={{ value: sortBy, change: setSortBy, options: SORT_OPTIONS }}
+        group={{ value: groupBy, change: setGroupBy, options: GROUP_OPTIONS }}
+        size={{ value: cardSize, change: setCardSize, options: CARD_SIZE_OPTIONS }}
+        view={effectiveViewMode} setView={setViewMode}
+        onDetail={setDetailCard} onHover={setHoverImg}
+        primer={primer} combos={combos} stats={stats}
+      />
+      {detail}
+      {tune}
+      {preview}
+    </Suspense>
+  )
+
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
     <div className={styles.page}>
 
       {/* Card detail modal */}
-      {detailCard && <CardDetailModal {...detailNav} card={detailCard} sfMap={sfMap} priceSource={price_source} onClose={() => setDetailCard(null)} />}
-      {tuneOpen && canTune && (
-        <BuildAssistant
-          userId={user.id}
-          commander={tuneCommander}
-          format={deckMeta.format || 'commander'}
-          deckCards={tuneDeckCards}
-          rulebreakers={tuneRulebreakers}
-          declaredBracket={bracketChoice.declared}
-          tuneOnly
-          ownerLabel={creatorNick || 'The owner'}
-          onSaveTunedCopy={saveTunedCopy}
-          onClose={() => setTuneOpen(false)}
-        />
-      )}
+      {detail}
+      {tune}
 
       <DeckViewChrome
         user={user}
-        onBack={() => {
-          if (window.history.length > 1) navigate(-1)
-          else navigate(deck?.type === 'builder_deck' ? '/builder' : '/decks')
-        }}
+        onBack={onBack}
         ownerAction={isOwner ? (
           <Link to={`/builder/${builderEditId}`} className={styles.actionLink}>
             <BuilderIcon size={12} /> Open in Deck Builder
@@ -940,30 +1111,7 @@ export default function DeckViewPage() {
         </div>
       </div>
 
-      {/* ── Deck primer (Markdown description) ── */}
-      {deckMeta.description?.trim() && (() => {
-        const headings = extractHeadings(deckMeta.description)
-        return (
-          <div className={styles.primer}>
-            <div className={styles.primerLabel}>Primer</div>
-            {headings.length >= 2 && (
-              <nav className={styles.primerToc} aria-label="Primer contents">
-                {headings.map(h => (
-                  <button
-                    key={h.slug}
-                    className={styles.primerTocItem}
-                    style={{ paddingLeft: `${(h.level - 1) * 12}px` }}
-                    onClick={() => document.getElementById(h.slug)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                  >
-                    {h.text}
-                  </button>
-                ))}
-              </nav>
-            )}
-            <Markdown source={deckMeta.description} headingSlugs className={styles.primerBody} />
-          </div>
-        )
-      })()}
+      {primer}
 
       {/* ── Inline decklist panel ── */}
       {showDecklist && (() => {
@@ -1130,20 +1278,7 @@ export default function DeckViewPage() {
                     <span className={styles.boardCount}>{section.count}</span>
                   </div>
                 )}
-                <CardBrowserContent
-                  cards={section.cards}
-                  sfMap={sfMap}
-                  priceSource={price_source}
-                  viewMode={effectiveViewMode}
-                  groupBy={groupBy}
-                  groupResolver={groupResolver}
-                  groupOrder={groupOrder}
-                  density={cardSize}
-                  onSelect={card => setDetailCard(card)}
-                  onHover={effectiveViewMode !== 'grid' ? img => setHoverImg(img) : undefined}
-                  onHoverEnd={effectiveViewMode !== 'grid' ? () => setHoverImg(null) : undefined}
-                  onVisibleOrder={keys => reportBoardOrder(section.board, keys)}
-                />
+                {renderBoard(section)}
               </div>
             ))}
           </div>
@@ -1156,82 +1291,15 @@ export default function DeckViewPage() {
           )}
         </div>
 
-        {/* Floating hover preview */}
-        {hoverImg && (
-          <CardImg
-            url={hoverImg}
-            width={HOVER_PREVIEW_W}
-            className={styles.hoverPreview}
-            style={{
-              left: hoverPos.x + 18,
-              top: Math.min(hoverPos.y - 60, window.innerHeight - 320),
-            }}
-          />
-        )}
+        {preview}
 
         {/* ── Right sidebar ── */}
         <div className={styles.sidebar}>
-          {cards.length > 0 && (
-            <div className={styles.combosPanel}>
-              <div className={styles.combosHeader}>
-                <div>
-                  <div className={styles.combosEyebrow}>Commander Spellbook</div>
-                  <div className={styles.combosTitle}>Combos</div>
-                </div>
-                <div className={styles.combosActions}>
-                  {!combosLoading && combosFetched && (
-                    <button className={styles.comboRefreshBtn} onClick={() => setCombosCollapsed(v => !v)}>
-                      <ChevronDownIcon size={12} className={`${styles.comboCollapseIcon}${combosCollapsed ? ' ' + styles.comboCollapseIconClosed : ''}`} />
-                      {combosCollapsed ? 'Expand' : 'Collapse'}
-                    </button>
-                  )}
-                  {!combosLoading && (
-                    <button className={styles.comboRefreshBtn} onClick={fetchCombos}>
-                      {combosFetched ? 'Refresh' : 'Find Combos'}
-                    </button>
-                  )}
-                </div>
-              </div>
-              {!combosFetched && !combosLoading && (
-                <div className={styles.combosPrompt}>Check this deck for complete combo lines already included in the list.</div>
-              )}
-              {combosLoading && <div className={styles.combosLoading}>Checking Commander Spellbook...</div>}
-              {!combosLoading && combosFetched && combosIncluded.length === 0 && (
-                <div className={styles.combosEmpty}>No combos found for this deck.</div>
-              )}
-              {!combosLoading && combosFetched && combosIncluded.length > 0 && combosCollapsed && (
-                <div className={styles.combosSummary}>
-                  {combosIncluded.length} complete combo{combosIncluded.length === 1 ? '' : 's'} found.
-                </div>
-              )}
-              {!combosLoading && combosFetched && combosIncluded.length > 0 && !combosCollapsed && (
-                <>
-                  <div className={styles.comboSubLabel}>
-                    Complete <span className={styles.comboCount}>{combosIncluded.length}</span>
-                  </div>
-                  {combosIncluded.map((combo, index) => (
-                    <ComboCard
-                      key={`included-${index}`}
-                      combo={combo}
-                      deckNames={cards.map(card => card.name)}
-                      deckImages={Object.fromEntries(cards.map(card => [card.name, card.image_uri]).filter(([, uri]) => uri))}
-                      onOpenDetail={setDetailCard}
-                    />
-                  ))}
-                </>
-              )}
-            </div>
-          )}
+          {cards.length > 0 && combos}
           {cards.length > 0 && (
             <div>
               <div className={styles.sectionLabel}>Stats</div>
-              <DeckStats
-                cards={statsCards}
-                showBracket={isBracketFormat}
-                bracketUnofficial={isUnofficialBracketFormat(deckMeta.format)}
-                bracketOverride={bracketChoice.declared}
-                bracketLegacy={bracketLegacy}
-              />
+              {stats}
             </div>
           )}
         </div>
