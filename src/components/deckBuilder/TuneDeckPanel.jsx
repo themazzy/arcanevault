@@ -136,10 +136,23 @@ export default function TuneDeckPanel({
           setVerifyError({ text: 'Couldn’t check combos with Commander Spellbook, so nothing was saved. Try again in a moment.' })
           return
         }
+        // A move promises the destination bracket, so ANY two-card combo left
+        // in the list blocks it, including one the deck already had: when
+        // combos weren't checked before planning, Tune never saw it to cut.
+        // Staying in a bracket only answers for what the swaps bring in.
         const incoming = new Set(plan.swaps.map(s => keyOfName(s.in.name)))
-        const fresh = (res.pairs || []).filter(names => names.some(n => incoming.has(keyOfName(n))))
+        const pairs = res.pairs || []
+        const fresh = pairs.filter(names => names.some(n => incoming.has(keyOfName(n))))
+        const surviving = isMove ? pairs.filter(names => !fresh.includes(names)) : []
         if (fresh.length) {
           setVerifyError({ text: `This proposal builds a two-card combo Bracket ${limitBracket} doesn’t allow: ${fresh.map(p => p.join(' + ')).join('; ')}. Use Try another on that card.`, names: fresh.flat() })
+          return
+        }
+        if (surviving.length) {
+          const fix = combosChecked
+            ? 'Check combos again so Tune can plan a cut for it.'
+            : 'Press Check combos so Tune can plan a cut for it.'
+          setVerifyError({ text: `Bracket ${limitBracket} doesn’t allow two-card combos, and the copy would still have ${surviving.map(p => p.join(' + ')).join('; ')}. ${fix}`, names: surviving.flat() })
           return
         }
       }

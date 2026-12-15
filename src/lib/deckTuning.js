@@ -481,6 +481,13 @@ export function planDeckTuning({
       && c.strength - row.strength >= MIN_STRENGTH_GAIN && candidateOk(c, { forRow: row }))
     if (!pick) continue
     const rebalance = focusRole && role !== focusRole
+    // A donor role gives slots only while it is still over its target: the
+    // counts move with every rebalance, so a role one card over loses one.
+    if (rebalance) {
+      if (!(surplus(role) > 0)) continue
+      roleCounts.set(role, (roleCounts.get(role) || 0) - 1)
+      roleCounts.set(focusRole, (roleCounts.get(focusRole) || 0) + 1)
+    }
     take(row, { ...pick, role: focusRole || pick.role || role }, rebalance
       ? `${role} is over its target; this slot moves to ${focusRole}`
       : `Weaker than an available ${role} card by our ranking`,
@@ -579,14 +586,16 @@ export function applySwapsToRows(sourceRows = [], swaps = []) {
 
 /**
  * What a tuned copy is made of: the source rows after the swaps
- * (applySwapsToRows) and the names still to resolve into new rows. An
- * incoming basic land that the main board already holds adds a copy to that
- * row instead — a second row of the same printing would break the deck's
- * unique (print, foil, board) index.
+ * (applySwapsToRows) and the cards still to resolve into new rows, one entry
+ * per name with its combined quantity. An incoming basic land that the main
+ * board already holds adds a copy to that row instead. Both rules exist for
+ * the deck's unique (print, foil, board) index: two rows of one printing —
+ * a kept row plus an incoming one, or two incoming fillers of a basic the
+ * source never had — would fail the insert.
  */
 export function planCopyRows(sourceRows = [], swaps = []) {
   const kept = applySwapsToRows(sourceRows, swaps).map(r => ({ ...r }))
-  const incomingNames = []
+  const incomingByKey = new Map()
   for (const s of swaps) {
     const name = s?.in?.name
     if (!name) continue
@@ -594,7 +603,10 @@ export function planCopyRows(sourceRows = [], swaps = []) {
       const row = kept.find(r => !r.is_commander && (r.board || 'main') === 'main' && keyOfName(r.name) === keyOfName(name))
       if (row) { row.qty = (row.qty || 1) + 1; continue }
     }
-    incomingNames.push(name)
+    const entry = incomingByKey.get(keyOfName(name))
+    if (entry) entry.qty += 1
+    else incomingByKey.set(keyOfName(name), { name, qty: 1 })
   }
-  return { kept, incomingNames }
+  const incoming = [...incomingByKey.values()]
+  return { kept, incoming, incomingNames: incoming.map(e => e.name) }
 }

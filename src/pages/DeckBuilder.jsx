@@ -2236,13 +2236,17 @@ export default function DeckBuilderPage() {
     if (!deckId || !user?.id) throw new Error('Sign in to save a copy.')
     if (!requireHydratedDeck()) throw new Error('This deck is still loading. Try again in a moment.')
     assertOnline('You\u2019re offline. Saving a copy needs a connection.')
-    const { kept, incomingNames } = planCopyRows(deckCardsRef.current, swaps)
+    const { kept, incoming: incomingCards, incomingNames } = planCopyRows(deckCardsRef.current, swaps)
     let incoming = []
     if (incomingNames.length) {
       const { prepared, skippedNames } = await prepareAutomaticDeckRows(toAutomaticDeckPrintingRequests(incomingNames))
       if (skippedNames.length || prepared.length !== incomingNames.length) {
         throw new Error(`Couldn\u2019t find a printing for ${(skippedNames.length ? skippedNames : incomingNames).join(', ')}. Nothing was saved.`)
       }
+      // One row per name, in request order; two basic fillers of the same
+      // land arrive as one entry with qty 2 (a second row would break the
+      // unique print index).
+      prepared.forEach((p, i) => { p.row.qty = incomingCards[i]?.qty || 1 })
       const rows = await requireCardPrintIds(prepared.map(p => p.row), 'Deck card printing')
       const sfByRowId = new Map(prepared.map(p => [p.row.id, p.sfCard]))
       incoming = rows.map(row => ({ row, category: getCardCategoryFromCard({ type_line: row.type_line }, sfByRowId.get(row.id)) }))

@@ -80,6 +80,29 @@ describe('TuneDeckPanel', () => {
     expect(screen.getByText(/builds a two-card combo/)).toBeTruthy()
   })
 
+  it('a move down refuses a combo the deck already had, and points to the combo check', async () => {
+    const user = userEvent.setup()
+    const props = setup({ combosChecked: false, verifyCombos: vi.fn(async () => ({ pairs: [['Isochron Scepter', 'Dramatic Reversal']] })) })
+    await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
+    expect(props.onSave).not.toHaveBeenCalled()
+    expect(screen.getByText(/would still have Isochron Scepter \+ Dramatic Reversal\. Press Check combos/)).toBeTruthy()
+  })
+
+  it('staying in a bracket only refuses pairs the swaps bring in', async () => {
+    const user = userEvent.setup()
+    const base = inputs()
+    const tuned = {
+      ...base,
+      rows: [...base.rows, { id: 'wd', name: 'Weak Draw', qty: 1, role: 'Draw', isLand: false, isCommander: false, strength: 20, hasData: true, facts: NO }],
+      pools: { ...base.pools, Draw: [{ name: 'Great Draw', role: 'Draw', strength: 80, hasData: true, facts: NO, isLand: false, owned: true }] },
+    }
+    const props = setup({ estimate: 3, declared: 3, inputs: tuned, verifyCombos: vi.fn(async () => ({ pairs: [['Isochron Scepter', 'Dramatic Reversal']] })) })
+    expect(screen.getByRole('button', { name: /Stronger/ }).getAttribute('aria-pressed')).toBe('true')
+    await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
+    expect(props.verifyCombos).toHaveBeenCalledTimes(1)
+    expect(props.onSave).toHaveBeenCalledTimes(1)
+  })
+
   it('saves once the check passes, and fails closed when the check is unavailable', async () => {
     const user = userEvent.setup()
     const props = setup()

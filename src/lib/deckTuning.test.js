@@ -171,6 +171,17 @@ describe('planDeckTuning — stronger and move up', () => {
     expect(p.swaps.map(s => `${s.out.name}>${s.in.name}`)).toEqual(['Extra Ramp>Swords'])
   })
 
+  it('a donor role one card over its target gives exactly one slot', () => {
+    const rows = [row('Ramp A', 'Ramp', 20), row('Ramp B', 'Ramp', 22), row('Ramp C', 'Ramp', 24)]
+    const pools = { Removal: [cand('Swords', 'Removal', 95), cand('Path', 'Removal', 94), cand('Beast Within', 'Removal', 90)] }
+    const p = planDeckTuning({
+      goal: TUNE_GOALS.STRONGER, current: 3, focus: 'removal', rows, pools,
+      roleTargets: new Map([['Ramp', 2], ['Removal', 8]]),
+    })
+    expect(p.swaps).toHaveLength(1)
+    expect(p.swaps[0].in.name).toBe('Swords')
+  })
+
   it('fixing swaps basics for lands that make two of the deck’s colours', () => {
     const rows = [row('Island', 'Lands', null, NO, { qty: 10, hasData: false }), row('Swamp', 'Lands', null, NO, { qty: 10, hasData: false })]
     const pools = { Lands: [cand('Watery Grave', 'Lands', null, NO, { colors: ['U', 'B'], hasData: false }), cand('Mountain Thing', 'Lands', null, NO, { colors: ['R'] })] }
@@ -234,5 +245,18 @@ describe('planCopyRows', () => {
     expect(kept).toEqual([{ id: 'a', name: 'Plains', qty: 11, board: 'main' }])
     expect(incomingNames).toEqual(['Caves of Koilos'])
     expect(src[0].qty).toBe(10) // source rows untouched
+  })
+
+  it('combines repeated incoming copies of a basic the source deck lacks into one entry', () => {
+    const src = [
+      { id: 'b', name: 'Armageddon', qty: 1, board: 'main' },
+      { id: 'c', name: 'Ravages of War', qty: 1, board: 'main' },
+      { id: 'd', name: 'Swamp', qty: 8, board: 'main' },
+    ]
+    const swaps = [{ id: 'b', in: { name: 'Plains' } }, { id: 'c', in: { name: 'Plains' } }]
+    const { kept, incoming, incomingNames } = planCopyRows(src, swaps)
+    expect(kept).toEqual([{ id: 'd', name: 'Swamp', qty: 8, board: 'main' }])
+    expect(incoming).toEqual([{ name: 'Plains', qty: 2 }])
+    expect(incomingNames).toEqual(['Plains'])
   })
 })
