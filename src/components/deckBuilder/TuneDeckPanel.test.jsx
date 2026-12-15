@@ -116,6 +116,11 @@ describe('TuneDeckPanel', () => {
     expect(screen.getByText(/Couldn’t check combos/)).toBeTruthy()
   })
 
+  it('on someone else\u2019s deck says their list is never changed', () => {
+    setup({ embedded: true, ownerLabel: 'Alex' })
+    expect(screen.getByText(/Alex’s deck is never changed; saving makes a private copy in your decks/)).toBeTruthy()
+  })
+
   it('explains why an incomplete deck cannot be tuned', () => {
     setup({ blockedReason: 'Tune works on a complete deck of 100 cards; this one has 97.', inputs: null })
     expect(screen.getByText(/complete deck of 100 cards/)).toBeTruthy()

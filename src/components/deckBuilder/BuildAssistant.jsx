@@ -634,7 +634,7 @@ function MenuOption({ active, onClick, children, desc }) {
 // needs — enabler targets, type floors, top-end allowance, the draw sub-curve
 // share — is derived per commander from that commander's EDHREC page, so the
 // settings that used to be knobs tune themselves and stay hidden.
-export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, declaredBracket = null, initialTune = false, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onSaveTunedCopy, onClose }) {
+export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, declaredBracket = null, initialTune = false, tuneOnly = false, ownerLabel = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onSaveTunedCopy, onClose }) {
   // Unknown ids fall back to Commander; DeckBuilder only opens the assistant
   // for the command-zone formats assistantFormat knows.
   const fmt = useMemo(() => assistantFormat(formatId) || assistantFormat('commander'), [formatId])
@@ -684,7 +684,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   const [autoFillSource, setAutoFillSource] = useState('owned') // 'owned' | 'recommended'
   // Tune deck (plan §6.5): a read-only proposal over the finished deck, saved
   // only as a private copy. The editor's "Tune deck" action opens it directly.
-  const [tuneOpen, setTuneOpen] = useState(!!initialTune)
+  const [tuneOpen, setTuneOpen] = useState(!!initialTune || !!tuneOnly)
   const [tuneSource, setTuneSource] = useState('owned') // 'owned' | 'recommended'
   const [lockedCutIds, setLockedCutIds] = useState(() => new Set()) // deck-card ids kept off the cut list
   const [applyingCuts, setApplyingCuts] = useState(false)
@@ -3016,6 +3016,53 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
           <div className={styles.footer}>
             <Button onClick={onClose}>Close</Button>
           </div>
+        </div>
+      </Modal>
+    )
+  }
+
+  // Tune on someone else's shared deck (/d/<id>): the assistant only reads the
+  // list and the viewer's collection, so none of its add/remove/fill actions
+  // are offered — the panel is the whole dialog and saves a private copy.
+  if (tuneOnly) {
+    const ready = !loading && !error && plan && gameChangers && deckBracket
+    return (
+      <Modal onClose={onClose} className={styles.tuneModal} closeOnEscape={false} autoHeight={false}>
+        <div className={styles.tuneOnlyBody}>
+          {error ? (
+            <>
+              <div className={styles.empty}>{error}</div>
+              <div className={styles.footer}><Button onClick={onClose}>Close</Button></div>
+            </>
+          ) : !ready ? (
+            <div className={styles.empty} role="status">
+              Reading the deck and your collection for {commander.name}…
+            </div>
+          ) : (
+            <TuneDeckPanel
+              embedded
+              ownerLabel={ownerLabel}
+              estimate={deckBracket?.bracket || null}
+              declared={declaredBracket}
+              combosChecked={!!deckBracket?.combosChecked}
+              combosLoading={combos.loading}
+              onCheckCombos={() => combos.fetchCombos()}
+              inputs={tuneInputs}
+              blockedReason={!tuneComplete
+                ? `Tune works on a complete deck of ${plan.deckSize} cards; this one has ${totalCards}.`
+                : null}
+              source={tuneSource}
+              onSourceChange={setTuneSource}
+              estimateFor={tuneEstimateFor}
+              priceLabelFor={tunePriceLabel}
+              costOf={tuneCostOf}
+              formatCost={tuneFormatCost}
+              verifyCombos={verifyTuneCombos}
+              onSave={handleTuneSave}
+              onClose={onClose}
+              unofficial={bracketUnofficial}
+            />
+          )}
         </div>
       </Modal>
     )

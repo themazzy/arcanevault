@@ -17,6 +17,34 @@
   animation: tuneOverlayIn 0.18s var(--ease-out);
 }
 
+/* Tune on a shared deck: the panel is the dialog's whole content, so no
+   backdrop of its own and no second card frame inside the modal. */
+.embedded {
+  position: static;
+  inset: auto;
+  padding: 0;
+  overflow: visible;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: none;
+}
+
+.embedded .card {
+  width: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+  animation: none;
+}
+
+.embedded .actions {
+  bottom: 0;
+  margin: 0;
+  padding: 12px 0 0;
+}
+
 @keyframes tuneOverlayIn {
   from { opacity: 0; }
   to { opacity: 1; }

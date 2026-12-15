@@ -11,7 +11,10 @@ import { withNewDeckVisibility } from '../lib/newDeckVisibility'
 import { makeDeckCopyMeta } from '../lib/deckDuplicate'
 import { serializeDeckMeta, FORMATS, classifyCardType, groupDeckCards, TYPE_GROUPS } from '../lib/deckBuilderApi'
 import { toDeckCardRow } from '../lib/deckBuilderWrites'
-import { cardNameMatchKeys } from '../lib/deckBuilderHelpers'
+import { cardNameMatchKeys, getCommanderOracle } from '../lib/deckBuilderHelpers'
+import { getCommanderRuleContext } from '../lib/deckCommanderRules'
+import { isOathbreaker } from '../lib/commandZone'
+import { lazyModal } from '../components/lazyModal'
 import DeckStats, { CAT_ORDER, getCardCategory, normalizeDeckBuilderCards } from '../components/DeckStats'
 import styles from './DeckView.module.css'
 import uiStyles from '../components/UI.module.css'
@@ -33,6 +36,10 @@ import { scryfallCardDetailUrls } from '../lib/cardDetailUrls'
 import { useComboCardImage } from '../hooks/useComboCardImage'
 import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
 import { lookupCombos } from '../lib/comboLookup'
+
+// Tune on a shared deck runs the Build Assistant in its tune-only mode. Lazy:
+// it is the builder's largest module and most visitors never open it.
+const BuildAssistant = lazyModal(() => import('../components/deckBuilder/BuildAssistant'), 'BuildAssistant')
 
 // Keep in sync with `.hoverPreview` in DeckView.module.css — CardImg picks the
 // image tier from the width the preview actually paints at.
@@ -355,6 +362,7 @@ export default function DeckViewPage() {
   }, [])
   const [copying, setCopying]       = useState(false)
   const [copyDone, setCopyDone]     = useState(false)
+  const [tuneOpen, setTuneOpen]     = useState(false)
 
   const [search,    setSearch]    = useState('')
   const [sortBy,    setSortBy]    = useState('price_desc')
@@ -544,6 +552,59 @@ export default function DeckViewPage() {
     [cards, sfMap],
   )
   const totalCards = useMemo(() => cards.filter(c => normalizeBoard(c.board) === 'main').reduce((s, c) => s + c.qty, 0), [cards])
+
+  // ── Tune deck on someone else's list ───────────────────────────────────────
+  // Same inputs DeckBuilder hands the assistant: the main board, who it builds
+  // around (Oathbreaker: the planeswalker alone, not the Signature Spell), and
+  // the commander rule context for Rulebreaker / chosen-color commanders. The
+  // owner's list is only read; saving makes a private copy for the viewer.
+  const commanderRows = useMemo(() => cards.filter(c => c.is_commander), [cards])
+  const tuneRulebreakers = useMemo(() => {
+    if (!isBracketFormat || !commanderRows.length) return null
+    const ctx = getCommanderRuleContext({
+      commanders: commanderRows.map(dc => ({ name: dc.name, oracle_text: getCommanderOracle(getSfCard(sfMap, dc)) || dc.oracle_text || '' })),
+      chosenColors: deckMeta.rulebreaker_colors || {},
+    })
+    return ctx.active ? ctx : null
+  }, [isBracketFormat, commanderRows, sfMap, deckMeta.rulebreaker_colors])
+  const tuneCommander = useMemo(() => {
+    if (!isBracketFormat || !commanderRows.length) return null
+    const cols = new Set()
+    for (const c of commanderRows) for (const col of (c.color_identity || [])) cols.add(col)
+    for (const col of tuneRulebreakers?.identityColors || []) cols.add(col)
+    const colorIdentity = [...cols]
+    if (deckMeta.format === 'oathbreaker') {
+      const walker = commanderRows.find(dc => isOathbreaker({ ...dc, type_line: getSfCard(sfMap, dc)?.type_line || dc.type_line }))
+      return walker ? { name: walker.name, color_identity: colorIdentity, partnerName: null } : null
+    }
+    return { name: commanderRows[0].name, color_identity: colorIdentity, partnerName: commanderRows[1]?.name || null }
+  }, [isBracketFormat, commanderRows, tuneRulebreakers, deckMeta.format, sfMap])
+  const tuneDeckCards = useMemo(() => cards.filter(c => normalizeBoard(c.board) === 'main'), [cards])
+  const canTune = !!(isViewer && tuneCommander)
+
+  async function saveTunedCopy({ swaps, goal, target }) {
+    if (!user?.id) throw new Error('Sign in to save a copy.')
+    // Loaded on save: the write path pulls in the builder's printing resolver.
+    const { saveTunedDeckCopy, categoriesFromRows } = await import('../lib/tunedDeckCopy')
+    const sourceRows = cards.map(c => ({
+      ...c,
+      category_id: c.category_id || (c.category_name ? `name:${c.category_name.toLowerCase()}` : null),
+    }))
+    const saved = await saveTunedDeckCopy({
+      userId: user.id,
+      priceSource: price_source,
+      sourceRows,
+      sourceCategories: categoriesFromRows(cards),
+      sourceName: deck?.name || 'Deck',
+      sourceMeta: deckMeta,
+      swaps,
+      goal,
+      target,
+      copiedFrom: id,
+    })
+    setTuneOpen(false)
+    navigate(`/builder/${saved.id}`)
+  }
   const allCardsTotal = useMemo(() => cards.reduce((s, c) => s + c.qty, 0), [cards])
   const attractionCount = useMemo(() => cards.filter(c => normalizeBoard(c.board) === 'attraction').reduce((s, c) => s + c.qty, 0), [cards])
   const visibleCards = useMemo(() => {
@@ -775,6 +836,20 @@ export default function DeckViewPage() {
 
       {/* Card detail modal */}
       {detailCard && <CardDetailModal {...detailNav} card={detailCard} sfMap={sfMap} priceSource={price_source} onClose={() => setDetailCard(null)} />}
+      {tuneOpen && canTune && (
+        <BuildAssistant
+          userId={user.id}
+          commander={tuneCommander}
+          format={deckMeta.format || 'commander'}
+          deckCards={tuneDeckCards}
+          rulebreakers={tuneRulebreakers}
+          declaredBracket={bracketChoice.declared}
+          tuneOnly
+          ownerLabel={creatorNick || 'The owner'}
+          onSaveTunedCopy={saveTunedCopy}
+          onClose={() => setTuneOpen(false)}
+        />
+      )}
 
       <DeckViewChrome
         user={user}
@@ -835,6 +910,15 @@ export default function DeckViewPage() {
                 >
                   {copyDone ? 'Added to Deckbuilder' : copying ? 'Copying...' : '+ Copy to My Deckbuilder'}
                 </button>
+                {canTune && (
+                  <button
+                    className={styles.actionBtn}
+                    onClick={() => setTuneOpen(true)}
+                    title="Preview swaps that make this deck stronger, softer, or fit another bracket, using your collection. Saves as your own private copy."
+                  >
+                    Tune a Copy
+                  </button>
+                )}
                 <button
                   className={`${styles.actionBtn}${showDecklist ? ' ' + styles.actionBtnActive : ''}`}
                   onClick={() => setShowDecklist(v => !v)}
