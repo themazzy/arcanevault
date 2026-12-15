@@ -1,7 +1,12 @@
 // Deck-index (tile-level) filtering & sorting for the Builder "My Decks" tab.
-// Pure logic, no imports — the community tab applies the same criteria
-// server-side in the get_community_decks RPC; keep semantics aligned when
-// changing either side.
+// Pure logic — the community tab applies the same criteria server-side in the
+// get_community_decks RPC; keep semantics aligned when changing either side.
+
+import { deckBracketSummary } from './commanderBracket'
+
+// The bracket a filter or sort may use: only one stamped with the current
+// rules (see deckBracketSummary). Null = not checked under them yet.
+const currentBracketOf = meta => deckBracketSummary(meta)?.bracket ?? null
 
 export const COLOR_MATCH_MODES = ['includes', 'exact', 'at_most']
 
@@ -116,7 +121,7 @@ export function filterDeckIndex(decks, filters, opts = {}) {
     }
     if (f.format !== 'all' && deckFormatId(meta) !== f.format) return false
     if (f.colors.length && !matchColorIdentity(deckColorsOf(deck), f.colors, f.colorMode)) return false
-    if (f.bracket !== 'all' && Number(meta.bracket) !== Number(f.bracket)) return false
+    if (f.bracket !== 'all' && currentBracketOf(meta) !== Number(f.bracket)) return false
     if (f.tags.length) {
       const deckTags = meta.tags || []
       const match = f.tagMode === 'all'
@@ -172,7 +177,7 @@ const ASC_COMPARATORS = {
   updated: (a, b) => updatedTs(a) - updatedTs(b),
   created: (a, b) => createdTs(a) - createdTs(b),
   format:  (a, b) => deckFormatId(metaOf(a)).localeCompare(deckFormatId(metaOf(b))),
-  bracket: (a, b) => (Number(metaOf(a).bracket) || 0) - (Number(metaOf(b).bracket) || 0),
+  bracket: (a, b) => currentBracketOf(metaOf(a)) - currentBracketOf(metaOf(b)),
   count:   (a, b) => (a.card_count || 0) - (b.card_count || 0),
 }
 
@@ -197,7 +202,15 @@ export function sortDeckIndex(decks, sortBy, dir) {
   const { sortBy: key, dir: direction } = normalizeDeckSort(sortBy, dir)
   const compare = ASC_COMPARATORS[key]
   const sign = direction === 'asc' ? 1 : -1
+  // A deck with no current bracket sorts last in both directions, rather than
+  // reading as the lowest bracket.
+  const missing = key === 'bracket' ? d => currentBracketOf(metaOf(d)) == null : null
   return [...(decks || [])].sort((a, b) => {
+    if (missing) {
+      const ma = missing(a), mb = missing(b)
+      if (ma !== mb) return ma ? 1 : -1
+      if (ma) return byName(a, b)
+    }
     const r = compare(a, b) * sign
     return r !== 0 ? r : byName(a, b)
   })

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { CommunityDeckTile } from './Builder'
+import { BRACKET_RULES_ID } from '../lib/commanderBracketRules'
 
 // The tile renders the deck name as a real <Link> so Ctrl/middle-click can open
 // it in a new tab, which means it needs a router in scope.
@@ -21,18 +22,26 @@ function renderTile({ meta, fmt, deck }) {
 }
 
 describe('CommunityDeckTile bracket badge', () => {
-  it('shows persisted bracket metadata for Commander decks', () => {
-    const html = renderTile({
-      meta: { format: 'commander', bracket: 3 },
-      fmt: { id: 'commander', label: 'Commander', isEDH: true },
-    })
+  it('shows a bracket stamped with the current rules, and who set it', () => {
+    const fmt = { id: 'commander', label: 'Commander', isEDH: true }
+    const estimated = renderTile({ meta: { format: 'commander', bracket: 3, bracketRules: BRACKET_RULES_ID }, fmt })
+    expect(estimated).toContain('B3 · Clash')
+    expect(estimated).toContain('Estimated by DeckLoom')
 
-    expect(html).toContain('B3 · Clash')
+    const declared = renderTile({ meta: { format: 'commander', bracket: 4, bracketManual: true, bracketRules: BRACKET_RULES_ID }, fmt })
+    expect(declared).toContain('B4 · High-Power')
+    expect(declared).toContain('Set by the deck owner')
+  })
+
+  it('hides a number from before the December rules (old B4 meant Optimized)', () => {
+    const fmt = { id: 'commander', label: 'Commander', isEDH: true }
+    expect(renderTile({ meta: { format: 'commander', bracket: 4 }, fmt })).not.toContain('B4')
+    expect(renderTile({ meta: { format: 'commander', bracket: 4, bracketManual: true }, fmt })).not.toContain('B4')
   })
 
   it('does not show stale bracket metadata for non-EDH formats', () => {
     const html = renderTile({
-      meta: { format: 'modern', bracket: 3 },
+      meta: { format: 'modern', bracket: 3, bracketRules: BRACKET_RULES_ID },
       fmt: { id: 'modern', label: 'Modern', isEDH: false },
     })
 

@@ -5,6 +5,7 @@ import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
 import { Button, ConfirmModal, Modal, EmptyState, SectionHeader, ResponsiveMenu, SearchInput } from '../components/UI'
 import { parseDeckMeta, serializeDeckMeta, FORMATS } from '../lib/deckBuilderApi'
+import DeckBracketPill from '../components/DeckBracketPill'
 import { unlinkPairedDeck, patchDeckMeta, setLinkedDeckVisibility, renameFolder, setDeckBracketState } from '../lib/deckSync'
 import { useDeckArts, enrichDecksWithCommanderArt } from '../lib/deckArt'
 import { fetchTrendingDeckRows } from '../lib/trendingDecks'
@@ -20,7 +21,7 @@ import {
 } from '../icons'
 import { GuidedCommanderPicker } from '../components/deckBuilder/GuidedCommanderPicker'
 import GuidedBuildOverlay from '../components/deckBuilder/GuidedBuildOverlay'
-import { resolveBracketBadge, analyzeBracket, fetchGameChangerNames, BRACKET_LABELS, BRACKET_RULES_ID } from '../lib/commanderBracket'
+import { analyzeBracket, fetchGameChangerNames, BRACKET_LABELS, BRACKET_RULES_ID } from '../lib/commanderBracket'
 import {
   EMPTY_DECK_INDEX_FILTERS, DECK_INDEX_SORTS, COLOR_MODE_LABELS, COLOR_MATCH_MODES,
   TAG_MODE_LABELS, COMPLETION_LABELS,
@@ -184,7 +185,6 @@ function DeckTile({
   const isPublic = meta.is_public === true || meta.is_public === 'true'
   const description = plainPreview(meta.deckDescription)
   const tags = clampTags(meta.tags)
-  const bracketMeta = fmt?.isEDH ? resolveBracketBadge(meta.bracket) : null
   const href = `/builder/${effectiveId}`
   // Unsynced pairs open straight into the sync prompt (was the Edit link's job)
   const linkState = isUnsynced ? { openSync: true, source: 'builder' } : undefined
@@ -220,15 +220,7 @@ function DeckTile({
             {isCollection && fmt && (
               <span className={styles.formatBadge}>{fmt.label}</span>
             )}
-            {bracketMeta && (
-              <span
-                className={styles.bracketBadge}
-                style={{ borderColor: `${bracketMeta.color}55`, color: bracketMeta.color }}
-                title={bracketMeta.desc}
-              >
-                B{meta.bracket} · {bracketMeta.label}
-              </span>
-            )}
+            <DeckBracketPill meta={meta} className={styles.bracketBadge} />
             {isUnsynced && <span className={styles.unsyncedBadge}>Unsynced</span>}
             {isPublic && <span className={styles.publicBadge}>Public</span>}
           </div>
@@ -359,7 +351,6 @@ export function CommunityDeckTile({ deck, meta, fmt, isOwn, creatorNick, navigat
     : (meta.commanderName || null)
   const tags        = clampTags(meta.tags)
   const description = plainPreview(meta.deckDescription)
-  const bracketMeta = fmt?.isEDH ? resolveBracketBadge(meta.bracket) : null
 
   const href = `/d/${deck.id}`
 
@@ -389,15 +380,7 @@ export function CommunityDeckTile({ deck, meta, fmt, isOwn, creatorNick, navigat
               : <span className={styles.formatBadge}>{fmt?.label || 'Builder'}</span>
             }
             {deck.type === 'deck' && fmt && <span className={styles.formatBadge}>{fmt.label}</span>}
-            {bracketMeta && (
-              <span
-                className={styles.bracketBadge}
-                style={{ borderColor: `${bracketMeta.color}55`, color: bracketMeta.color }}
-                title={bracketMeta.desc}
-              >
-                B{meta.bracket} · {bracketMeta.label}
-              </span>
-            )}
+            <DeckBracketPill meta={meta} className={styles.bracketBadge} />
             {isOwn && <span className={styles.collectionBadge}>Yours</span>}
           </div>
           {creatorNick && !isOwn && (
@@ -856,16 +839,21 @@ export default function BuilderPage() {
   async function loadCommunityPage() {
     setCommunityLoading(true)
     try {
+      const bracketFilter = communityFilters.bracket === 'all' ? null : Number(communityFilters.bracket)
       const { data, error } = await sb.rpc('get_community_decks', {
         p_search:     communityQuery || null,
         p_format:     communityFilters.format === 'all' ? null : communityFilters.format,
         p_colors:     communityFilters.colors.length ? communityFilters.colors : null,
         p_color_mode: communityFilters.colorMode,
-        p_bracket:    communityFilters.bracket === 'all' ? null : Number(communityFilters.bracket),
+        p_bracket:    bracketFilter,
         p_tags:       communityFilters.tags.length ? communityFilters.tags : null,
         p_sort:       communitySort,
         p_limit:      COMMUNITY_PAGE_SIZE,
         p_offset:     (communityPage - 1) * COMMUNITY_PAGE_SIZE,
+        // Only decks checked under the current rules match a bracket filter
+        // (an older B4 meant Optimized). Sent only with a bracket, so the
+        // unfiltered browse never depends on the newer RPC signature.
+        ...(bracketFilter != null ? { p_bracket_rules: BRACKET_RULES_ID } : {}),
       })
       if (error) throw error
       const rows = Array.isArray(data?.decks) ? data.decks : []

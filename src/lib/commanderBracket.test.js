@@ -15,6 +15,8 @@ import {
   grantsMultipleExtraTurns,
   getGameChangerNames,
   BRACKET_RULES_ID,
+  deckBracketSummary,
+  deckBracketTitle,
 } from './commanderBracket'
 
 afterEach(() => {
@@ -300,6 +302,29 @@ describe('deckBracketBadge', () => {
     expect(deckBracketBadge('commander', null)).toBeNull()
     expect(deckBracketBadge('commander', undefined)).toBeNull()
     expect(deckBracketBadge('commander', 0)).toBeNull()
+  })
+})
+
+describe('deckBracketSummary', () => {
+  const R = BRACKET_RULES_ID
+
+  it('shows only a number stamped with the current rules', () => {
+    expect(deckBracketSummary({ format: 'commander', bracket: 4, bracketRules: R })).toMatchObject({ bracket: 4, label: 'High-Power', declared: false })
+    expect(deckBracketSummary({ format: 'commander', bracket: 4 })).toBeNull()
+    expect(deckBracketSummary({ format: 'commander', bracket: 4, bracketManual: true, bracketRules: 'wotc-2026-02-09' })).toBeNull()
+  })
+
+  it('marks an owner declaration and keeps the format and range rules', () => {
+    expect(deckBracketSummary({ bracket: '3', bracketManual: true, bracketRules: R })).toMatchObject({ bracket: 3, declared: true })
+    expect(deckBracketSummary({ format: 'modern', bracket: 3, bracketRules: R })).toBeNull()
+    expect(deckBracketSummary({ format: 'commander', bracket: 9, bracketRules: R })).toBeNull()
+    expect(deckBracketSummary(null)).toBeNull()
+  })
+
+  it('says who set it in the title', () => {
+    expect(deckBracketTitle(deckBracketSummary({ bracket: 2, bracketRules: R }))).toMatch(/^Bracket 2 · Battlecruiser \(Estimated by DeckLoom\)/)
+    expect(deckBracketTitle(deckBracketSummary({ bracket: 2, bracketManual: true, bracketRules: R }))).toContain('Set by the deck owner')
+    expect(deckBracketTitle(null)).toBe('')
   })
 })
 
