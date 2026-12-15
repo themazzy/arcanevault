@@ -4,6 +4,7 @@ import { sb } from '../lib/supabase'
 import { putCards } from '../lib/db'
 import { Modal, Button, ConfirmModal, ErrorBox, ResponsiveMenu, SearchInput } from './UI'
 import { useSettings } from './SettingsContext'
+import { withNewDeckVisibility } from '../lib/newDeckVisibility'
 import { getPrice, formatPrice, getPriceSource } from '../lib/scryfall'
 import { ensureCardPrints, getCardPrint, withCardPrint } from '../lib/cardPrints'
 import { toOwnedCardRow, toListItemRow, mergeNonNull, buildOwnedCardUpsertRows } from '../lib/deckBuilderWrites'
@@ -243,7 +244,7 @@ export default function AddCardModal({
 
 // ── Add flow ──────────────────────────────────────────────────────────────────
 function AddFlow({ userId, onClose, onSaved, folderMode = false, defaultFolderType = 'binder', defaultFolderId = null, initialCardName = null, initialCard = null, onProgressChange, searchInputRef = null }) {
-  const { price_source } = useSettings()
+  const { price_source, new_decks_public } = useSettings()
 
   // Format a printing's non-foil price using the user's price source
   const fmtPrintingPrice = (printing) => {
@@ -479,14 +480,24 @@ function AddFlow({ userId, onClose, onSaved, folderMode = false, defaultFolderTy
   const createNewFolder = async () => {
     if (!newFolderName.trim() || !userId) return
     setError('')
-    const { data, error: folderErr } = await sb.from('folders')
-      .upsert({
-        user_id: userId,
-        type: destTab,
-        name: newFolderName.trim(),
-      }, { onConflict: 'user_id,name,type' })
-      .select()
-      .single()
+    const row = { user_id: userId, type: destTab, name: newFolderName.trim() }
+    // "Make new decks public" applies only to a deck this creates. Insert first
+    // with the flag; a name that already exists (23505) falls through to the
+    // plain upsert, which never names `description`, so the existing deck's
+    // meta and visibility stay as they are.
+    let result = null
+    const publicRow = withNewDeckVisibility(row, new_decks_public)
+    if (publicRow !== row) {
+      result = await sb.from('folders').insert(publicRow).select().single()
+      if (result.error?.code === '23505') result = null
+    }
+    if (!result) {
+      result = await sb.from('folders')
+        .upsert(row, { onConflict: 'user_id,name,type' })
+        .select()
+        .single()
+    }
+    const { data, error: folderErr } = result
     if (folderErr) {
       setError(folderErr.message)
       return
