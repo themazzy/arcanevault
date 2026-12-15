@@ -43,7 +43,7 @@ the alert: GitHub emails the owner of a scheduled workflow when its run fails.
 - A daily write-quota bucket at ≥ 80 % of its limit (spam/abuse on a public write path)
 - More than 25 signups in 24 h (signup spam; the busiest real day was 5)
 - Failed pg_net calls to `send-push`
-- Card price sync, price movers, DB backup without a success in 40 h; oracle sync in 8.5 days
+- Card price sync, price movers, DB backup, Commander precon sync without a success in 40 h; oracle sync in 8.5 days
 
 Cloudflare challenges GitHub's runners on HTML pages (`cf-mitigated: challenge`),
 so when that happens the homepage is read from the origin directly and the entry

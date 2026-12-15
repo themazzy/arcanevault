@@ -496,8 +496,10 @@ service_role — clients can read the list (signed out too) and nothing else, th
 `premium`. Never derive "official" from a nickname: anyone can pick one.
 
 The first official account publishes **every released Commander precon** from MTGJSON
-(`scripts/sync-precons.mjs`, pure helpers in `scripts/lib/precon-core.mjs`, run by the manual
-*Sync Commander Precons* workflow — dry run by default). Rules it keeps:
+(`scripts/sync-precons.mjs`, pure helpers in `scripts/lib/precon-core.mjs`, run by the
+*Sync Commander Precons* workflow — **daily at 05:50 UTC**, after the price sync has inserted new
+prints, so a new set's precons appear on release day; a manual run is a dry run by default). A
+skipped precon turns the run red, and the Health Check warns after 40 h without a success. Rules it keeps:
 
 - **Exact printing and finish.** Each card is the precon's own `scryfallId` → `card_prints` row,
   foil as sold (etched is stored as foil: `deck_cards` has one finish flag). A missing print is
