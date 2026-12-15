@@ -5,8 +5,8 @@ vi.stubGlobal('navigator', { onLine: true })
 // In-memory stand-ins for "server" (Supabase) and "local" (IDB) state so the
 // sync orchestrator's merge behavior can be asserted end-to-end without a
 // real database. Mirrors the chainable-stub pattern used in wishlistSync.test.js.
-const sbState = { ownedCardsView: [], cardsTable: [] }
-const idbState = { cards: [], meta: new Map() }
+const sbState = { ownedCardsView: [], cardsTable: [], folders: [], folder_cards: [], deck_allocations: [] }
+const idbState = { cards: [], meta: new Map(), folders: [], folderCards: null, deckAllocations: null }
 
 function applyFilters(rows, filters) {
   let out = rows
@@ -36,9 +36,14 @@ function makeQuery(table) {
   let orderCol = 'id'
   let rowLimit = Infinity
   let wantsCount = false
+  let rowRange = null
+  let columns = null
   const q = {
-    select(_cols, opts) {
+    select(cols, opts) {
       if (opts?.count) wantsCount = true
+      // Folder reads are projected like PostgREST would, so a missing column
+      // (user_id) is missing here too.
+      if (table === 'folders' && typeof cols === 'string') columns = cols.split(',')
       return q
     },
     eq(col, val) { filters.eq[col] = val; return q },
@@ -48,12 +53,18 @@ function makeQuery(table) {
     lt(col, val) { filters.lt[col] = val; return q },
     order(col) { if (col) orderCol = col; return q },
     limit(n) { rowLimit = n; return q },
+    range(from, to) { rowRange = [from, to + 1]; return q },
     then(resolve, reject) {
-      const source = table === 'owned_cards_view' ? sbState.ownedCardsView : sbState.cardsTable
+      const source = table === 'owned_cards_view' ? sbState.ownedCardsView
+        : table === 'cards' ? sbState.cardsTable
+        : sbState[table]
       const matched = applyFilters(source, filters)
-      const rows = matched
+      const sorted = matched
         .slice().sort((a, b) => (a[orderCol] < b[orderCol] ? -1 : a[orderCol] > b[orderCol] ? 1 : 0))
-        .slice(0, rowLimit)
+      const sliced = rowRange ? sorted.slice(...rowRange) : sorted.slice(0, rowLimit)
+      const rows = columns
+        ? sliced.map(r => Object.fromEntries(columns.filter(c => c in r).map(c => [c, r[c]])))
+        : sliced
       // A count request asks for the total via Content-Range with limit=0, so
       // it carries the full count but no rows.
       requestLog.push({ table, kind: wantsCount ? 'count' : 'rows' })
@@ -86,17 +97,26 @@ vi.mock('./db', () => ({
   deleteAllCards: vi.fn(async (userId) => {
     idbState.cards = idbState.cards.filter(c => c.user_id !== userId)
   }),
+  mergeFolders: vi.fn(async (folders) => { idbState.folders = folders }),
+  replaceLocalFolderCards: vi.fn(async (ids, rows) => { idbState.folderCards = { ids, rows } }),
+  replaceDeckAllocations: vi.fn(async (ids, rows) => { idbState.deckAllocations = { ids, rows } }),
 }))
 
-import { computeIdsToDelete, isIncompleteCachedCard, syncOwnedCards, fetchCollectionCards, loadOwnedCardsByIds } from './collectionFetchers'
+import { computeIdsToDelete, isIncompleteCachedCard, syncOwnedCards, fetchCollectionCards, loadOwnedCardsByIds, refreshLocalCollection } from './collectionFetchers'
 
 const USER = 'user-1'
 
 beforeEach(() => {
   sbState.ownedCardsView = []
   sbState.cardsTable = []
+  sbState.folders = []
+  sbState.folder_cards = []
+  sbState.deck_allocations = []
   idbState.cards = []
   idbState.meta = new Map()
+  idbState.folders = []
+  idbState.folderCards = null
+  idbState.deckAllocations = null
   requestLog.length = 0
 })
 
@@ -421,5 +441,27 @@ describe('incomplete cached card repair', () => {
 
     // Only the incremental read touches the view; no repair round trip.
     expect(requestLog.filter(r => r.table === 'owned_cards_view' && r.kind === 'rows')).toHaveLength(1)
+  })
+})
+
+describe('refreshLocalCollection', () => {
+  it('fills an empty cache with the cards, folders and placements of this account', async () => {
+    sbState.ownedCardsView = [{ id: 'c1', user_id: USER, name: 'Sol Ring', qty: 1, condition: 'near_mint', language: 'en', purchase_price: 1, updated_at: '2026-01-01T00:00:00Z' }]
+    sbState.cardsTable = [{ id: 'c1', user_id: USER }]
+    sbState.folders = [
+      { id: 'b1', user_id: USER, name: 'Binder', type: 'binder', description: '{}' },
+      { id: 'd1', user_id: USER, name: 'Deck', type: 'deck', description: '{}' },
+      { id: 'g1', user_id: USER, name: 'Group', type: 'binder', description: '{"isGroup":true}' },
+    ]
+    sbState.folder_cards = [{ id: 'fc1', folder_id: 'b1', card_id: 'c1', qty: 1 }]
+    sbState.deck_allocations = [{ id: 'da1', deck_id: 'd1', card_id: 'c1', qty: 1, user_id: USER }]
+
+    await refreshLocalCollection(USER)
+
+    expect(idbState.cards.map(c => c.id)).toEqual(['c1'])
+    // The folder projection has no user_id; the IDB index needs one.
+    expect(idbState.folders.map(f => [f.id, f.user_id])).toEqual([['b1', USER], ['d1', USER]])
+    expect(idbState.folderCards).toEqual({ ids: ['b1'], rows: sbState.folder_cards })
+    expect(idbState.deckAllocations).toEqual({ ids: ['d1'], rows: sbState.deck_allocations })
   })
 })

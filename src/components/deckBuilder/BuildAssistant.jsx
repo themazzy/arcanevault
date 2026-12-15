@@ -5,6 +5,7 @@ import uiStyles from '../UI.module.css'
 import { CheckIcon, DeleteIcon, WarningIcon, ChevronDownIcon, LightningIcon, ExternalLinkIcon, CloseIcon } from '../../icons'
 import { useCardSearch } from '../../hooks/useCardSearch'
 import { getLocalCards, getLocalCardPrints, getLocalFolders, getAllLocalFolderCards } from '../../lib/db'
+import { refreshLocalCollection } from '../../lib/collectionFetchers'
 import { getInstantCache, getScryfallKey, getPrice, formatPrice } from '../../lib/scryfall'
 import CardImg from '../CardImg'
 import { useCombosFetch } from '../../hooks/useCombosFetch'
@@ -843,6 +844,15 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         metaFetchedRef.current = false
         metaAttemptedRef.current = new Set()
         metaReplanPendingRef.current = false
+        // Tune a Copy on someone else's deck can be the viewer's first page
+        // on this browser, so the IDB collection read below may be empty or
+        // stale. Refresh it first; a failure stops here rather than tuning
+        // against a collection we couldn't read.
+        if (tuneOnly) {
+          try { await refreshLocalCollection(userId) }
+          catch (err) { throw new Error(`Couldn't load your collection: ${err?.message || err}`) }
+          if (cancelled) return
+        }
         const [owned, prints, cache, edhrec, gcNames, folders] = await Promise.all([
           getLocalCards(userId),
           getLocalCardPrints().catch(() => []),
@@ -1007,7 +1017,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     // them (including the player picking Tolabow's color) counts as an identity
     // change; `rulebreakers` is memoized upstream so this stays stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, commander?.name, commander?.partnerName, (commander?.color_identity || []).join(''), rulebreakers, fmt])
+  }, [userId, commander?.name, commander?.partnerName, (commander?.color_identity || []).join(''), rulebreakers, fmt, tuneOnly])
 
   function onSelectTheme(slug) {
     if (slug === selectedTheme) return
