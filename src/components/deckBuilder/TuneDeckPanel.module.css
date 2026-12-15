@@ -1,0 +1,302 @@
+/* Tune deck — an in-panel overlay inside the Build Assistant modal, the same
+   construction as the Auto-fill dialog (.afOverlay / .afCard in
+   BuildAssistant.module.css), wider because it lists paired swaps. */
+
+.overlay {
+  position: absolute;
+  inset: -22px;
+  z-index: 6;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  animation: tuneOverlayIn 0.18s var(--ease-out);
+}
+
+@keyframes tuneOverlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.card {
+  position: relative;
+  width: min(680px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  background:
+    radial-gradient(120% 80% at 50% -10%, rgba(201, 168, 76, 0.12), transparent 60%),
+    linear-gradient(180deg, var(--bg2), var(--bg));
+  border: 1px solid var(--border-hi);
+  border-radius: var(--radius-xl);
+  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.7);
+  animation: tuneCardIn 0.2s var(--ease-out);
+}
+
+.card:focus-visible { outline: 1px solid var(--border-hi); outline-offset: 2px; }
+
+@keyframes tuneCardIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.headIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: var(--radius-lg);
+  color: var(--gold);
+  background: radial-gradient(circle at 30% 25%, rgba(201, 168, 76, 0.28), rgba(201, 168, 76, 0.08));
+  border: 1px solid rgba(201, 168, 76, 0.35);
+}
+
+.title {
+  font-family: var(--font-display);
+  font-size: var(--font-lg);
+  color: var(--gold);
+}
+
+.subtitle {
+  font-size: var(--font-sm);
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+
+.label {
+  composes: labelMd from '../../styles/typography.module.css';
+  color: var(--text-faint);
+}
+
+.goals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.goal {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid var(--s-border2);
+  border-radius: var(--radius-sm);
+  background: var(--s1);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.08s ease;
+}
+
+.goal:hover:not(.goalActive):not(:disabled) {
+  border-color: var(--s-border3);
+  background: var(--s2);
+}
+
+.goal:focus-visible { outline: 1px solid var(--border-hi); outline-offset: 2px; }
+.goal:active:not(:disabled) { transform: scale(var(--press-scale)); }
+.goal:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.goalActive {
+  border-color: rgba(201, 168, 76, 0.6);
+  background: rgba(201, 168, 76, 0.09);
+}
+
+.goalLabel {
+  font-family: var(--font-display);
+  font-size: var(--font-md);
+  color: var(--text);
+}
+
+.goalActive .goalLabel { color: var(--gold); }
+
+.goalDesc {
+  font-size: var(--font-xs);
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+
+.toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.custom {
+  width: 82px;
+  height: var(--control-height);
+  padding: 0 8px;
+  box-sizing: border-box;
+  font-size: var(--control-font-size);
+  color: var(--text);
+  background: var(--s1);
+  border: 1px solid var(--s-border2);
+  border-radius: var(--radius-sm);
+}
+
+.custom:hover { border-color: var(--s-border3); }
+.custom:focus-visible { outline: 1px solid var(--border-hi); outline-offset: 2px; }
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--s-border);
+  border-radius: var(--radius-md);
+  background: var(--s1);
+  font-size: var(--font-sm);
+  color: var(--text-dim);
+}
+
+.summary span + span::before {
+  content: '\2022';
+  margin: 0 8px;
+  color: var(--text-faint);
+}
+
+.summary b { color: var(--gold); font-weight: 600; }
+
+.note {
+  font-size: var(--font-sm);
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+
+.warn {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--orange) 30%, transparent);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--orange) 10%, transparent);
+}
+
+.hint {
+  font-size: var(--font-xs);
+  color: var(--text-faint);
+}
+
+.swaps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.swap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--s-border);
+  border-radius: var(--radius-sm);
+  background: var(--s-card);
+}
+
+.swapFlagged {
+  border-color: color-mix(in srgb, var(--orange) 55%, transparent);
+}
+
+.swapMain {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 6px 14px;
+}
+
+.swapSide {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.swapTag {
+  composes: labelSm from '../../styles/typography.module.css';
+  flex: none;
+  color: var(--red-bright);
+}
+
+.swapTagIn { color: var(--green); }
+
+.swapName {
+  font-size: var(--font-md);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.swapMeta {
+  font-size: var(--font-xs);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.swapMeta span + span::before {
+  content: '\2022';
+  margin: 0 6px;
+}
+
+.swapReason {
+  font-size: var(--font-xs);
+  color: var(--text-dim);
+}
+
+.why {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--s2);
+  font-size: var(--font-sm);
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.why b { color: var(--text); font-weight: 600; }
+
+.swapActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  position: sticky;
+  bottom: -20px;
+  margin: 0 -20px -20px;
+  padding: 12px 20px 16px;
+  background: linear-gradient(180deg, transparent, var(--bg) 35%);
+}

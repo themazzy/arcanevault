@@ -23,7 +23,12 @@ import {
   BRACKET_LABELS,
   isUnofficialBracketFormat,
   UNOFFICIAL_BRACKET_NOTE,
+  isNonlandTutor,
+  FAST_MANA_NAMES,
 } from '../../lib/commanderBracket'
+import { lookupCombos } from '../../lib/comboLookup'
+import { keyOfName, proposedBracketInput } from '../../lib/deckTuning'
+import TuneDeckPanel from './TuneDeckPanel'
 import {
   analyzeBuildPlan,
   binderPlacedCardIds,
@@ -49,6 +54,7 @@ import {
   mapAlmostCombos,
   comboTargetForBracket,
   producedColors,
+  BASIC_LAND_BY_COLOR,
   faceOracleText,
   faceTypeLine,
   countManaSources,
@@ -628,7 +634,7 @@ function MenuOption({ active, onClick, children, desc }) {
 // needs — enabler targets, type floors, top-end allowance, the draw sub-curve
 // share — is derived per commander from that commander's EDHREC page, so the
 // settings that used to be knobs tune themselves and stay hidden.
-export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onClose }) {
+export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, declaredBracket = null, initialTune = false, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onSaveTunedCopy, onClose }) {
   // Unknown ids fall back to Commander; DeckBuilder only opens the assistant
   // for the command-zone formats assistantFormat knows.
   const fmt = useMemo(() => assistantFormat(formatId) || assistantFormat('commander'), [formatId])
@@ -676,6 +682,10 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   // state rather than next to the auto-fill memos, because the cut helper's
   // bench reads it too and sits above them.
   const [autoFillSource, setAutoFillSource] = useState('owned') // 'owned' | 'recommended'
+  // Tune deck (plan §6.5): a read-only proposal over the finished deck, saved
+  // only as a private copy. The editor's "Tune deck" action opens it directly.
+  const [tuneOpen, setTuneOpen] = useState(!!initialTune)
+  const [tuneSource, setTuneSource] = useState('owned') // 'owned' | 'recommended'
   const [lockedCutIds, setLockedCutIds] = useState(() => new Set()) // deck-card ids kept off the cut list
   const [applyingCuts, setApplyingCuts] = useState(false)
   // Large-image card preview shown from the summary lists: hover-follows the
@@ -1772,6 +1782,149 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     const rows = cutAnalysis?.recommended || []
     return { spells: rows.filter(c => !c.isLand), lands: rows.filter(c => c.isLand) }
   }, [cutAnalysis])
+
+  // ── Tune deck ───────────────────────────────────────────────────────────────
+  // Inputs for planDeckTuning, built only while the panel is open: ranking the
+  // whole owned pool is the expensive part (~10ms per 1,000 candidates), and
+  // nothing else reads it. Deck rows and candidates are scored by the same
+  // rankOf the fill and the cut list use, so "weaker" means one thing across
+  // the assistant.
+  const tuneComplete = !!plan && totalCards === plan.deckSize
+  const tuneInputs = useMemo(() => {
+    if (!tuneOpen || !plan || loading || !gameChangers || !tuneComplete) return null
+    const hasDataFor = name => cardNameMatchKeys(name).some(k => (inclusionByName.get(k) || 0) > 0 || (recScoreByName.get(k) || 0) > 0)
+    const isLandType = t => /\bland\b/i.test(t || '')
+    const rows = (deckCards || []).map(dc => {
+      const sf = sfMap?.[dc?.scryfall_id] || null
+      const oracle = faceOracleText(sf, dc)
+      const type = faceTypeLine(sf, dc)
+      const land = isLandType(type)
+      return {
+        id: dc.id,
+        name: dc.name,
+        qty: dc.qty || 1,
+        isCommander: !!dc.is_commander,
+        isLand: land,
+        role: land ? ROLE_LANDS : roleOfDeck(dc),
+        strength: dc.is_commander ? null : rankOf(asCutCandidate(dc)),
+        hasData: !isBasicLandName(dc.name) && hasDataFor(dc.name),
+        facts: factsOf({ name: dc.name, sfCard: sf || (oracle ? { oracle_text: oracle } : null) }),
+        tutor: isNonlandTutor(oracle),
+        fastMana: FAST_MANA_NAMES.has(String(dc.name || '').toLowerCase()),
+      }
+    })
+    const seen = new Set()
+    const pools = {}
+    for (const role of plan.roles || []) {
+      const pool = tuneSource === 'owned'
+        ? (role.ownedCandidates || [])
+        : [...(role.ownedCandidates || []), ...(role.edhrecUpgrades || []), ...(role.recommenderUpgrades || [])]
+      const entries = []
+      for (const cand of pool) {
+        const k = keyOfName(cand?.name)
+        if (!k || cand.inDeck || seen.has(k) || deckNames.has(k) || isBasicLandName(cand.name)) continue
+        if (!passesBudget(cand.name, cand.sfCard)) continue
+        seen.add(k)
+        const oracle = cand.sfCard ? faceOracleText(cand.sfCard) : (cand.oracle || '')
+        const type = cand.sfCard ? faceTypeLine(cand.sfCard) : (cand.type || '')
+        entries.push({
+          name: cand.name,
+          role: role.role,
+          strength: rankOf(cand),
+          hasData: (cand.edhrecInclusion || 0) > 0 || (cand.score || 0) > 0,
+          facts: factsOf(cand),
+          tutor: isNonlandTutor(oracle),
+          fastMana: FAST_MANA_NAMES.has(String(cand.name).toLowerCase()),
+          isLand: isLandType(type),
+          colors: [...producedColors(oracle, type)],
+          owned: !!cand.sfCard || !!cand.card,
+          cand,
+        })
+      }
+      // Lands keep the plan's order (colours the deck is short of first);
+      // everything else is strongest first.
+      if (role.role !== ROLE_LANDS) entries.sort((a, b) => (b.strength - a.strength) || a.name.localeCompare(b.name))
+      pools[role.role] = entries
+    }
+    // Cards that would complete a two-card combo with what the deck holds.
+    const comboCompleters = new Set()
+    for (const c of combos.almost || []) {
+      const names = (c?.uses || []).map(u => u?.card?.name || u?.template?.name || '').filter(Boolean)
+      if (names.length !== 2) continue
+      for (const n of names) if (!cardNameMatchKeys(n).some(k => deckNames.has(k))) comboCompleters.add(keyOfName(n))
+    }
+    const needy = cmdColors.filter(c => (karstenReqs[c]?.needed || 0) > (manaSources[c] || 0))
+    const fillColor = needy[0] || cmdColors[0] || null
+    return {
+      rows,
+      pools,
+      pairs: (deckBracket?.twoCardCombos || []).map(c => c.names),
+      comboCompleters,
+      roleTargets: new Map((plan.roles || []).map(r => [r.role, r.target])),
+      deckColors: cmdColors,
+      fillerBasic: fillColor ? BASIC_LAND_BY_COLOR[fillColor] : 'Wastes',
+    }
+  }, [tuneOpen, plan, loading, gameChangers, tuneComplete, deckCards, sfMap, roleOfDeck, rankOf, asCutCandidate,
+    factsOf, inclusionByName, recScoreByName, tuneSource, deckNames, passesBudget, combos.almost, deckBracket,
+    cmdColors, karstenReqs, manaSources])
+
+  const tuneOracleOf = useCallback(entry => {
+    const c = entry?.cand
+    return (c?.sfCard ? faceOracleText(c.sfCard) : c?.oracle) || ''
+  }, [])
+  // The proposal's bracket, by the same analyzer as the live badge. Combos
+  // with a piece cut are dropped; one an incoming card completes is unknown
+  // until the save-time Spellbook check, so the panel marks it unchecked.
+  const tuneEstimateFor = useCallback(swaps => {
+    const cards = (deckCards || []).map(dc => {
+      const sf = sfMap?.[dc?.scryfall_id] || null
+      return { id: dc.id, name: dc.name, oracle_text: sf?.oracle_text || '', cmc: sf?.cmc ?? dc?.cmc ?? 0, qty: dc.qty || 1 }
+    })
+    const input = proposedBracketInput({ cards, swaps, comboCardLists, oracleOf: tuneOracleOf })
+    const result = analyzeBracket({ cards: input.cards, gameChangerNames: gameChangers, comboCardLists: input.comboCardLists })
+    // Incoming cards were never checked together with the rest of the deck.
+    return { ...result, combosChecked: result.combosChecked && swaps.length === 0 }
+  }, [deckCards, sfMap, comboCardLists, tuneOracleOf, gameChangers])
+  const tuneCostOf = useCallback(swaps => {
+    let total = 0
+    for (const s of swaps || []) {
+      if (s.in.owned || s.in.filler) continue
+      const v = cheapestOf(s.in.name)
+      if (v != null) total += v
+    }
+    return total
+  }, [cheapestOf])
+  const tunePriceLabel = useCallback(entry => priceLabelFor(entry?.name), [priceLabelFor])
+  const tuneFormatCost = useCallback(v => formatPrice(v, price_source), [price_source])
+  // Spellbook check of the finished list, without touching the live combo
+  // state (fetchCombos would overwrite the deck's own result with the
+  // proposal's). Resolves to the two-card pairs it finds, or null on failure.
+  const verifyTuneCombos = useCallback(async swaps => {
+    const outQty = new Map()
+    for (const s of swaps) outQty.set(s.id, (outQty.get(s.id) || 0) + 1)
+    const commanders = new Set()
+    const main = []
+    for (const dc of deckCards || []) {
+      if (dc?.is_commander) { if (dc.name) commanders.add(dc.name); continue }
+      if ((dc.qty || 1) - (outQty.get(dc.id) || 0) > 0) main.push({ card: dc.name })
+    }
+    if (commander?.name) commanders.add(commander.name)
+    if (commander?.partnerName) commanders.add(commander.partnerName)
+    for (const s of swaps) main.push({ card: s.in.name })
+    try {
+      const data = await lookupCombos({ commanders: [...commanders].map(card => ({ card })), main })
+      const pairs = (data?.results?.included || [])
+        .map(c => (c.uses || []).map(u => u.card?.name || u.template?.name || '').filter(Boolean))
+        .filter(names => names.length === 2)
+      return { pairs }
+    } catch {
+      return null
+    }
+  }, [deckCards, commander])
+  const handleTuneSave = useCallback(async ({ swaps, goal, target }) => {
+    if (typeof onSaveTunedCopy !== 'function') throw new Error('Saving a copy isn\u2019t available here.')
+    await onSaveTunedCopy({ swaps, goal, target })
+  }, [onSaveTunedCopy])
 
   const autoFillBase = useMemo(() => {
     if (!plan || loading) return null
@@ -3805,6 +3958,16 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
             </Button>
           ) : (
             <>
+              {typeof onSaveTunedCopy === 'function' && hasCommander && (
+                <Button
+                  variant="ghost"
+                  onClick={() => setTuneOpen(true)}
+                  disabled={finishing || loading}
+                  title="Swap cards to make the deck stronger, softer, or fit another bracket. Saves as a private copy."
+                >
+                  Tune deck
+                </Button>
+              )}
               {typeof onPlaytest === 'function' && totalCards > 1 && (
                 <Button variant="ghost" onClick={onPlaytest} disabled={finishing || loading}>
                   Playtest
@@ -3818,6 +3981,30 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
             </>
           )}
         </div>
+
+        {tuneOpen && !error && (
+          <TuneDeckPanel
+            estimate={deckBracket?.bracket || null}
+            declared={declaredBracket}
+            combosChecked={!!deckBracket?.combosChecked}
+            combosLoading={combos.loading}
+            onCheckCombos={() => combos.fetchCombos()}
+            inputs={tuneInputs}
+            blockedReason={!loading && plan && !tuneComplete
+              ? `Tune works on a complete deck of ${plan.deckSize} cards; this one has ${totalCards}. ${totalCards < plan.deckSize ? 'Fill it first (Auto-fill does it in one step).' : 'Trim it first with the cut list on the Summary step.'}`
+              : null}
+            source={tuneSource}
+            onSourceChange={setTuneSource}
+            estimateFor={tuneEstimateFor}
+            priceLabelFor={tunePriceLabel}
+            costOf={tuneCostOf}
+            formatCost={tuneFormatCost}
+            verifyCombos={verifyTuneCombos}
+            onSave={handleTuneSave}
+            onClose={() => setTuneOpen(false)}
+            unofficial={bracketUnofficial}
+          />
+        )}
 
         {/* Auto-fill dialog — an in-panel overlay scoped to the assistant's
             panel (a nested Modal would dim the whole viewport). Keyboard-wise

@@ -102,7 +102,8 @@ import {
   additiveSaveOwnedCards,
   additiveSaveWishlistItems,
 } from '../lib/deckBuilderWrites'
-import { makeDeckCopyMeta, getNextCopyDeckName } from '../lib/deckDuplicate'
+import { makeDeckCopyMeta, makeTunedCopyMeta, getNextCopyDeckName } from '../lib/deckDuplicate'
+import { planCopyRows, TUNE_GOAL_LABELS } from '../lib/deckTuning'
 import {
   ListViewIcon,
   StacksViewIcon,
@@ -842,6 +843,8 @@ export default function DeckBuilderPage() {
   // Admin-only and off by default, so the shipped Build Assistant is what every
   // other user gets. Reset on close so reopening never leaks the mode.
   const [assistantLab, setAssistantLab] = useState(false)
+  // Opens the assistant straight into Tune deck (the editor's "Tune deck" action).
+  const [assistantTune, setAssistantTune] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
   // Guided-build blocker: raised from mount when arriving via Builder's guided
   // "Start Building" (router state carries the commander), held over the deck
@@ -2223,6 +2226,107 @@ export default function DeckBuilderPage() {
     }
   }
 
+  // Tune deck's only write: a NEW private builder deck holding the reviewed
+  // list. The open deck is never touched — the source rows are copied with the
+  // swapped-out copies removed and the incoming cards added, then the editor
+  // opens the copy. Every incoming printing is resolved before anything is
+  // created, so an unresolvable card fails the save with nothing written.
+  // Throws on failure so the Tune panel can say the deck is unchanged.
+  async function handleSaveTunedCopy({ swaps, goal, target }) {
+    if (!deckId || !user?.id) throw new Error('Sign in to save a copy.')
+    if (!requireHydratedDeck()) throw new Error('This deck is still loading. Try again in a moment.')
+    assertOnline('You\u2019re offline. Saving a copy needs a connection.')
+    const { kept, incoming: incomingCards, incomingNames } = planCopyRows(deckCardsRef.current, swaps)
+    let incoming = []
+    if (incomingNames.length) {
+      const { prepared, skippedNames } = await prepareAutomaticDeckRows(toAutomaticDeckPrintingRequests(incomingNames))
+      if (skippedNames.length || prepared.length !== incomingNames.length) {
+        throw new Error(`Couldn\u2019t find a printing for ${(skippedNames.length ? skippedNames : incomingNames).join(', ')}. Nothing was saved.`)
+      }
+      // One row per name, in request order; two basic fillers of the same
+      // land arrive as one entry with qty 2 (a second row would break the
+      // unique print index).
+      prepared.forEach((p, i) => { p.row.qty = incomingCards[i]?.qty || 1 })
+      const rows = await requireCardPrintIds(prepared.map(p => p.row), 'Deck card printing')
+      const sfByRowId = new Map(prepared.map(p => [p.row.id, p.sfCard]))
+      incoming = rows.map(row => ({ row, category: getCardCategoryFromCard({ type_line: row.type_line }, sfByRowId.get(row.id)) }))
+    }
+
+    let createdDeckId = null
+    try {
+      const now = new Date().toISOString()
+      const copyName = await getNextCopyDeckName(user.id, deckName, 'tuned')
+      const { data: newDeck, error: deckError } = await sb.from('folders').insert({
+        user_id: user.id,
+        type: 'builder_deck',
+        name: copyName,
+        description: serializeDeckMeta(makeTunedCopyMeta(deckMeta)),
+      }).select().single()
+      if (deckError) throw deckError
+      createdDeckId = newDeck.id
+
+      // Source categories carry over; an incoming card joins the copy's
+      // category of the same name, created if the source had none.
+      const categoryInserts = (deckCategoriesRef.current || []).map(cat => ({
+        id: crypto.randomUUID(), deck_id: newDeck.id, user_id: user.id,
+        name: cat.name, sort_order: cat.sort_order ?? 0, created_at: now, _from: cat.id,
+      }))
+      const categoryIdMap = new Map(categoryInserts.map(c => [c._from, c.id]))
+      const categoryByName = new Map(categoryInserts.map(c => [c.name.toLowerCase(), c.id]))
+      for (const { category } of incoming) {
+        if (!category || category === 'Other' || isTypeFallbackCategory(category) || categoryByName.has(category.toLowerCase())) continue
+        const id = crypto.randomUUID()
+        categoryInserts.push({ id, deck_id: newDeck.id, user_id: user.id, name: category, sort_order: categoryInserts.length, created_at: now })
+        categoryByName.set(category.toLowerCase(), id)
+      }
+      if (categoryInserts.length) {
+        const { error: catError } = await sb.from('deck_categories').insert(categoryInserts.map(({ _from, ...c }) => c))
+        if (catError) throw catError
+      }
+
+      const rows = [
+        ...kept.map(card => toDeckCardRow({
+          ...card,
+          id: crypto.randomUUID(),
+          deck_id: newDeck.id,
+          user_id: user.id,
+          category_id: card.category_id ? (categoryIdMap.get(card.category_id) || null) : null,
+          created_at: now,
+          updated_at: now,
+        })),
+        ...incoming.map(({ row, category }) => toDeckCardRow({
+          ...row,
+          id: crypto.randomUUID(),
+          deck_id: newDeck.id,
+          user_id: user.id,
+          category_id: category ? (categoryByName.get(category.toLowerCase()) || null) : null,
+          created_at: now,
+          updated_at: now,
+        })),
+      ]
+      if (rows.length) {
+        const { error: cardsError } = await sb.from('deck_cards').insert(rows)
+        if (cardsError) throw cardsError
+      }
+      const label = TUNE_GOAL_LABELS[goal] || 'Tune'
+      logDeckChange(newDeck.id, user.id, 'Tune', `${label}${target ? ` to Bracket ${target}` : ''}: ${swaps.length} swap${swaps.length === 1 ? '' : 's'} from ${deckName}`)
+      setShowBuildAssistant(false)
+      setAssistantTune(false)
+      showToast(`Saved \u201c${copyName}\u201d as a private copy. Your original deck is unchanged.`)
+      navigate(`/builder/${newDeck.id}`)
+    } catch (error) {
+      console.error('[DeckBuilder] tuned copy failed:', error)
+      if (createdDeckId) {
+        try {
+          await sb.from('deck_cards').delete().eq('deck_id', createdDeckId)
+          await sb.from('deck_categories').delete().eq('deck_id', createdDeckId)
+          await sb.from('folders').delete().eq('id', createdDeckId).eq('user_id', user.id)
+        } catch { /* best effort, as in handleCopyDeck */ }
+      }
+      throw new Error('Saving the copy failed. Your deck is unchanged.')
+    }
+  }
+
   async function handleDeleteBuilderDeck() {
     if (!deckId || isCollectionDeck || deleteDeckBusy) return
     const ok = await confirmAsync('Delete this builder deck? This cannot be undone.')
@@ -2252,6 +2356,8 @@ export default function DeckBuilderPage() {
     includeQuickActions = true,
     includeBuildActions = false,
     includeAssistant = includeBuildActions,
+    // Tune deck lives in the header's More menu on every layout.
+    includeTune = true,
     includeOrganize = false,
     includeVisibility = false,
   }) => (
@@ -2277,6 +2383,12 @@ export default function DeckBuilderPage() {
       {includeAssistant && isEDH && (
         <button className={uiStyles.responsiveMenuAction} onClick={() => { if (requireHydratedDeck()) { if (requireHydratedDeck()) { setAssistantLab(false); setShowBuildAssistant(true) } } close() }}>
           <span>Build Assistant</span>
+          <LightningIcon size={13} />
+        </button>
+      )}
+      {includeTune && isEDH && !isCollectionDeck && (
+        <button className={uiStyles.responsiveMenuAction} onClick={() => { if (requireHydratedDeck()) { setAssistantLab(false); setAssistantTune(true); setShowBuildAssistant(true) } close() }}>
+          <span>Tune deck</span>
           <LightningIcon size={13} />
         </button>
       )}
@@ -3853,32 +3965,11 @@ export default function DeckBuilderPage() {
     }
   }
 
-  // Batched add for Build Assistant flows: one metadata batch, one
-  // card_print_id batch, one deck_cards insert, one state update. The per-card
-  // path above costs several network round-trips per card, which made a full
-  // auto-build take minutes. Every input is deliberately reduced to its name,
-  // then resolved against fresh ownership and the canonical print catalog.
-  // Returns { added, skipped, skippedNames, rows } — rows are the resolved
-  // deck-card rows (with id/name/mana_cost/type_line), so the caller can mark
-  // exactly what landed, predict basics from real pip costs, and offer undo.
-  // skippedNames carries the cards this run could not resolve, so the summary
-  // can say what it dropped instead of leaving unexplained empty slots.
-  // `onProgress(step, steps)` reports which of the four network stages below
-  // has completed, so the Build Assistant's bar moves inside a bulk add instead
-  // of sitting still through the longest phase of the run. Optional: every
-  // other caller passes nothing and is unaffected.
-  // ownedLookup: an Auto Build run's createOwnedPrintingCandidateSession, so
-  // its passes share one read of the user's placements instead of one each.
-  async function addCardsToDeckBulk(items, { onProgress = null, ownedLookup = null } = {}) {
-    const step = n => { try { onProgress?.(n, ADD_UNITS) } catch { /* never let the bar break the run */ } }
-    const list = toAutomaticDeckPrintingRequests(items)
-    if (!list.length) return { added: 0, skipped: 0, skippedNames: [], rows: [] }
-    if (!user?.id) return { added: 0, skipped: list.length, skippedNames: list.map(i => i.name), rows: [] }
-    // Throws rather than returning an empty result: the assistant renders this
-    // as a banner explaining the run didn't happen, which beats a summary
-    // truthfully reporting "Added 0 cards" with no reason attached.
-    assertOnline('You’re offline — auto-fill needs a connection.')
-
+  // Resolve name-only automatic printing requests into deck_cards rows without
+  // writing anything: the cheapest-to-buy printing or the user's own copy, per
+  // selectPreferredDeckPrinting. Shared by auto-fill (which inserts into this
+  // deck) and Tune deck's private copy (which inserts into a new one).
+  async function prepareAutomaticDeckRows(list, { ownedLookup = null, step = () => {}, targetDeckId = deckId } = {}) {
     const requestedNames = [...new Set(list.map(item => item.name).filter(Boolean))]
     // Two bounded lookups, where this used to walk the whole print catalogue.
     //
@@ -4045,7 +4136,7 @@ export default function DeckBuilderPage() {
         sfCard: src,
         row: {
           id:               crypto.randomUUID(),
-          deck_id:          deckId,
+          deck_id:          targetDeckId,
           user_id:          user.id,
           card_print_id:    resolved?.cardPrintId || null,
           scryfall_id:      meta.scryfall_id,
@@ -4066,6 +4157,36 @@ export default function DeckBuilderPage() {
         },
       })
     }
+    return { prepared, skippedNames }
+  }
+
+  // Batched add for Build Assistant flows: one metadata batch, one
+  // card_print_id batch, one deck_cards insert, one state update. The per-card
+  // path above costs several network round-trips per card, which made a full
+  // auto-build take minutes. Every input is deliberately reduced to its name,
+  // then resolved against fresh ownership and the canonical print catalog.
+  // Returns { added, skipped, skippedNames, rows } — rows are the resolved
+  // deck-card rows (with id/name/mana_cost/type_line), so the caller can mark
+  // exactly what landed, predict basics from real pip costs, and offer undo.
+  // skippedNames carries the cards this run could not resolve, so the summary
+  // can say what it dropped instead of leaving unexplained empty slots.
+  // `onProgress(step, steps)` reports which of the four network stages below
+  // has completed, so the Build Assistant's bar moves inside a bulk add instead
+  // of sitting still through the longest phase of the run. Optional: every
+  // other caller passes nothing and is unaffected.
+  // ownedLookup: an Auto Build run's createOwnedPrintingCandidateSession, so
+  // its passes share one read of the user's placements instead of one each.
+  async function addCardsToDeckBulk(items, { onProgress = null, ownedLookup = null } = {}) {
+    const step = n => { try { onProgress?.(n, ADD_UNITS) } catch { /* never let the bar break the run */ } }
+    const list = toAutomaticDeckPrintingRequests(items)
+    if (!list.length) return { added: 0, skipped: 0, skippedNames: [], rows: [] }
+    if (!user?.id) return { added: 0, skipped: list.length, skippedNames: list.map(i => i.name), rows: [] }
+    // Throws rather than returning an empty result: the assistant renders this
+    // as a banner explaining the run didn't happen, which beats a summary
+    // truthfully reporting "Added 0 cards" with no reason attached.
+    assertOnline('You’re offline — auto-fill needs a connection.')
+
+    const { prepared, skippedNames } = await prepareAutomaticDeckRows(list, { ownedLookup, step })
     let skipped = list.length - prepared.length
     if (!prepared.length) return { added: 0, skipped, skippedNames, rows: [] }
 
@@ -6825,6 +6946,7 @@ export default function DeckBuilderPage() {
                     ...args,
                     includeBuildActions: true,
                     includeAssistant: false,
+                    includeTune: false,
                     includeOrganize: true,
                     includeVisibility: true,
                   })}
@@ -7464,6 +7586,9 @@ export default function DeckBuilderPage() {
           deckCards={mainDeckCards}
           experimental={assistantLab}
           rulebreakers={rulebreakers}
+          declaredBracket={bracketChoice.declared}
+          initialTune={assistantTune}
+          onSaveTunedCopy={isCollectionDeck ? undefined : handleSaveTunedCopy}
           onAddCard={addCardToDeck}
           onAddCards={addCardsToDeckBulk}
           onUndoAutoFill={undoAutoFill}
@@ -7490,6 +7615,7 @@ export default function DeckBuilderPage() {
             // Never let lab mode persist into the next open — the deep-link
             // entry points (guided build, Page Tips) don't set it explicitly.
             setAssistantLab(false)
+            setAssistantTune(false)
           }}
         />
       )}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { makeDeckCopyMeta } from './deckDuplicate'
+import { makeDeckCopyMeta, makeTunedCopyMeta } from './deckDuplicate'
 
 describe('makeDeckCopyMeta', () => {
   const source = {
@@ -50,5 +50,15 @@ describe('makeDeckCopyMeta', () => {
 
   it('tolerates a missing meta', () => {
     expect(makeDeckCopyMeta(null)).toEqual({ is_public: false })
+  })
+})
+
+describe('makeTunedCopyMeta', () => {
+  it('starts the tuned copy on Auto, private and unlinked', () => {
+    const copy = makeTunedCopyMeta({
+      format: 'commander', is_public: true, linked_deck_id: 'x',
+      bracket: 4, bracketManual: true, bracketRules: 'wotc-2026-12-14', tags: ['Tuned'],
+    })
+    expect(copy).toEqual({ format: 'commander', is_public: false, tags: ['Tuned'] })
   })
 })
