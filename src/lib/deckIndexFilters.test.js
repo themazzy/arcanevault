@@ -1,3 +1,4 @@
+import { BRACKET_RULES_ID } from './commanderBracketRules'
 import { describe, it, expect } from 'vitest'
 import {
   matchColorIdentity,
@@ -65,8 +66,8 @@ describe('matchColorIdentity', () => {
 
 describe('filterDeckIndex', () => {
   const decks = [
-    deck({ name: 'Urza Storm', type: 'builder_deck', deck_color_identity: ['U'], meta: { format: 'commander', bracket: 4, is_public: true, tags: ['combo'], commanderName: 'Urza, Lord High Artificer' } }),
-    deck({ name: 'Goblin Pile', type: 'deck', deck_color_identity: ['R'], meta: { format: 'commander', bracket: 2, tags: ['aggro'] } }),
+    deck({ name: 'Urza Storm', type: 'builder_deck', deck_color_identity: ['U'], meta: { format: 'commander', bracket: 4, bracketRules: BRACKET_RULES_ID, is_public: true, tags: ['combo'], commanderName: 'Urza, Lord High Artificer' } }),
+    deck({ name: 'Goblin Pile', type: 'deck', deck_color_identity: ['R'], meta: { format: 'commander', bracket: 2, bracketRules: BRACKET_RULES_ID, tags: ['aggro'] } }),
     deck({ name: 'Modern Burn', type: 'builder_deck', deck_color_identity: ['R'], meta: { format: 'modern' } }),
   ]
 
@@ -87,6 +88,12 @@ describe('filterDeckIndex', () => {
     expect(filterDeckIndex(decks, { format: 'modern' }).map(d => d.name)).toEqual(['Modern Burn'])
     expect(filterDeckIndex(decks, { bracket: 4 }).map(d => d.name)).toEqual(['Urza Storm'])
     expect(filterDeckIndex(decks, { tags: ['aggro', 'combo'] })).toHaveLength(2)
+  })
+
+  it('matches a bracket only when it was set under the current rules', () => {
+    const stale = deck({ name: 'Old Estimate', meta: { format: 'commander', bracket: 4 } })
+    const legacy = deck({ name: 'Old Pick', meta: { format: 'commander', bracket: 4, bracketManual: true, bracketRules: 'wotc-2026-02-09' } })
+    expect(filterDeckIndex([...decks, stale, legacy], { bracket: 4 }).map(d => d.name)).toEqual(['Urza Storm'])
   })
 
   it('missing format defaults to commander', () => {
@@ -186,8 +193,18 @@ describe('sortDeckIndex', () => {
     expect(sortDeckIndex([a, b], 'created').map(d => d.name)).toEqual(['Beta', 'Alpha'])
     expect(sortDeckIndex([a, b], 'updated').map(d => d.name)).toEqual(['Beta', 'Alpha'])
     expect(sortDeckIndex([b, a], 'format').map(d => d.name)).toEqual(['Beta', 'Alpha']) // commander < modern
-    expect(sortDeckIndex([b, a], 'bracket').map(d => d.name)).toEqual(['Alpha', 'Beta']) // bracket desc, null last
     expect(sortDeckIndex([a, b], 'count').map(d => d.name)).toEqual(['Beta', 'Alpha'])   // count desc
+  })
+
+  it('sorts by current bracket, unchecked decks last in both directions', () => {
+    const cur = n => ({ format: 'commander', bracket: n, bracketRules: BRACKET_RULES_ID })
+    const low = deck({ name: 'Low', meta: cur(2) })
+    const high = deck({ name: 'High', meta: cur(4) })
+    const stale = deck({ name: 'Aaa Stale', meta: { format: 'commander', bracket: 5 } })
+    const none = deck({ name: 'Bbb None', meta: { format: 'modern' } })
+    const all = [stale, low, none, high]
+    expect(sortDeckIndex(all, 'bracket').map(d => d.name)).toEqual(['High', 'Low', 'Aaa Stale', 'Bbb None'])
+    expect(sortDeckIndex(all, 'bracket', 'asc').map(d => d.name)).toEqual(['Low', 'High', 'Aaa Stale', 'Bbb None'])
   })
 
   it('does not mutate the input array', () => {
@@ -201,7 +218,6 @@ describe('sortDeckIndex', () => {
     expect(sortDeckIndex([a, b], 'created', 'asc').map(d => d.name)).toEqual(['Alpha', 'Beta'])
     expect(sortDeckIndex([a, b], 'updated', 'asc').map(d => d.name)).toEqual(['Alpha', 'Beta'])
     expect(sortDeckIndex([a, b], 'count',   'asc').map(d => d.name)).toEqual(['Alpha', 'Beta'])
-    expect(sortDeckIndex([a, b], 'bracket', 'asc').map(d => d.name)).toEqual(['Beta', 'Alpha'])
     expect(sortDeckIndex([a, b], 'format',  'desc').map(d => d.name)).toEqual(['Alpha', 'Beta'])
   })
 

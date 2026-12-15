@@ -67,6 +67,28 @@ export function deckBracketBadge(formatId, bracket) {
   return resolveBracketBadge(bracket)
 }
 
+// What a deck tile, header, filter or sort may show for a deck, from the
+// description mirror alone ({ format, bracket, bracketManual, bracketRules }).
+// Only a number stamped with the current rules counts: an unstamped number was
+// estimated or picked under the pre-December scale, where B4 meant Optimized,
+// and must not be shown or filtered as December's B4 High-Power. Those decks
+// read as "not yet checked" (null) until the owner's next visit re-estimates
+// them. `declared` separates an owner's pick from DeckLoom's estimate.
+export function deckBracketSummary(meta, rulesId = BRACKET_RULES_ID) {
+  const m = meta || {}
+  if (m.bracketRules !== rulesId) return null
+  const badge = deckBracketBadge(m.format, Number(m.bracket))
+  if (!badge) return null
+  return { ...badge, bracket: Number(m.bracket), declared: m.bracketManual === true }
+}
+
+// Tooltip/aria text for a summary: label, then who set it.
+export function deckBracketTitle(summary) {
+  if (!summary) return ''
+  const source = summary.declared ? 'Set by the deck owner' : 'Estimated by DeckLoom'
+  return `Bracket ${summary.bracket} · ${summary.label} (${source}). ${summary.desc}`
+}
+
 // ── Stored bracket state (deck_bracket_state) ───────────────────────────────
 // A deck's bracket choice lives in its deck_bracket_state row; the description
 // keeps a mirror ({ bracket, bracketManual, bracketRules }) for list views.
@@ -145,8 +167,14 @@ const MLD_PATTERNS = [
   /(?:each (?:player|opponent)|target opponent)[^.\n]*(?:sacrifices?|destroys?)[^.\n]*\blands\b/i,
 ]
 
+// An "except" clause names what an effect spares, so a land named there is
+// the opposite of land denial: Elspeth Tirel's "Destroy all other permanents
+// except for lands and tokens" read as "destroy all … lands" and flagged a
+// mono-white tokens deck as Bracket 5. Cut the clause before matching.
+const EXCEPT_CLAUSE_RE = /\bexcept\b[^.\n]*/gi
+
 export function isMassLandDenial(oracleText) {
-  const text = oracleText || ''
+  const text = (oracleText || '').replace(EXCEPT_CLAUSE_RE, '')
   return MLD_PATTERNS.some(re => re.test(text))
 }
 
