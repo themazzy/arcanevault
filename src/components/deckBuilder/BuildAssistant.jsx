@@ -1939,7 +1939,11 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
   function candidateByName(name) {
     const keys = cardNameMatchKeys(name)
     for (const role of plan?.roles || []) {
-      for (const c of [...(role.ownedCandidates || []), ...(role.upgrades || [])]) {
+      // The stored plan keeps unowned suggestions in edhrecUpgrades and
+      // recommenderUpgrades; `upgrades` only exists on the role copies handed
+      // to planAutoFill. Both lists are searched whatever the source, since
+      // any match carries the card's rules text.
+      for (const c of [...(role.ownedCandidates || []), ...(role.edhrecUpgrades || []), ...(role.recommenderUpgrades || [])]) {
         if (cardNameMatchKeys(c?.name).some(k => keys.includes(k))) return c
       }
     }
