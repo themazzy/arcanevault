@@ -2283,11 +2283,25 @@ export default function DeckBuilderPage() {
   // rows and categories as the server now has them, ids included. The page
   // component is reused across /builder/:id, so if the owner has moved to
   // another deck meanwhile nothing is installed and null comes back.
+  // An edit made while the read is in flight would be overwritten by it, so
+  // when the list changed under the read, pending quantity writes are flushed
+  // and the list is read again (the edit is then part of what comes back).
   async function reloadDeckCardsFromServer(forDeckId) {
-    const [rows, categories] = await Promise.all([fetchDeckCards(forDeckId), fetchDeckCategories(forDeckId)])
-    const enriched = await enrichDeckCardsWithMetadata(rows)
+    let enriched
+    let categories
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const snapshot = deckCardsRef.current
+      const [rows, cats] = await Promise.all([fetchDeckCards(forDeckId), fetchDeckCategories(forDeckId)])
+      enriched = await enrichDeckCardsWithMetadata(rows)
+      categories = cats
+      if (openDeckIdRef.current !== forDeckId) {
+        replaceDeckCards(forDeckId, enriched).catch(() => {})
+        return null
+      }
+      if (deckCardsRef.current === snapshot) break
+      await flushPendingQtyWrites()
+    }
     replaceDeckCards(forDeckId, enriched).catch(() => {})
-    if (openDeckIdRef.current !== forDeckId) return null
     deckCategoriesRef.current = categories
     setDeckCategories(categories)
     deckCardsRef.current = enriched
@@ -2316,17 +2330,21 @@ export default function DeckBuilderPage() {
     })
     logDeckChange(deckId, user.id, 'Tune', `${result.summary}, applied to this deck`)
     if (openDeckIdRef.current !== deckId) return
-    setShowBuildAssistant(false)
-    setAssistantTune(false)
+    // The assistant stays open (and the deck behind it untouchable) until the
+    // reload has landed.
     let rows
     try {
       rows = await reloadDeckCardsFromServer(deckId)
       if (!rows) return
     } catch (err) {
+      setShowBuildAssistant(false)
+      setAssistantTune(false)
       console.error('[DeckBuilder] reload after tune failed:', err)
       showToast('The tune was applied, but the deck couldn’t reload. Refresh the page to see it.', { tone: 'error', duration: 6000 })
       return
     }
+    setShowBuildAssistant(false)
+    setAssistantTune(false)
     queueOwnershipRefreshForRows(rows.filter(r => !before.has(r.id)))
     setTuneUndo({ summary: result.summary, sig: deckUndoSignature(rows) })
     const linkedNote = deckMetaRef.current?.linked_deck_id ? ' Sync Collection to match your cards.' : ''
