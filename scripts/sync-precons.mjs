@@ -190,14 +190,11 @@ async function loadDeck({ userId, deck, name, setName, data, prints }) {
 async function main() {
   console.log(`[precons] ${DRY_RUN ? 'DRY RUN — nothing will be written' : 'Loading'}`)
   const userId = await getOfficialUserId()
-  const [deckList, setList] = await Promise.all([
+  const [deckList, { files: loaded, names: takenNames }] = await Promise.all([
     fetchJson(`${MTGJSON}/DeckList.json`),
-    fetchJson(`${MTGJSON}/SetList.json`),
+    loadedPreconFiles(userId),
   ])
-  const setNames = new Map((setList.data || []).map(set => [set.code, set.name]))
   const decks = selectCommanderDecks(deckList.data)
-  const names = planDeckNames(decks, setNames)
-  const { files: loaded, names: takenNames } = await loadedPreconFiles(userId)
 
   const today = new Date().toISOString().slice(0, 10)
   const unreleased = decks.filter(deck => !isReleased(deck, today))
@@ -208,6 +205,14 @@ async function main() {
     .filter(deck => !ONLY || ONLY.has(deck.fileName))
     .slice(0, LIMIT)
   console.log(`[precons] ${decks.length} Commander precons on MTGJSON, ${loaded.size} already loaded, ${todo.length} to load`)
+  if (!todo.length) return
+
+  // SetList.json (~2.5 MB gzipped) only names reissues and fills the deck
+  // description, so a day with nothing new (almost every day) skips it and
+  // the run is the ~70 KB DeckList index plus one query.
+  const setList = await fetchJson(`${MTGJSON}/SetList.json`)
+  const setNames = new Map((setList.data || []).map(set => [set.code, set.name]))
+  const names = planDeckNames(decks, setNames)
 
   const summary = { loaded: 0, skipped: 0, printsInserted: 0, cardLines: 0 }
   for (const deck of todo) {
