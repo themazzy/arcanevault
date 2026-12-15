@@ -29,6 +29,7 @@ export const SCHEDULED_WORKFLOWS = [
   { file: 'price-history-sync.yml', label: 'Price movers sync', maxAgeHours: 40 },
   { file: 'db-backup.yml', label: 'Database backup', maxAgeHours: 40 },
   { file: 'oracle-card-sync.yml', label: 'Oracle card sync', maxAgeHours: 8 * 24 + 12 },
+  { file: 'precon-sync.yml', label: 'Commander precon sync', maxAgeHours: 40 },
 ]
 
 export const AUTH_PROVIDERS = ['email', 'google', 'discord']

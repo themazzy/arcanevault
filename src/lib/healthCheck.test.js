@@ -131,6 +131,7 @@ describe('evaluateWorkflows', () => {
     'price-history-sync.yml': days(-1),
     'db-backup.yml': days(-1),
     'oracle-card-sync.yml': days(-6),
+    'precon-sync.yml': days(-1),
   }
   it('allows for late GitHub schedules', () => {
     expect(evaluateWorkflows(fresh, NOW)).toEqual([])
@@ -139,6 +140,10 @@ describe('evaluateWorkflows', () => {
     const f = evaluateWorkflows({ ...fresh, 'db-backup.yml': days(-2.5) }, NOW)
     expect(f).toHaveLength(1)
     expect(f[0].message).toMatch(/Database backup/)
+  })
+  it('watches the daily precon sync', () => {
+    const f = evaluateWorkflows({ ...fresh, 'precon-sync.yml': days(-2) }, NOW)
+    expect(f.map(x => x.message)).toEqual([expect.stringMatching(/Commander precon sync/)])
   })
 })
 
