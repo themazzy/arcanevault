@@ -2166,6 +2166,11 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
     // removed: a pair they already had is left for the bracket badge to show.
     // Runs before basics so dropped slots are refilled.
     let comboDropped = []
+    // Nonland slots the combo check emptied. Basics only fill up to the land
+    // target, so without this a complete build would end one card short per
+    // removed spell; each one becomes an extra basic instead. A removed land
+    // needs nothing extra: the land target already refills it.
+    let comboFreedNonland = 0
     let comboCheck = null
     let verifiedCombos = null
     if (verifyCombos && typeof onAddCards === 'function') {
@@ -2190,7 +2195,9 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
             if (Array.isArray(removed)) removedIds = removed
           } catch { removedIds = [] }
           const removedSet = new Set(removedIds)
-          comboDropped = effectiveRows.filter(r => removedSet.has(r.id)).map(r => r.name)
+          const removedRows = effectiveRows.filter(r => removedSet.has(r.id))
+          comboDropped = removedRows.map(r => r.name)
+          comboFreedNonland = removedRows.filter(r => !isLandRow(r)).length
           if (removedSet.size) {
             effectiveRows = effectiveRows.filter(r => !removedSet.has(r.id))
             effectiveAdded -= removedSet.size
@@ -2211,7 +2218,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
       deckCards: [...deckCards, ...effectiveRows],
       sfMap,
       colors: cmdColors,
-      landTarget: landsTarget,
+      landTarget: landsTarget + comboFreedNonland,
       openSlots,
     })
     if (planned.total > 0 && typeof onAddBasics === 'function') {
@@ -3866,6 +3873,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
                       Removed {autoFillResult.comboDropped.join(', ')}: with another card in the deck
                       {autoFillResult.comboDropped.length === 1 ? ' it made' : ' they made'} a two-card combo, which
                       Bracket {targetBracket} doesn’t allow.
+                      {autoFillResult.comboDropped.length === 1 ? ' A basic land took its place.' : ' Basic lands took their places.'}
                     </div>
                   )}
                   {autoFillResult.comboCheck === 'failed' && (
