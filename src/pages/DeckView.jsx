@@ -26,7 +26,7 @@ import { BuilderIcon, CheckIcon, ChevronDownIcon, GridViewIcon, SearchIcon, Sort
 import BRAND_MARK from '../icons/DeckLoom_logo.png'
 import Markdown, { extractHeadings } from '../lib/miniMarkdown.jsx'
 import { DeckLikeButton, DeckComments } from '../components/community/DeckSocial'
-import { resolveBracketChoice, EDH_FORMAT_IDS } from '../lib/commanderBracket'
+import { resolveBracketChoice, EDH_FORMAT_IDS, isUnofficialBracketFormat } from '../lib/commanderBracket'
 import DeckBracketPill from '../components/DeckBracketPill'
 import { fetchDeckBracketStates } from '../lib/deckSync'
 import { scryfallCardDetailUrls } from '../lib/cardDetailUrls'
@@ -1144,6 +1144,7 @@ export default function DeckViewPage() {
               <DeckStats
                 cards={statsCards}
                 showBracket={isBracketFormat}
+                bracketUnofficial={isUnofficialBracketFormat(deckMeta.format)}
                 bracketOverride={bracketChoice.declared}
                 bracketLegacy={bracketLegacy}
               />

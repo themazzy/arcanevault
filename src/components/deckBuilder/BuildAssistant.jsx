@@ -9,7 +9,8 @@ import { getInstantCache, getScryfallKey, getPrice, formatPrice } from '../../li
 import CardImg from '../CardImg'
 import { useCombosFetch } from '../../hooks/useCombosFetch'
 import { useSettings } from '../SettingsContext'
-import { fetchEdhrecCommander, fetchRecommendationMetadataByNames, fetchCardsByScryfallIds, fetchRecommenderRecs, getCardImageUri } from '../../lib/deckBuilderApi'
+import { fetchEdhrecCommander, fetchRecommendationMetadataByNames, fetchRecommendationMetadataCached, fetchCardsByScryfallIds, fetchRecommenderRecs, getCardImageUri } from '../../lib/deckBuilderApi'
+import { assistantFormat, isLegalInAssistantFormat, scaleDeltas } from '../../lib/assistantFormat'
 import { createOwnedPrintingCandidateSession } from '../../lib/deckPlacementData'
 import { PHASE, createAutoFillProgress, planAutoFillPhases } from '../../lib/autoFillProgress'
 import { cardImageUrl, tileArt } from './buildAssistantTiles'
@@ -20,6 +21,8 @@ import {
   analyzeBracket,
   fetchGameChangerNames,
   BRACKET_LABELS,
+  isUnofficialBracketFormat,
+  UNOFFICIAL_BRACKET_NOTE,
 } from '../../lib/commanderBracket'
 import {
   analyzeBuildPlan,
@@ -66,7 +69,6 @@ import {
   deckAvgCmc,
   planTargetAvgCmc,
   curveVerdict,
-  COMMANDER_TEMPLATE,
   ROLE_ORDER,
   ROLE_RAMP,
   ROLE_DRAW,
@@ -175,6 +177,61 @@ function cachePut(map, key, value) {
   if (map.has(key)) map.delete(key)
   map.set(key, value)
   while (map.size > CACHE_CAP) map.delete(map.keys().next().value)
+}
+
+// ── Format context (assistantFormat.js) ─────────────────────────────────────
+// The role template for a format, with the archetype and bracket shifts
+// scaled to its size and its own land floor.
+function formatTemplate(fmt, themeSlug, bracket) {
+  return applyTemplateAdjustments(
+    fmt.template,
+    scaleDeltas(combineTemplateDeltas(archetypeAdjustments(themeSlug), bracketAdjustments(bracket)), fmt.ratio),
+    { landFloor: fmt.landFloor },
+  )
+}
+
+// The analyzeBuildPlan arguments every call shares. `data` is dataRef's
+// contents (or anything carrying legalityByName).
+function formatPlanArgs(fmt, data) {
+  return {
+    deckSize: fmt.deckSize,
+    commandSlots: fmt.commandSlots,
+    formatId: fmt.id,
+    formatLabel: fmt.label,
+    requireLegalityKey: fmt.requiresLegalityKey,
+    legalityByName: data?.legalityByName || null,
+  }
+}
+
+// Commander keeps every EDHREC suggestion (they come from Commander decks);
+// other formats keep only suggestions whose resolved legality allows them.
+function formatEnrichOpts(fmt) {
+  return fmt.requiresLegalityKey
+    ? { isLegal: meta => isLegalInAssistantFormat(meta?.legalities, fmt) }
+    : {}
+}
+
+// Legalities by lowercased name for the owned cards that could make the deck
+// (inside the commander's colors; an unknown identity is kept). Uses the
+// session-cached name lookup, so a reopen or theme switch costs nothing.
+async function loadOwnedLegalities(ownedCards, sfById, commanderIdentity) {
+  const identity = (commanderIdentity || []).filter(c => 'WUBRG'.includes(c))
+  const names = new Set()
+  for (const c of ownedCards || []) {
+    const name = c?.name
+    if (!name) continue
+    const colors = sfById?.[c.scryfall_id]?.color_identity || c.color_identity
+    if (Array.isArray(colors) && !colors.every(col => identity.includes(col))) continue
+    names.add(name)
+  }
+  const out = new Map()
+  if (!names.size) return out
+  const rows = await fetchRecommendationMetadataCached([...names]).catch(() => [])
+  for (const row of rows) {
+    const key = String(row?.requested_name || row?.name || '').toLowerCase()
+    if (key && row.legalities) out.set(key, row.legalities)
+  }
+  return out
 }
 
 // Budget chip ceilings. Raw numbers compared directly against getPrice() output,
@@ -571,7 +628,11 @@ function MenuOption({ active, onClick, children, desc }) {
 // needs — enabler targets, type floors, top-end allowance, the draw sub-curve
 // share — is derived per commander from that commander's EDHREC page, so the
 // settings that used to be knobs tune themselves and stay hidden.
-export function BuildAssistant({ userId, commander, deckCards = [], experimental = false, rulebreakers = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onClose }) {
+export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onClose }) {
+  // Unknown ids fall back to Commander; DeckBuilder only opens the assistant
+  // for the command-zone formats assistantFormat knows.
+  const fmt = useMemo(() => assistantFormat(formatId) || assistantFormat('commander'), [formatId])
+  const bracketUnofficial = isUnofficialBracketFormat(fmt.id)
   const [loading, setLoading] = useState(true)
   // True between the EDHREC plan landing and the Recommander merge resolving —
   // the second of the two waves that used to reshuffle the grids mid-view.
@@ -680,6 +741,8 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
           oracle_text: c.oracle_text || c.card_faces?.[0]?.oracle_text || '',
           type_line: c.type_line || c.card_faces?.[0]?.type_line || '',
           image: getCardImageUri(c, 'small'),
+          // Read by the format gate (isLegalInAssistantFormat) outside Commander.
+          legalities: c.legalities || null,
         })
       }
       for (const n of missing) if (!cache.has(n.toLowerCase())) cachePut(cache, n.toLowerCase(), null)
@@ -721,13 +784,16 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
   // failure leaves the EDHREC-only plan intact.
   const mergeRecommender = useCallback(async (plan, deck) => {
     if (!plan) return plan
+    // Recommander is trained on Commander decks and its picks carry no legality,
+    // so other formats plan from EDHREC + the collection only.
+    if (!fmt.commanderProviders) return plan
     try {
       const recRows = await fetchRecommenderUpgrades(deck)
       return recRows.length ? attachRecommenderUpgrades(plan, recRows) : plan
     } catch {
       return plan
     }
-  }, [fetchRecommenderUpgrades])
+  }, [fetchRecommenderUpgrades, fmt])
 
   // Re-run the plan for a given archetype theme: flex the role quotas and swap
   // the suggestion source to that theme's EDHREC page (owned cards re-ranked by
@@ -737,10 +803,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
     if (!d || !commander?.name) return
     setRebuilding(true)
     try {
-      const template = applyTemplateAdjustments(
-        COMMANDER_TEMPLATE,
-        combineTemplateDeltas(archetypeAdjustments(themeSlug), bracketAdjustments(targetBracketRef.current)),
-      )
+      const template = formatTemplate(fmt, themeSlug, targetBracketRef.current)
       const base = analyzeBuildPlan({
         commander,
         ownedCards: d.ownedNorm,
@@ -748,15 +811,16 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
         currentDeckCards: deckCards,
         rulebreakers,
         template,
+        ...formatPlanArgs(fmt, d),
       })
-      const edhrec = await fetchEdhrecCommander(commander.name, 'commander', { themeSlug: themeSlug || '', partnerName: commander.partnerName || '' })
+      const edhrec = await fetchEdhrecCommander(commander.name, fmt.edhrecFormat, { themeSlug: themeSlug || '', partnerName: commander.partnerName || '' })
       setCurveTarget(planTargetAvgCmc(edhrec, themeSlug))
-      const enriched = await enrichPlanWithEdhrec(base, async () => edhrec, fetchUpgradeMeta)
+      const enriched = await enrichPlanWithEdhrec(base, async () => edhrec, fetchUpgradeMeta, formatEnrichOpts(fmt))
       setPlan(await mergeRecommender(enriched, deckCards))
     } finally {
       setRebuilding(false)
     }
-  }, [commander, deckCards, fetchUpgradeMeta, mergeRecommender, rulebreakers])
+  }, [commander, deckCards, fetchUpgradeMeta, mergeRecommender, rulebreakers, fmt])
 
   useEffect(() => {
     let cancelled = false
@@ -773,7 +837,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
           getLocalCards(userId),
           getLocalCardPrints().catch(() => []),
           getInstantCache().catch(() => null),
-          fetchEdhrecCommander(commander.name, 'commander', { partnerName: commander.partnerName || '' }).catch(() => null),
+          fetchEdhrecCommander(commander.name, fmt.edhrecFormat, { partnerName: commander.partnerName || '' }).catch(() => null),
           fetchGameChangerNames().catch(() => null),
           getLocalFolders(userId).catch(() => null),
         ])
@@ -881,16 +945,25 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
             }
           } catch { /* counts will correct once the owned backfill runs */ }
         }
+        // Outside Commander the owned pool needs each card's legality in this
+        // format, and the local caches often have none (card_prints carries no
+        // legalities). One cached name lookup over the color-legal owned names.
+        const legalityByName = fmt.requiresLegalityKey
+          ? await loadOwnedLegalities(ownedNorm, sfById, commander.color_identity)
+          : null
+        if (cancelled) return
         const base = analyzeBuildPlan({
           commander,
           ownedCards: ownedNorm,
           sfMap: sfById,
           currentDeckCards: deckCards,
           rulebreakers,
+          template: fmt.template,
+          ...formatPlanArgs(fmt, { legalityByName }),
         })
-        const enriched = await enrichPlanWithEdhrec(base, async () => edhrec, fetchUpgradeMeta)
+        const enriched = await enrichPlanWithEdhrec(base, async () => edhrec, fetchUpgradeMeta, formatEnrichOpts(fmt))
         if (cancelled) return
-        dataRef.current = { ownedNorm, sfById }
+        dataRef.current = { ownedNorm, sfById, legalityByName }
         setSfMap(sfById)
         setThemes(edhrec?.themes || [])
         setCurveTarget(planTargetAvgCmc(edhrec, ''))
@@ -924,7 +997,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
     // them (including the player picking Tolabow's color) counts as an identity
     // change; `rulebreakers` is memoized upstream so this stays stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, commander?.name, commander?.partnerName, (commander?.color_identity || []).join(''), rulebreakers])
+  }, [userId, commander?.name, commander?.partnerName, (commander?.color_identity || []).join(''), rulebreakers, fmt])
 
   function onSelectTheme(slug) {
     if (slug === selectedTheme) return
@@ -1467,10 +1540,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
       // ref (not the stale closure) so a theme picked during the fetch isn't
       // reverted. rebuildPlan also runs on theme switch, so the maps converge.
       const theme = selectedThemeRef.current
-      const template = applyTemplateAdjustments(
-        COMMANDER_TEMPLATE,
-        combineTemplateDeltas(archetypeAdjustments(theme), bracketAdjustments(targetBracketRef.current)),
-      )
+      const template = formatTemplate(fmt, theme, targetBracketRef.current)
       const base = analyzeBuildPlan({
         commander,
         ownedCards: d.ownedNorm,
@@ -1478,9 +1548,10 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
         currentDeckCards: deckCards,
         rulebreakers,
         template,
+        ...formatPlanArgs(fmt, d),
       })
       const edhrec = await fetchEdhrecCommander(
-        commander.name, 'commander', { themeSlug: theme || '', partnerName: commander.partnerName || '' },
+        commander.name, fmt.edhrecFormat, { themeSlug: theme || '', partnerName: commander.partnerName || '' },
       ).catch(() => null)
       if (cancelled) return
       // The user switched themes again while we were fetching EDHREC —
@@ -1492,7 +1563,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
         return
       }
       setCurveTarget(planTargetAvgCmc(edhrec, theme))
-      const enriched = await enrichPlanWithEdhrec(base, async () => edhrec, fetchUpgradeMeta)
+      const enriched = await enrichPlanWithEdhrec(base, async () => edhrec, fetchUpgradeMeta, formatEnrichOpts(fmt))
       const withRecs = await mergeRecommender(enriched, deckCards)
       if (cancelled) return
       metaReplanPendingRef.current = false
@@ -1587,7 +1658,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
       drawRole: ROLE_DRAW,
       drawTarget: plan?.roles?.find(r => r.role === ROLE_DRAW)?.target || 0,
       drawExpensiveShare: plan?.drawExpensiveShare ?? null,
-      nonlandBudget: Math.max(1, (plan?.deckSize || 100) - 1 - landsTarget),
+      nonlandBudget: Math.max(1, (plan?.deckSize || 100) - (plan?.commandSlots || 1) - landsTarget),
       // Novelty already in the deck counts against the ceiling, so re-running
       // auto-fill on a part-built deck can't stack a second helping.
       deckNovelty: (deckCards || []).filter(d => !d?.is_commander && !inclusionByName.get(
@@ -1723,7 +1794,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
       // few. Only meaningful for the ownership-blind source — the binder path
       // has no unowned suggestions to reserve.
       noveltyFloor: Math.floor(
-        Math.max(1, (plan?.deckSize || 100) - 1 - landsTarget) * (activeCfg.noveltyMinShare || 0),
+        Math.max(1, (plan?.deckSize || 100) - (plan?.commandSlots || 1) - landsTarget) * (activeCfg.noveltyMinShare || 0),
       ),
       isNovel: isNoveltyPick,
       // Per-ROLE ranking, not one comparator for everything. Lands are exempt:
@@ -1877,7 +1948,9 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
   // bracket — gates + labels the opt-in. Combos are completed in a SECOND pass
   // after the deck is populated (see runComboPass), not injected up front, so
   // this doesn't depend on the pre-fill deck already being close to a combo.
-  const comboPassTarget = comboTargetForBracket(targetBracket)
+  // Commander only: completing combos adds Spellbook pieces, and Spellbook's
+  // data describes Commander decks with Commander legality.
+  const comboPassTarget = fmt.commanderProviders ? comboTargetForBracket(targetBracket) : 0
   // Bracket 1–3 bar two-card combos, so a targeted build there checks its
   // finished list once (finishAutoFill).
   const verifyCombos = targetBracket != null && targetBracket <= 3
@@ -2189,7 +2262,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
     // know what's cuttable); the sequential fallback skips it. Whether it runs at
     // all is decided by the target bracket (comboPassTarget: ≤2 → none), not a
     // user toggle — runComboPass no-ops when the bracket allows no combos.
-    if (typeof onAddCards === 'function' && (addedCardIds?.length)) {
+    if (comboPassTarget > 0 && typeof onAddCards === 'function' && (addedCardIds?.length)) {
       const populated = [...deckCards, ...rows]
       // Engine additions are withheld from the combo pass's cuttable pool (see
       // engineRowIds above) — anything not in fillIds is locked by runComboPass.
@@ -2783,8 +2856,9 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
         <div className={styles.body}>
           <div className={styles.title}>Build Assistant</div>
           <div className={styles.empty}>
-            Set a commander first — the assistant uses its color identity to pick
-            legal cards from your collection.
+            {fmt.id === 'oathbreaker'
+              ? 'Set an Oathbreaker (planeswalker) first — the assistant uses its color identity to pick legal cards from your collection.'
+              : 'Set a commander first — the assistant uses its color identity to pick legal cards from your collection.'}
           </div>
           <div className={styles.footer}>
             <Button onClick={onClose}>Close</Button>
@@ -2820,9 +2894,10 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
                   aria-expanded={showBracketReasons}
                   title={`Estimated Commander Bracket: ${deckBracket.bracket} (${BRACKET_LABELS[deckBracket.bracket]})`
                     + (deckBracket.combosChecked ? '' : ' — combos not checked yet, may rise')
+                    + (bracketUnofficial ? `. ${UNOFFICIAL_BRACKET_NOTE}` : '')
                     + '. Tap to see what drives it.'}
                 >
-                  B{deckBracket.bracket} · {BRACKET_LABELS[deckBracket.bracket]}
+                  B{deckBracket.bracket} · {BRACKET_LABELS[deckBracket.bracket]}{bracketUnofficial ? ' · Unofficial' : ''}
                   {!deckBracket.combosChecked && <WarningIcon size={11} />}
                   <ChevronDownIcon
                     size={10}
@@ -3324,12 +3399,12 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
           {/* Summary step */}
           {!loading && !error && onSummary && plan && (
             <>
-              {/* Cut to 100 — surfaced first when the deck is over size so
+              {/* Cut to deck size — surfaced first when the deck is over size so
                   trimming is the primary action before reviewing the rest. */}
               {cutAnalysis && cutAnalysis.over > 0 && (
                 <>
                   <div className={styles.sectionLabel}>
-                    Trim to 100
+                    Trim to {plan.deckSize}
                     <span className={styles.sectionHint}> · {cutAnalysis.over} to cut</span>
                   </div>
 

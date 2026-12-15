@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BRACKET_META } from '../lib/commanderBracket'
+import { BRACKET_META, UNOFFICIAL_BRACKET_NOTE } from '../lib/commanderBracket'
 import { BRACKET_LIMITS, LEGACY_BRACKET_LABELS } from '../lib/commanderBracketRules'
 import { EditIcon } from '../icons'
 import styles from './BracketBadge.module.css'
@@ -25,7 +25,9 @@ export { BRACKET_META }
  */
 const COMBO_PREVIEW_COUNT = 5
 
-export default function BracketBadge({ analysis, bracket, isOverridden, onOverride, combos, variant, legacy = null }) {
+// `unofficial`: the deck is Oathbreaker or Brawl, where brackets are only an
+// estimate on Commander's scale (isUnofficialBracketFormat).
+export default function BracketBadge({ analysis, bracket, isOverridden, onOverride, combos, variant, legacy = null, unofficial = false }) {
   const [open, setOpen] = useState(false)
   const [showAllCombos, setShowAllCombos] = useState(false)
   const [popoverStyle, setPopoverStyle] = useState(null)
@@ -121,7 +123,10 @@ export default function BracketBadge({ analysis, bracket, isOverridden, onOverri
           ? <span className={styles.pillMark} title="Manually set"><EditIcon size={10} /></span>
           : legacyLabel
             ? <span className={styles.pillMark} title="A bracket chosen under the old rules needs a review">review</span>
-            : <span className={styles.pillMark}>est.</span>}
+            : <span className={styles.pillMark} title={unofficial ? UNOFFICIAL_BRACKET_NOTE : undefined}>{unofficial ? 'unofficial' : 'est.'}</span>}
+        {unofficial && (isOverridden || legacyLabel) && (
+          <span className={styles.pillMark} title={UNOFFICIAL_BRACKET_NOTE}>unofficial</span>
+        )}
         <span className={styles.pillChevron}>{open ? '▴' : '▾'}</span>
       </button>
 
@@ -134,6 +139,7 @@ export default function BracketBadge({ analysis, bracket, isOverridden, onOverri
                 Bracket {bracket} · {meta.label}
               </div>
               <div className={styles.popDesc}>{meta.desc}</div>
+              {unofficial && <div className={styles.popDesc}>{UNOFFICIAL_BRACKET_NOTE}</div>}
             </div>
           </div>
 

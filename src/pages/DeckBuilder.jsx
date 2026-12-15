@@ -38,7 +38,7 @@ import { CardDetail } from '../components/CardComponents'
 import DeckWarningPanel from '../components/deckBuilder/DeckWarningPanel'
 import DeckStats, { normalizeDeckBuilderCards, CAT_COLORS, CAT_ORDER } from '../components/DeckStats'
 import BracketBadge from '../components/BracketBadge'
-import { analyzeBracket, fetchGameChangerNames, resolveBracketChoice, bracketEstimateNeedsWrite, withPendingLegacyBracket, BRACKET_RULES_ID } from '../lib/commanderBracket'
+import { analyzeBracket, fetchGameChangerNames, resolveBracketChoice, bracketEstimateNeedsWrite, withPendingLegacyBracket, BRACKET_RULES_ID, isUnofficialBracketFormat } from '../lib/commanderBracket'
 import { getScryfallKey, formatPrice, getPrice } from '../lib/scryfall'
 import { getCardCategoryFromCard, isTypeFallbackCategory } from '../lib/cardCategory'
 import { pickPrintingForMode, PRINTING_MODES } from '../lib/printingOptimize'
@@ -1643,6 +1643,7 @@ export default function DeckBuilderPage() {
   // ── Computed ─────────────────────────────────────────────────────────────────
   const format         = useMemo(() => FORMATS.find(f => f.id === (deckMeta.format || 'commander')), [deckMeta.format])
   const isEDH          = format?.isEDH ?? false
+  const bracketUnofficial = isUnofficialBracketFormat(format?.id)
   const commanderCards = useMemo(() => deckCards.filter(dc => dc.is_commander), [deckCards])
   const commanderCard  = commanderCards[0] ?? null
 
@@ -1889,6 +1890,22 @@ export default function DeckBuilderPage() {
 
   // Whtz, the Bibliophile: "no maximum deck size". The minimum still applies.
   const deckSizeIsMax = !rulebreakers?.noMaxDeckSize
+
+  // Who the Build Assistant builds around. In Oathbreaker the command zone
+  // holds the planeswalker AND its Signature Spell; the spell is not a partner
+  // commander, so only the planeswalker goes to EDHREC (no Oathbreaker yet →
+  // nothing to build around). Memoized: the assistant keys reloads off it.
+  const assistantCommander = useMemo(() => {
+    if (!commanderCard) return null
+    if (format?.id === 'oathbreaker') {
+      const walker = commanderCards.find(dc => {
+        const sf = dc.set_code && dc.collector_number ? builderSfMap[getScryfallKey(dc)] : null
+        return isOathbreaker({ ...dc, type_line: sf?.type_line || dc.type_line })
+      })
+      return walker ? { name: walker.name, color_identity: colorIdentity, partnerName: null } : null
+    }
+    return { name: commanderCard.name, color_identity: colorIdentity, partnerName: commanderCards[1]?.name || null }
+  }, [commanderCard, commanderCards, colorIdentity, format?.id, builderSfMap])
 
   // Spellbook's `almost` list merges the "by adding colors" group — combos with
   // pieces outside the commander's identity. The Combos tab offers one-click
@@ -6536,6 +6553,7 @@ export default function DeckBuilderPage() {
                         bracket={effectiveBracket}
                         isOverridden={statsBracketOverride != null}
                         legacy={bracketChoice.legacy}
+                        unofficial={bracketUnofficial}
                         variant="onArt"
                         onOverride={handleBracketChoice}
                         combos={{ fetched: combosFetched, loading: combosLoading, nameLists: comboNameLists, onCheck: fetchCombos }}
@@ -7083,6 +7101,7 @@ export default function DeckBuilderPage() {
                   bracketOverride={statsBracketOverride}
                   onBracketOverride={handleBracketChoice}
                   bracketLegacy={bracketChoice.legacy}
+                  bracketUnofficial={bracketUnofficial}
                   showBracket={isEDH}
                   bracketAnalysis={bracketAnalysis}
                   gameChangerNames={gameChangerNames}
@@ -7440,7 +7459,8 @@ export default function DeckBuilderPage() {
       {showBuildAssistant && (
         <BuildAssistant
           userId={user.id}
-          commander={commanderCard ? { name: commanderCard.name, color_identity: colorIdentity, partnerName: commanderCards[1]?.name || null } : null}
+          commander={assistantCommander}
+          format={format?.id || 'commander'}
           deckCards={mainDeckCards}
           experimental={assistantLab}
           rulebreakers={rulebreakers}
