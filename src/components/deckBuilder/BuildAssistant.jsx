@@ -1283,14 +1283,17 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
   // Bracket facts per candidate, cached by name for the life of one Game
   // Changer list. The exclude gate below runs for every candidate against every
   // pick made so far, so recomputing the Oracle-text tests each time would be
-  // the dominant cost of a fill.
+  // the dominant cost of a fill. Owned candidates carry Scryfall data in
+  // `sfCard`; EDHREC and Recommander upgrades carry only the resolved rules
+  // text in `oracle`, which is enough for the extra-turn and land-denial tests.
   const factsOf = useMemo(() => {
     const cache = new Map()
     return cand => {
-      const key = `${String(cand?.name || '').toLowerCase()}|${cand?.sfCard ? 1 : 0}`
+      const sf = cand?.sfCard || (cand?.oracle ? { oracle_text: cand.oracle } : null)
+      const key = `${String(cand?.name || '').toLowerCase()}|${cand?.sfCard ? 's' : cand?.oracle ? 'o' : '-'}`
       let facts = cache.get(key)
       if (!facts) {
-        facts = bracketFactsFor(cand?.name, cand?.sfCard, gameChangers)
+        facts = bracketFactsFor(cand?.name, sf, gameChangers)
         cache.set(key, facts)
       }
       return facts
@@ -1551,7 +1554,9 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
     // Deck-wide, not per card: the deck plus this run's picks plus the
     // candidate must stay inside the target's Game Changer, Permanent Fast
     // Mana, extra-turn and land-denial allowances.
-    if (targetBracket != null && breachesBracketTarget(targetBracket, totalsWithPicks(info?.picks), factsOf(cand))) return true
+    // A post-fill pass passes its own running totals (info.bracketTotals),
+    // since the fill's rows are already in the deck by then.
+    if (targetBracket != null && breachesBracketTarget(targetBracket, info?.bracketTotals ?? totalsWithPicks(info?.picks), factsOf(cand))) return true
     if (expExclude && expExclude(cand, info)) return true
     return false
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1941,6 +1946,26 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
     return null
   }
 
+  // Bracket facts for a deck row a pass is handed: Scryfall data when sfMap has
+  // the printing, else whatever the plan candidate of that name carries.
+  function rowBracketFacts(row) {
+    const cand = candidateByName(row?.name)
+    return factsOf({ name: row?.name, sfCard: sfMap?.[row?.scryfall_id] || cand?.sfCard, oracle: cand?.oracle })
+  }
+
+  // What the populated deck (the deck plus this run's rows so far) spends of
+  // each bracket allowance. The deck's own cards come from deckBracket; only
+  // rows this run added are counted on top.
+  function populatedBracketTotals(populated) {
+    let totals = bracketTotals
+    const deckIds = new Set((deckCards || []).map(d => d?.id))
+    for (const row of populated || []) {
+      if (deckIds.has(row?.id)) continue
+      totals = addBracketFacts(totals, rowBracketFacts(row))
+    }
+    return totals
+  }
+
   async function runComboPass(populated, fillIds) {
     const pass = await comboPassCore({
       populated,
@@ -1960,12 +1985,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
       // must fit what is left, all of them together.
       fitsBracket: (newNames, acceptedNames) => {
         if (targetBracket == null) return true
-        let totals = bracketTotals
-        const deckIds = new Set((deckCards || []).map(d => d?.id))
-        for (const row of populated) {
-          if (deckIds.has(row?.id)) continue
-          totals = addBracketFacts(totals, factsOf({ name: row?.name, sfCard: sfMap?.[row?.scryfall_id] || candidateByName(row?.name)?.sfCard }))
-        }
+        let totals = populatedBracketTotals(populated)
         for (const name of acceptedNames) totals = addBracketFacts(totals, factsOf(candidateByName(name) || { name }))
         return fitsBracketTotals(targetBracket, totals, newNames.map(name => factsOf(candidateByName(name) || { name })))
       },
@@ -2007,6 +2027,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
       }
     }
     const ranked = [...pool].sort((a, b) => rankOf(b) - rankOf(a))
+    let engineTotals = null
     // Coverage recomputed from the POPULATED deck, not the engineCoverage memo.
     // That memo is keyed on the deckCards prop, which still holds the pre-fill
     // deck when this runs — so the pass believed the deck was empty, saw the
@@ -2045,9 +2066,16 @@ export function BuildAssistant({ userId, commander, deckCards = [], experimental
       // pass could add a Game Changer above the user's target bracket, or an
       // 8-mana sacrifice outlet straight through the top-end cap the rest of the
       // build just spent slots respecting.
+      // The bracket check counts the populated deck plus every engine card
+      // already accepted: runEnginePass takes a card the moment this answers
+      // true, so a third Game Changer tutor can't slip past a Clash cap the
+      // fill already spent.
       passesBudget: name => {
-        const cand = ranked.find(c => (c.name || '').toLowerCase() === String(name).toLowerCase())
-        return !autoFillExclude(cand || { name }, { role: ROLE_SYNERGY, picks: [] })
+        const cand = ranked.find(c => (c.name || '').toLowerCase() === String(name).toLowerCase()) || { name }
+        if (!engineTotals) engineTotals = populatedBracketTotals(populated)
+        const ok = !autoFillExclude(cand, { role: ROLE_SYNERGY, picks: [], bracketTotals: engineTotals })
+        if (ok) engineTotals = addBracketFacts(engineTotals, factsOf(cand))
+        return ok
       },
       analyzeCutFn: runCutAnalysis,
       addCards: onAddCards,

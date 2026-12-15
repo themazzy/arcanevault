@@ -214,6 +214,28 @@ describe('runEnginePass', () => {
     expect(addCards.mock.calls[0][0].map(c => c.name)).toEqual(['Viscera Seer', 'Carrion Feeder'])
   })
 
+  it('takes a card the moment passesBudget accepts it, so a caller can keep running totals', async () => {
+    // BuildAssistant counts bracket allowances inside passesBudget and adds a
+    // card's facts as soon as it answers true. That only works if every true
+    // answer is a pick and no card is asked about twice.
+    const asked = []
+    const accepted = []
+    const addCards = vi.fn(async () => ({ rows: [] }))
+    await runEnginePass({
+      populated: deck(50), fillIds: ['f0', 'f1'],
+      coverage: coverageShort(2), providersFor: () => providers,
+      passesBudget: name => {
+        asked.push(name)
+        const ok = accepted.length < 1 // one allowance left
+        if (ok) accepted.push(name)
+        return ok
+      },
+      isLandRow, analyzeCutFn: () => ({ recommended: [] }), addCards,
+    })
+    expect(new Set(asked).size).toBe(asked.length)
+    expect(addCards.mock.calls[0][0].map(c => c.name)).toEqual(accepted)
+  })
+
   it('never cuts a card that is itself an engine provider', async () => {
     // Ashnod's Altar is listed as an existing provider — cutting it to add
     // another outlet would be pure churn.
