@@ -16,11 +16,14 @@ import { sb } from './supabase'
 import { toDeckCardRow } from './deckBuilderWrites'
 import { parseDeckMeta, serializeDeckMeta } from './deckBuilderApi'
 import { withPendingLegacyBracket } from './commanderBracket'
+import { withNewDeckVisibility } from './newDeckVisibility'
 
 /**
  * Strip everything that identifies the *original* deck from a copied meta blob.
  * A copy is a private, unlinked, unhidden deck — carrying the pair links over
- * would leave two builder decks claiming the same collection counterpart.
+ * would leave two builder decks claiming the same collection counterpart. The
+ * insert then applies the user's "Make new decks public" setting on top
+ * (withNewDeckVisibility), so a copy is public only when they opted in.
  */
 export function makeDeckCopyMeta(meta) {
   const next = { ...(meta || {}) }
@@ -59,7 +62,7 @@ export async function getNextCopyDeckName(userId, baseName) {
  *
  * @returns the inserted `folders` row
  */
-export async function duplicateBuilderDeck({ userId, deck }) {
+export async function duplicateBuilderDeck({ userId, deck, newDecksPublic = false }) {
   if (!userId || !deck?.id) throw new Error('duplicateBuilderDeck needs a user and a deck')
   if (deck.type !== 'builder_deck') throw new Error('Only builder decks can be duplicated')
 
@@ -73,12 +76,12 @@ export async function duplicateBuilderDeck({ userId, deck }) {
     .maybeSingle()
   const copyMeta = withPendingLegacyBracket(makeDeckCopyMeta(deck.__meta || parseDeckMeta(deck.description)), bracketRow)
 
-  const { data: newDeck, error: deckError } = await sb.from('folders').insert({
+  const { data: newDeck, error: deckError } = await sb.from('folders').insert(withNewDeckVisibility({
     user_id: userId,
     type: 'builder_deck',
     name: copyName,
     description: serializeDeckMeta(copyMeta),
-  }).select().single()
+  }, newDecksPublic)).select().single()
   if (deckError) throw deckError
 
   try {

@@ -73,6 +73,7 @@ import {
   isSaveDestinationType,
 } from './saveDestinations'
 import { useSettings } from '../components/SettingsContext'
+import { withNewDeckVisibility } from '../lib/newDeckVisibility'
 import styles from './CardScanner.module.css'
 import { playMatchSound, shouldPlayScanSound } from './scanSounds'
 import { formatAttractionLights } from '../lib/attractions'
@@ -605,7 +606,7 @@ function useAnimatedToggle(duration = 180) {
 
 export default function CardScanner({ onMatch, onClose }) {
   const { user } = useAuth()
-  const { price_source } = useSettings()
+  const { price_source, new_decks_public } = useSettings()
   const toast = useToast()
   const isNative = Capacitor.isNativePlatform()
 
@@ -1407,7 +1408,7 @@ export default function CardScanner({ onMatch, onClose }) {
     setAddFlowError(null)
     try {
       const { data, error } = await sb.from('folders')
-        .insert({ user_id: user.id, type: folderType, name: rawName })
+        .insert(withNewDeckVisibility({ user_id: user.id, type: folderType, name: rawName }, new_decks_public))
         .select('id,name,type')
         .single()
       if (error) throw new Error(error.message)
@@ -1420,7 +1421,7 @@ export default function CardScanner({ onMatch, onClose }) {
     } finally {
       setAddFlowCreatingFolder(false)
     }
-  }, [addFlowCreatingFolder, addFlowFolderSearch, addFlowFolderType, addFlowFolders, user, toast])
+  }, [addFlowCreatingFolder, addFlowFolderSearch, addFlowFolderType, addFlowFolders, user, toast, new_decks_public])
 
   const saveAllPending = useCallback(async () => {
     if (!addFlowSelectedFolder || !pendingCards.length || !user?.id) return

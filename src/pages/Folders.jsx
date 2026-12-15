@@ -5,6 +5,7 @@ import { getScryfallKey, getPrice, formatPrice } from '../lib/scryfall'
 import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
+import { withNewDeckVisibility } from '../lib/newDeckVisibility'
 import { useToast } from '../components/ToastContext'
 import { CardDetail, FilterBar, BulkActionBar, EMPTY_FILTERS } from '../components/CardComponents'
 import { EmptyState, LibraryEmptyState, SectionHeader, Button, Input, Modal, ResponsiveHeaderActions, ResponsiveMenu, Select, SearchInput } from '../components/UI'
@@ -512,7 +513,7 @@ function _BinderListView({ cards, sfMap, priceSource }) {
 
 // ── FolderBrowser ─────────────────────────────────────────────────────────────
 function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder', onBack, onCardAdded, onDelete, onSetBackground }) {
-  const { price_source, default_sort, grid_density, nickname, save: saveSettings } = useSettings()
+  const { price_source, default_sort, grid_density, nickname, new_decks_public, save: saveSettings } = useSettings()
   const { user } = useAuth()
   const toast = useToast()
   const tradeBinder = isTradeBinder(folder)
@@ -1124,7 +1125,7 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
           floatingMobile
           onCreateFolder={async (type, name) => {
             const { data: newFolder } = await sb.from('folders')
-              .insert({ name, type, user_id: user.id }).select().single()
+              .insert(withNewDeckVisibility({ name, type, user_id: user.id }, new_decks_public)).select().single()
             if (newFolder) await handleMoveToFolder(newFolder)
           }}
         />
@@ -1278,6 +1279,7 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
 
 // ── DeleteFolderModal — single folder (with cards) ────────────────────────────
 function DeleteFolderModal({ folder, userId, onDone, onCancel }) {
+  const { new_decks_public } = useSettings()
   const [mode, setMode]         = useState(null)   // 'binder' | 'deck' | 'delete'
   const [targetId, setTargetId] = useState('')
   const [allFolders, setAllFolders] = useState([])
@@ -1308,7 +1310,7 @@ function DeleteFolderModal({ folder, userId, onDone, onCancel }) {
     if (!name || busy) return
     setBusy(true)
     const { data, error } = await sb.from('folders')
-      .insert({ user_id: folder.user_id, name, type: mode })
+      .insert(withNewDeckVisibility({ user_id: folder.user_id, name, type: mode }, new_decks_public))
       .select('id, name, type, user_id')
       .single()
     setBusy(false)
@@ -1436,6 +1438,7 @@ function DeleteFolderModal({ folder, userId, onDone, onCancel }) {
 
 // ── BulkDeleteModal — multiple folders ────────────────────────────────────────
 function BulkDeleteModal({ nonEmpty, empty, userId, onDone, onCancel }) {
+  const { new_decks_public } = useSettings()
   const [mode, setMode]         = useState(null)
   const [targetId, setTargetId] = useState('')
   const [allFolders, setAllFolders] = useState([])
@@ -1469,7 +1472,7 @@ function BulkDeleteModal({ nonEmpty, empty, userId, onDone, onCancel }) {
     if (!ownerId || !name || busy) return
     setBusy(true)
     const { data, error } = await sb.from('folders')
-      .insert({ user_id: ownerId, name, type: mode })
+      .insert(withNewDeckVisibility({ user_id: ownerId, name, type: mode }, new_decks_public))
       .select('id, name, type, user_id')
       .single()
     setBusy(false)
@@ -1605,7 +1608,7 @@ function BulkDeleteModal({ nonEmpty, empty, userId, onDone, onCancel }) {
 export default function FoldersPage({ type }) {
   const { user }                        = useAuth()
   const { price_source, default_sort,
-          binder_sort, deck_sort, list_sort, save: saveSettings } = useSettings()
+          binder_sort, deck_sort, list_sort, new_decks_public, save: saveSettings } = useSettings()
   const sortSettingKey = type === 'deck' ? 'deck_sort' : type === 'list' ? 'list_sort' : 'binder_sort'
   const savedSort = type === 'deck' ? deck_sort : type === 'list' ? list_sort : binder_sort
   const [searchParams, setSearchParams] = useSearchParams()
@@ -1984,9 +1987,9 @@ export default function FoldersPage({ type }) {
 
   const createFolder = async () => {
     if (!newFolderName.trim()) return
-    const { data } = await sb.from('folders').insert({
+    const { data } = await sb.from('folders').insert(withNewDeckVisibility({
       user_id: user.id, type, name: newFolderName.trim(),
-    }).select().single()
+    }, new_decks_public)).select().single()
     if (data) { setFolders(prev => [...prev, data]); setShowNewFolder(false); setNewFolderName('') }
     await invalidateFolderIndexCaches({ includePlacements: false })
   }
