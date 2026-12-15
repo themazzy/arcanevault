@@ -121,6 +121,7 @@ import {
   CollectionIcon,
   DeckIcon,
   LightningIcon,
+  TargetIcon,
   MenuIcon,
   AddIcon,
   CheckIcon,
@@ -2442,12 +2443,22 @@ export default function DeckBuilderPage() {
     }
   }
 
+  // Tune deck sits beside Build Assistant on every layout (header, side panel,
+  // phone toolbar). Commander builder decks only, as the panel itself.
+  const canTuneHere = isEDH && !isCollectionDeck
+  function openTune() {
+    if (!requireHydratedDeck()) return
+    setAssistantLab(false)
+    setAssistantTune(true)
+    setShowBuildAssistant(true)
+  }
+
   const renderDeckActionsMenu = ({
     close,
     includeQuickActions = true,
     includeBuildActions = false,
     includeAssistant = includeBuildActions,
-    // Tune deck lives in the header's More menu on every layout.
+    // Undo last tune lives in the header's More menu on every layout.
     includeTune = true,
     includeOrganize = false,
     includeVisibility = false,
@@ -2474,12 +2485,6 @@ export default function DeckBuilderPage() {
       {includeAssistant && isEDH && (
         <button className={uiStyles.responsiveMenuAction} onClick={() => { if (requireHydratedDeck()) { if (requireHydratedDeck()) { setAssistantLab(false); setShowBuildAssistant(true) } } close() }}>
           <span>Build Assistant</span>
-          <LightningIcon size={13} />
-        </button>
-      )}
-      {includeTune && isEDH && !isCollectionDeck && (
-        <button className={uiStyles.responsiveMenuAction} onClick={() => { if (requireHydratedDeck()) { setAssistantLab(false); setAssistantTune(true); setShowBuildAssistant(true) } close() }}>
-          <span>Tune deck</span>
           <LightningIcon size={13} />
         </button>
       )}
@@ -5884,6 +5889,17 @@ export default function DeckBuilderPage() {
             <span className={styles.btnLabelMobile}>Assist</span>
           </button>
         )}
+        {canTuneHere && (
+          <button
+            className={`${styles.headerBtnPrimary} ${styles.headerQuickAction}`}
+            onClick={openTune}
+            title="Tune deck: swap cards to make it stronger, softer, or fit another bracket"
+          >
+            <span className={styles.btnIcon} aria-hidden="true"><TargetIcon size={14} /></span>
+            <span className={styles.btnLabel}>Tune Deck</span>
+            <span className={styles.btnLabelMobile}>Tune</span>
+          </button>
+        )}
         {isEDH && isAdmin && (
           <button
             className={`${styles.headerBtnPrimary} ${styles.headerQuickAction}`}
@@ -5935,6 +5951,16 @@ export default function DeckBuilderPage() {
         </DropdownMenu>
       </div>
     </div>
+  )
+
+  const collectionActionButton = (isCollectionDeck || deckMeta.linked_deck_id) ? (
+    <button className={`${styles.headerBtnPrimary} ${styles.leftActionBtn}`} onClick={() => { if (requireHydratedDeck()) setShowSync(true) }} disabled={syncRunning} title="Sync collection">
+      {syncLabel}
+    </button>
+  ) : (
+    <button className={`${styles.headerBtnPrimary} ${styles.leftActionBtn}`} onClick={() => { if (requireHydratedDeck()) setShowMakeDeck(true) }} disabled={makeDeckRunning} title="Make Collection Deck">
+      {makeDeckRunning ? 'Creating...' : 'Make Collection Deck'}
+    </button>
   )
 
   return (
@@ -6001,16 +6027,21 @@ export default function DeckBuilderPage() {
                 Build Assistant
               </button>
             )}
-            {(isCollectionDeck || deckMeta.linked_deck_id) ? (
-              <button className={`${styles.headerBtnPrimary} ${styles.leftActionBtn}`} onClick={() => { if (requireHydratedDeck()) setShowSync(true) }} disabled={syncRunning} title="Sync collection">
-                {syncLabel}
-              </button>
-            ) : (
-              <button className={`${styles.headerBtnPrimary} ${styles.leftActionBtn}`} onClick={() => { if (requireHydratedDeck()) setShowMakeDeck(true) }} disabled={makeDeckRunning} title="Make Collection Deck">
-                {makeDeckRunning ? 'Creating...' : 'Make Collection Deck'}
+            {canTuneHere && (
+              <button
+                className={`${styles.headerBtnPrimary} ${styles.leftActionBtn}`}
+                onClick={openTune}
+                title="Tune deck: swap cards to make it stronger, softer, or fit another bracket"
+              >
+                Tune Deck
               </button>
             )}
+            {!canTuneHere && collectionActionButton}
           </div>
+          {/* With Tune beside Build Assistant, the collection action moves to
+              its own row: three flex:1 CTAs would wrap "Make Collection Deck"
+              onto three lines. */}
+          {canTuneHere && <div className={styles.leftActionsRow}>{collectionActionButton}</div>}
           {/* Experimental assistant — own row, not a third peer above: the two
               CTAs are flex:1 and "Make Collection Deck" already wraps at half
               width. Muted on purpose; this is an admin test surface, not a
@@ -6755,7 +6786,7 @@ export default function DeckBuilderPage() {
                   available={deckFilterPresence}
                 />
 
-                {/* Mobile-only: four focused actions. The primary action leads the row. */}
+                {/* Mobile-only: four focused actions (five with Tune). The primary action leads the row. */}
                 {isEDH && (
                   <button
                     className={`${styles.groupToggle} ${styles.groupToggleIcon} ${styles.pillOnly} ${styles.mobileToolbarAction} ${styles.mobileToolbarPrimary}`}
@@ -6765,6 +6796,17 @@ export default function DeckBuilderPage() {
                   >
                     <LightningIcon size={18} />
                     <span className={styles.toggleLabel}>Build Assist</span>
+                  </button>
+                )}
+                {canTuneHere && (
+                  <button
+                    className={`${styles.groupToggle} ${styles.groupToggleIcon} ${styles.pillOnly} ${styles.mobileToolbarAction}`}
+                    onClick={openTune}
+                    title="Tune deck"
+                    aria-label="Tune deck"
+                  >
+                    <TargetIcon size={18} />
+                    <span className={styles.toggleLabel}>Tune</span>
                   </button>
                 )}
 
