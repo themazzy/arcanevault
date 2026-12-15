@@ -1,0 +1,52 @@
+name: Sync Commander Precons
+
+# Publishes every released Commander precon from MTGJSON under the official
+# Deckloom account (the one row of public.official_accounts). Manual only: run
+# it with "dry run" first, then for real. Re-running only adds precons that are
+# not loaded yet, so it is also how a new set's precons get added.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Report what would be loaded, write nothing'
+        type: boolean
+        default: true
+      limit:
+        description: 'Load at most this many decks (empty = all)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: precon-sync
+  cancel-in-progress: false
+
+jobs:
+  sync_precons:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync precons
+        run: |
+          set -- 
+          if [ "$DRY_RUN" = "true" ]; then set -- "$@" --dry-run; fi
+          if [ -n "$LIMIT" ]; then set -- "$@" --limit "$LIMIT"; fi
+          node scripts/sync-precons.mjs "$@"
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          LIMIT: ${{ inputs.limit }}
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

@@ -5,6 +5,8 @@ import GuestCta from '../components/GuestCta'
 import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
+import OfficialBadge from '../components/OfficialBadge'
+import { useOfficialAccounts } from '../lib/officialAccounts'
 import { withNewDeckVisibility } from '../lib/newDeckVisibility'
 import { makeDeckCopyMeta } from '../lib/deckDuplicate'
 import { serializeDeckMeta, FORMATS, classifyCardType, groupDeckCards, TYPE_GROUPS } from '../lib/deckBuilderApi'
@@ -340,6 +342,7 @@ export default function DeckViewPage() {
   const [loading, setLoading]       = useState(true)
   const [error, setError]           = useState(null)
   const [creatorNick, setCreatorNick] = useState(null)
+  const officialAccounts = useOfficialAccounts()
 
   const [detailCard, setDetailCard] = useState(null)
   const [viewMode, setViewMode]     = useState('grid')
@@ -800,6 +803,7 @@ export default function DeckViewPage() {
                 <Link to={`/profile/${encodeURIComponent(creatorNick)}`} className={styles.deckCreatorLink}>
                   {creatorNick}
                 </Link>
+                {' '}<OfficialBadge label={officialAccounts.get(deck.user_id)} />
               </div>
             )}
             <div className={styles.deckMeta}>

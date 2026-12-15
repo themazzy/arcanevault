@@ -4,6 +4,8 @@ import { useParams, useNavigate, Link } from 'react-router-dom'
 import PublicPageFooter from '../components/PublicPageFooter'
 import GuestCta from '../components/GuestCta'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import OfficialBadge from '../components/OfficialBadge'
+import { useOfficialAccounts } from '../lib/officialAccounts'
 import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
 import { useSettings, DEFAULT_BENTO_CONFIG } from '../components/SettingsContext'
@@ -911,6 +913,8 @@ export default function ProfilePage() {
   })
 
   const followStats = followQuery.data || null
+  const officialAccounts = useOfficialAccounts()
+  const officialLabel = followStats?.user_id ? officialAccounts.get(followStats.user_id) : null
   const canEdit     = followStats?.is_self === true
 
   const ownProfileFallback = useMemo(() => ({
@@ -1349,6 +1353,7 @@ export default function ProfilePage() {
                 <h1 className={styles.name}>
                   {displayName}
                   {profile?.premium && <span className={styles.supporter}>Supporter</span>}
+                  <OfficialBadge label={officialLabel} />
                 </h1>
               )}
 
