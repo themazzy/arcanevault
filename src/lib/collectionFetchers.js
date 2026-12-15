@@ -2,7 +2,7 @@ import { sb } from './supabase'
 import { loadCardMapWithSharedPrices } from './sharedCardPrices'
 import { getScryfallKey } from './scryfall'
 import { assertOnline } from './networkUtils'
-import { getMeta, setMeta, getLocalCards, getCardsByIds, putCards, deleteCard, deleteAllCards } from './db'
+import { getMeta, setMeta, getLocalCards, getCardsByIds, putCards, deleteCard, deleteAllCards, mergeFolders, replaceLocalFolderCards, replaceDeckAllocations, getLocalFolders, deleteFolder } from './db'
 import { fetchAllByKeyset, fetchAllByKeysetSharded } from './keysetPager'
 import { chunkIds } from './deckBuilderHelpers'
 
@@ -332,6 +332,35 @@ export async function fetchFolderPlacements({ queryKey }) {
   // cached `folders` list that lags behind lets buildCardFolderMap silently drop
   // placements whose folder isn't loaded yet (e.g. a just-created binder).
   return { folders, folderCards, deckAllocations }
+}
+
+// Brings the cached collection (cards, folders, binder and deck placements) up
+// to date in IDB, for a surface that reads the cache directly but can be the
+// first thing a visitor opens: Tune a Copy on /d/<id> builds its owned pool
+// from IDB, and on a fresh browser nothing else has filled it yet. Returns the
+// fetched snapshot so that caller can build from it directly rather than from
+// whatever else the cache still holds.
+export async function refreshLocalCollection(userId) {
+  const [cards, placements] = await Promise.all([
+    syncOwnedCards(userId),
+    fetchFolderPlacements({ queryKey: ['folderPlacements', userId] }),
+  ])
+  const { folders, folderCards, deckAllocations } = placements
+  // A folder deleted on another device stays cached (mergeFolders only
+  // upserts) along with its placements, so drop every cached folder the
+  // server no longer has. Group containers aren't in fetchFolders' answer.
+  const liveIds = new Set(folders.map(folder => folder.id))
+  const cached = await getLocalFolders(userId).catch(() => [])
+  for (const folder of cached) {
+    if (!liveIds.has(folder.id) && !isGroupFolder(folder)) await deleteFolder(folder.id)
+  }
+  // fetchFolders' projection has no user_id, which the IDB index reads by.
+  await mergeFolders(folders.map(folder => ({ ...folder, user_id: userId })))
+  await Promise.all([
+    replaceLocalFolderCards(folders.filter(f => f.type === 'binder').map(f => f.id), folderCards),
+    replaceDeckAllocations(folders.filter(f => f.type === 'deck').map(f => f.id), deckAllocations),
+  ])
+  return { cards, folders, folderCards, deckAllocations }
 }
 
 // `onMetadataReady` fires once the card metadata (art included) is resolved but

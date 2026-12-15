@@ -5,6 +5,7 @@ import uiStyles from '../UI.module.css'
 import { CheckIcon, DeleteIcon, WarningIcon, ChevronDownIcon, LightningIcon, ExternalLinkIcon, CloseIcon } from '../../icons'
 import { useCardSearch } from '../../hooks/useCardSearch'
 import { getLocalCards, getLocalCardPrints, getLocalFolders, getAllLocalFolderCards } from '../../lib/db'
+import { refreshLocalCollection } from '../../lib/collectionFetchers'
 import { getInstantCache, getScryfallKey, getPrice, formatPrice } from '../../lib/scryfall'
 import CardImg from '../CardImg'
 import { useCombosFetch } from '../../hooks/useCombosFetch'
@@ -634,7 +635,7 @@ function MenuOption({ active, onClick, children, desc }) {
 // needs — enabler targets, type floors, top-end allowance, the draw sub-curve
 // share — is derived per commander from that commander's EDHREC page, so the
 // settings that used to be knobs tune themselves and stay hidden.
-export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, declaredBracket = null, initialTune = false, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onSaveTunedCopy, onClose }) {
+export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, declaredBracket = null, initialTune = false, tuneOnly = false, ownerLabel = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onSaveTunedCopy, onClose }) {
   // Unknown ids fall back to Commander; DeckBuilder only opens the assistant
   // for the command-zone formats assistantFormat knows.
   const fmt = useMemo(() => assistantFormat(formatId) || assistantFormat('commander'), [formatId])
@@ -684,7 +685,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   const [autoFillSource, setAutoFillSource] = useState('owned') // 'owned' | 'recommended'
   // Tune deck (plan §6.5): a read-only proposal over the finished deck, saved
   // only as a private copy. The editor's "Tune deck" action opens it directly.
-  const [tuneOpen, setTuneOpen] = useState(!!initialTune)
+  const [tuneOpen, setTuneOpen] = useState(!!initialTune || !!tuneOnly)
   const [tuneSource, setTuneSource] = useState('owned') // 'owned' | 'recommended'
   const [lockedCutIds, setLockedCutIds] = useState(() => new Set()) // deck-card ids kept off the cut list
   const [applyingCuts, setApplyingCuts] = useState(false)
@@ -843,13 +844,25 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         metaFetchedRef.current = false
         metaAttemptedRef.current = new Set()
         metaReplanPendingRef.current = false
+        // Tune a Copy on someone else's deck can be the viewer's first page
+        // on this browser, so the IDB collection read below may be empty or
+        // stale. Refresh it first; a failure stops here rather than tuning
+        // against a collection we couldn't read.
+        // The pool is then built from the fetched snapshot itself, not the
+        // cache, so nothing another device has since deleted can linger in it.
+        let snapshot = null
+        if (tuneOnly) {
+          try { snapshot = await refreshLocalCollection(userId) }
+          catch (err) { throw new Error(`Couldn't load your collection: ${err?.message || err}`) }
+          if (cancelled) return
+        }
         const [owned, prints, cache, edhrec, gcNames, folders] = await Promise.all([
-          getLocalCards(userId),
+          snapshot ? snapshot.cards : getLocalCards(userId),
           getLocalCardPrints().catch(() => []),
           getInstantCache().catch(() => null),
           fetchEdhrecCommander(commander.name, fmt.edhrecFormat, { partnerName: commander.partnerName || '' }).catch(() => null),
           fetchGameChangerNames().catch(() => null),
-          getLocalFolders(userId).catch(() => null),
+          snapshot ? snapshot.folders : getLocalFolders(userId).catch(() => null),
         ])
         // The instant cache is keyed by `${set}-${collector}` (getScryfallKey),
         // but the engine looks cards up by scryfall_id. Build a scryfall_id →
@@ -895,7 +908,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         if (folders) {
           const binderFolderIds = folders.filter(f => f?.type === 'binder').map(f => f.id)
           const binderRows = binderFolderIds.length
-            ? await getAllLocalFolderCards(binderFolderIds).catch(() => null)
+            ? (snapshot ? snapshot.folderCards : await getAllLocalFolderCards(binderFolderIds).catch(() => null))
             : []
           if (binderRows) {
             const availableIds = binderPlacedCardIds(folders, binderRows)
@@ -1007,7 +1020,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     // them (including the player picking Tolabow's color) counts as an identity
     // change; `rulebreakers` is memoized upstream so this stays stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, commander?.name, commander?.partnerName, (commander?.color_identity || []).join(''), rulebreakers, fmt])
+  }, [userId, commander?.name, commander?.partnerName, (commander?.color_identity || []).join(''), rulebreakers, fmt, tuneOnly])
 
   function onSelectTheme(slug) {
     if (slug === selectedTheme) return
@@ -3016,6 +3029,53 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
           <div className={styles.footer}>
             <Button onClick={onClose}>Close</Button>
           </div>
+        </div>
+      </Modal>
+    )
+  }
+
+  // Tune on someone else's shared deck (/d/<id>): the assistant only reads the
+  // list and the viewer's collection, so none of its add/remove/fill actions
+  // are offered — the panel is the whole dialog and saves a private copy.
+  if (tuneOnly) {
+    const ready = !loading && !error && plan && gameChangers && deckBracket
+    return (
+      <Modal onClose={onClose} className={styles.tuneModal} closeOnEscape={false} autoHeight={false}>
+        <div className={styles.tuneOnlyBody}>
+          {error ? (
+            <>
+              <div className={styles.empty}>{error}</div>
+              <div className={styles.footer}><Button onClick={onClose}>Close</Button></div>
+            </>
+          ) : !ready ? (
+            <div className={styles.empty} role="status">
+              Reading the deck and your collection for {commander.name}…
+            </div>
+          ) : (
+            <TuneDeckPanel
+              embedded
+              ownerLabel={ownerLabel}
+              estimate={deckBracket?.bracket || null}
+              declared={declaredBracket}
+              combosChecked={!!deckBracket?.combosChecked}
+              combosLoading={combos.loading}
+              onCheckCombos={() => combos.fetchCombos()}
+              inputs={tuneInputs}
+              blockedReason={!tuneComplete
+                ? `Tune works on a complete deck of ${plan.deckSize} cards; this one has ${totalCards}.`
+                : null}
+              source={tuneSource}
+              onSourceChange={setTuneSource}
+              estimateFor={tuneEstimateFor}
+              priceLabelFor={tunePriceLabel}
+              costOf={tuneCostOf}
+              formatCost={tuneFormatCost}
+              verifyCombos={verifyTuneCombos}
+              onSave={handleTuneSave}
+              onClose={onClose}
+              unofficial={bracketUnofficial}
+            />
+          )}
         </div>
       </Modal>
     )

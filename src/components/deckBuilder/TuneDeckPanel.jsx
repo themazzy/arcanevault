@@ -55,11 +55,14 @@ const SOURCES = [
  * @param {Function} props.onClose
  * @param {boolean} props.unofficial
  * @param {string|null} props.blockedReason why the deck can't be tuned yet (incomplete or oversized)
+ * @param {boolean} props.embedded render as the dialog's own content (Tune on a shared deck) instead of an overlay over the assistant
+ * @param {string|null} props.ownerLabel whose deck this is, when it isn't the viewer's
  */
 export default function TuneDeckPanel({
   estimate, declared = null, combosChecked, combosLoading = false, onCheckCombos,
   inputs, source, onSourceChange, estimateFor, priceLabelFor, costOf, formatCost,
   verifyCombos, onSave, onClose, unofficial = false, blockedReason = null,
+  embedded = false, ownerLabel = null,
 }) {
   // A stay is judged against the bracket the owner plays (declared, else the
   // estimate); a move starts from what the cards measure, so "move down to my
@@ -168,16 +171,19 @@ export default function TuneDeckPanel({
   const estimateNote = declared && estimate && declared !== estimate
     ? `Declared ${declared}, estimated ${estimate}.`
     : declared ? 'Declared bracket.' : 'Estimated bracket.'
+  const saveNote = ownerLabel
+    ? `${ownerLabel}\u2019s deck is never changed; saving makes a private copy in your decks.`
+    : 'Nothing changes until you save a private copy.'
 
   return (
-    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Tune deck">
+    <div className={`${styles.overlay}${embedded ? ' ' + styles.embedded : ''}`} role="dialog" aria-modal="true" aria-label="Tune deck">
       <div className={styles.card} ref={cardRef} tabIndex={-1}>
         <div className={styles.head}>
           <span className={styles.headIcon}><LightningIcon size={16} /></span>
           <div>
             <div className={styles.title}>Tune deck</div>
             <div className={styles.subtitle}>
-              Plays as {fromLabel}{unofficial ? ' (unofficial)' : ''}. {estimateNote} Nothing changes until you save a private copy.
+              Plays as {fromLabel}{unofficial ? ' (unofficial)' : ''}. {estimateNote} {saveNote}
             </div>
           </div>
         </div>

@@ -149,6 +149,15 @@ function RouteHeadSync() {
   return null
 }
 
+// /d/<id> is public, so it sits outside PrivateApp and its SettingsProvider.
+// A signed-in viewer still needs their own settings there: Tune a Copy picks
+// printings and labels costs by price_source, and copies follow
+// new_decks_public. Signed-out visitors keep the context defaults.
+function SignedInSettings({ children }) {
+  const { user } = useAuth()
+  return user ? <SettingsProvider>{children}</SettingsProvider> : children
+}
+
 function PrivateApp() {
   const { user, authEvent } = useAuth()
   const { pathname } = useLocation()
@@ -223,7 +232,7 @@ export default function App() {
                   <Route path="/delete-account" element={<DeleteAccountPage />} />
                   <Route path="/share/:token" element={<SharePage />} />
                   <Route path="/trade/:username" element={<TradePage />} />
-                  <Route path="/d/:id" element={<DeckViewPage />} />
+                  <Route path="/d/:id" element={<SignedInSettings><DeckViewPage /></SignedInSettings>} />
                   <Route path="/join/:code" element={<JoinGamePage />} />
                   <Route path="/join-tournament/:code" element={<JoinTournamentPage />} />
                   <Route path="/*" element={<PrivateApp />} />

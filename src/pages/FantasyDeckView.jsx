@@ -34,7 +34,7 @@ const TYPE_ICONS = {
   Instants: LightningIcon, Sorceries: FlameIcon, Artifacts: ListIcon, Enchantments: StarIcon, Lands: ImageIcon,
 }
 
-function TopBar({ user, onBack, builderId, onCopy, copying, copyDone }) {
+function TopBar({ user, onBack, builderId, onCopy, copying, copyDone, onTune }) {
   const { pathname, search } = useLocation()
   const classic = new URLSearchParams(search)
   classic.delete('style')
@@ -56,6 +56,10 @@ function TopBar({ user, onBack, builderId, onCopy, copying, copyDone }) {
         {onCopy && <button className={styles.outline} onClick={onCopy} disabled={copying || copyDone}>
           {copyDone ? <CheckIcon /> : <CopyIcon />}
           {copyDone ? 'Added' : copying ? 'Copying…' : <>Copy<span> to my builder</span></>}
+        </button>}
+        {onTune && <button className={styles.outline} onClick={onTune}
+          aria-label="Tune a copy: preview swaps from your collection, saved as your own private copy">
+          Tune<span> a copy</span>
         </button>}
       </div>
     </header>
