@@ -3,8 +3,8 @@
 // Auto-fill is a fixed sequence of phases, and — this is what makes a real
 // percentage possible rather than a spinner with a number glued to it — WHICH
 // phases will run is known before the run starts. The engine pass is lab-mode
-// only, the combo pass is decided by the target bracket, the Game Changer
-// top-up only happens at Bracket 4, and basics only when slots remain.
+// only, the combo pass is decided by the target bracket, the two-card combo
+// check runs for Bracket 1–3 targets, and basics only when slots remain.
 //
 // Weights are round-trip counts, not guesses at seconds. Auto-fill is entirely
 // network-bound (the local planning is microseconds against ~200ms per call),
@@ -28,7 +28,7 @@ export const PHASE = {
   fill:    'fill',
   engine:  'engine',
   combo:   'combo',
-  gc:      'gc',
+  verify:  'verify',
   basics:  'basics',
 }
 
@@ -36,7 +36,7 @@ const PHASE_LABELS = {
   fill:   'Choosing cards and resolving printings',
   engine: 'Covering what your commander needs',
   combo:  'Completing combos',
-  gc:     'Topping up Game Changers',
+  verify: 'Checking for two-card combos',
   basics: 'Adding basic lands',
 }
 
@@ -60,8 +60,7 @@ export function phaseLabel(id) {
 export function planAutoFillPhases({
   enginePass = false,
   comboPassTarget = 0,
-  targetBracket = null,
-  hasGameChangers = false,
+  comboCheck = false,
   basicsExpected = true,
 } = {}) {
   const phases = [{ id: PHASE.fill, units: ADD_UNITS }]
@@ -69,9 +68,10 @@ export function planAutoFillPhases({
   if (comboPassTarget > 0) {
     phases.push({ id: PHASE.combo, units: COMBO_FETCH_UNITS + ADD_UNITS + CUT_UNITS })
   }
-  if (targetBracket === 4 && hasGameChangers) {
-    phases.push({ id: PHASE.gc, units: ADD_UNITS + CUT_UNITS })
-  }
+  // One combo lookup on the finished list, plus a delete if it has to drop a
+  // piece. Weighted for the delete even though it usually doesn't happen —
+  // over-including is the cheap direction (see basicsExpected above).
+  if (comboCheck) phases.push({ id: PHASE.verify, units: COMBO_FETCH_UNITS + CUT_UNITS })
   if (basicsExpected) phases.push({ id: PHASE.basics, units: 1 })
   return phases
 }

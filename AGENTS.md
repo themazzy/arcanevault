@@ -389,7 +389,7 @@ A linked collection deck navigates to `/builder/<linked_builder_id>` rather than
 - **EDHREC** needs no proxy: `json.edhrec.com/pages/` sends `Access-Control-Allow-Origin: *` and is fetched directly in all environments.
 - **Recommendation metadata** (images, rules text, print identity, legalities) comes from the `get_recommendation_card_metadata(text[])` Supabase RPC, not Scryfall's card API. Rankings still come from EDHREC/Recommander. `oracle_cards` stores legalities once per `oracle_id` and is refreshed weekly by `scripts/sync-oracle-cards.mjs` from Scryfall's bulk export.
 - **Deck URL imports** (Archidekt, Moxfield, Goldfish) go through the Cloudflare Worker at `deckloom.app/api/import/<source>/<id>` in all environments (strict source/id validation in `cloudflare/og-worker/worker.js`). Archidekt and Moxfield work; **MTGGoldfish blocks server-side fetches** with a Cloudflare JS challenge — its import fails with a message steering users to paste the decklist.
-- **Commander Spellbook combos**: dev uses the `/api/combos` Vite proxy (the only proxy left in `vite.config.js`); prod uses the `combo-proxy` Supabase Edge Function.
+- **Commander Spellbook combos**: dev uses the `/api/combos` Vite proxy (the only proxy left in `vite.config.js`); prod uses the `deckloom-og` Worker's `POST /api/combos` (the `combo-proxy` Edge Function was undeployed 2026-12-14).
 
 ---
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { runComboPass, runGameChangerPass, runEnginePass } from './buildAssistantPasses'
+import { runComboPass, runEnginePass } from './buildAssistantPasses'
 
 // Spellbook-shaped almost-combo row.
 const rawCombo = (id, useNames, identity = 'r') => ({
@@ -130,129 +130,6 @@ describe('runComboPass', () => {
   })
 })
 
-describe('runGameChangerPass', () => {
-  const gcNames = new Set(['rhystic study', 'smothering tithe', 'the one ring', 'fierce guardianship'])
-  const deckWith = names => [
-    { id: 'cmd', name: 'Cmd', qty: 1, is_commander: true },
-    ...names.map((n, i) => ({ id: `d${i}`, name: n, qty: 1 })),
-  ]
-  const roles = [
-    {
-      role: 'Ramp',
-      ownedCandidates: [
-        { name: 'Smothering Tithe', edhrecInclusion: 40 },
-        { name: 'The One Ring', edhrecInclusion: 60 },
-        { name: 'Sol Ring', edhrecInclusion: 90 }, // not a GC — never picked
-      ],
-    },
-  ]
-
-  it('tops up to the 4-GC floor from owned candidates, best inclusion first, capped to maxAdd', async () => {
-    const addCards = vi.fn(async items => ({ rows: items.map((it, i) => ({ id: `g${i}`, name: it.name })) }))
-    const out = await runGameChangerPass({
-      populated: deckWith(['Rhystic Study', 'Fierce Guardianship']), // 2 GCs in deck → need 2
-      maxAdd: 1,
-      targetBracket: 4,
-      source: 'owned',
-      gameChangerNames: gcNames,
-      roles,
-      addCards,
-    })
-    expect(out.gcRows.map(r => r.name)).toEqual(['The One Ring']) // capped to 1, highest inclusion
-  })
-
-  // This pass used to exempt owned Game Changers from the budget ("you already
-  // have it"), which made it the one auto-fill pass that could put a card over
-  // the user's per-card cap into the deck — and a Game Changer is the most
-  // expensive kind of card there is, so the exemption was worth tens of euros a
-  // slot. The cap is a hard limit on every pool now.
-  it('budget-gates OWNED GCs too, and comes up short rather than going over', async () => {
-    const addCards = vi.fn(async items => ({ rows: items.map((it, i) => ({ id: `g${i}`, name: it.name })) }))
-    const out = await runGameChangerPass({
-      populated: deckWith([]), // no GCs → need 4
-      maxAdd: 4,
-      targetBracket: 4,
-      source: 'owned',
-      gameChangerNames: gcNames,
-      roles,
-      passesBudget: name => name !== 'The One Ring',
-      addCards,
-    })
-    expect(out.gcRows.map(r => r.name)).toEqual(['Smothering Tithe'])
-  })
-
-  it('adds no owned GC at all when every one is over the cap', async () => {
-    const addCards = vi.fn()
-    const out = await runGameChangerPass({
-      populated: deckWith([]),
-      maxAdd: 4,
-      targetBracket: 4,
-      source: 'owned',
-      gameChangerNames: gcNames,
-      roles,
-      passesBudget: () => false,
-      addCards,
-    })
-    expect(out.gcRows).toEqual([])
-    expect(addCards).not.toHaveBeenCalled()
-  })
-
-  it('budget-gates suggestion GCs on the recommended source', async () => {
-    const addCards = vi.fn(async items => ({ rows: items.map((it, i) => ({ id: `g${i}`, name: it.name })) }))
-    const out = await runGameChangerPass({
-      populated: deckWith([]),
-      maxAdd: 4,
-      targetBracket: 4,
-      source: 'recommended',
-      gameChangerNames: gcNames,
-      roles: [{ role: 'Draw', ownedCandidates: [] }],
-      upgradesFor: () => [
-        { name: 'Rhystic Study', edhrecInclusion: 70 },
-        { name: 'The One Ring', edhrecInclusion: 80 },
-      ],
-      passesBudget: name => name !== 'The One Ring', // over budget
-      addCards,
-    })
-    expect(out.gcRows.map(r => r.name)).toEqual(['Rhystic Study'])
-  })
-
-  it('never adds Permanent Fast Mana, and counts a Game Changer commander', async () => {
-    const addCards = vi.fn(async items => ({ rows: items.map((it, i) => ({ id: `g${i}`, name: it.name })) }))
-    const gc = new Set([...gcNames, 'ancient tomb', 'mana vault', 'griselbrand'])
-    const out = await runGameChangerPass({
-      // Commander Griselbrand + 2 GCs in the 99 → 3 counted → need 1.
-      populated: [
-        { name: 'Griselbrand', qty: 1, is_commander: true },
-        ...deckWith(['Rhystic Study', 'Fierce Guardianship']),
-      ],
-      maxAdd: 4,
-      targetBracket: 4,
-      source: 'owned',
-      gameChangerNames: gc,
-      roles: [{ role: 'Ramp', ownedCandidates: [
-        { name: 'Ancient Tomb', edhrecInclusion: 95 },
-        { name: 'Mana Vault', edhrecInclusion: 90 },
-        { name: 'Smothering Tithe', edhrecInclusion: 40 },
-      ] }],
-      addCards,
-    })
-    expect(out.gcRows.map(r => r.name)).toEqual(['Smothering Tithe'])
-  })
-
-  it('does nothing off-target, at the floor, or without room', async () => {
-    const addCards = vi.fn()
-    const base = { populated: deckWith([]), maxAdd: 4, gameChangerNames: gcNames, roles, addCards }
-    expect((await runGameChangerPass({ ...base, targetBracket: 3 })).gcRows).toEqual([])
-    expect((await runGameChangerPass({ ...base, targetBracket: 4, maxAdd: 0 })).gcRows).toEqual([])
-    const atFloor = deckWith(['Rhystic Study', 'Smothering Tithe', 'The One Ring', 'Fierce Guardianship'])
-    expect((await runGameChangerPass({ ...base, targetBracket: 4, populated: atFloor })).gcRows).toEqual([])
-    expect(addCards).not.toHaveBeenCalled()
-  })
-})
-
-// The `orderCombos` hook exists so the experimental assistant can prefer
-// "soft combos" (loops producing a resource) over loops that just end the game.
-// The shipped pass must be unaffected when the hook isn't supplied.
 describe('runComboPass — orderCombos hook', () => {
   const twoCombos = {
     almost: [
@@ -335,6 +212,28 @@ describe('runEnginePass', () => {
     })
     expect(out.added).toBe(2)
     expect(addCards.mock.calls[0][0].map(c => c.name)).toEqual(['Viscera Seer', 'Carrion Feeder'])
+  })
+
+  it('takes a card the moment passesBudget accepts it, so a caller can keep running totals', async () => {
+    // BuildAssistant counts bracket allowances inside passesBudget and adds a
+    // card's facts as soon as it answers true. That only works if every true
+    // answer is a pick and no card is asked about twice.
+    const asked = []
+    const accepted = []
+    const addCards = vi.fn(async () => ({ rows: [] }))
+    await runEnginePass({
+      populated: deck(50), fillIds: ['f0', 'f1'],
+      coverage: coverageShort(2), providersFor: () => providers,
+      passesBudget: name => {
+        asked.push(name)
+        const ok = accepted.length < 1 // one allowance left
+        if (ok) accepted.push(name)
+        return ok
+      },
+      isLandRow, analyzeCutFn: () => ({ recommended: [] }), addCards,
+    })
+    expect(new Set(asked).size).toBe(asked.length)
+    expect(addCards.mock.calls[0][0].map(c => c.name)).toEqual(accepted)
   })
 
   it('never cuts a card that is itself an engine provider', async () => {
