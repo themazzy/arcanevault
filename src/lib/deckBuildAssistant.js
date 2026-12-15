@@ -13,7 +13,7 @@
 import { getCardCategoryFromCard } from './cardCategory'
 import { getCardLegalityWarnings } from './deckLegality'
 import { isMassLandDenial, isExtraTurn, grantsMultipleExtraTurns } from './commanderBracket'
-import { isPermanentFastMana } from './commanderBracketRules'
+import { isPermanentFastMana, BRACKET_LIMITS } from './commanderBracketRules'
 import { cardNameMatchKeys, isGroupFolder } from './deckBuilderHelpers'
 import { isBasicLandName } from './basicLands'
 import {
@@ -250,9 +250,9 @@ export function faceTypeLine(sf, card) {
 // scanned, so a back-face Armageddon / extra-turn on an MDFC is caught. Returns
 // { label, level } (the bracket floor the card implies) or null.
 //
-// This is a per-card signal. It cannot see deck-wide caps (a fourth Game
-// Changer, a fourth Permanent Fast Mana) — the running-total check is a later
-// section of the December 2026 brackets work.
+// This is a per-card signal for the badges. It cannot see deck-wide caps (a
+// fourth Game Changer, a fourth Permanent Fast Mana); auto-fill uses the
+// running totals below for that.
 export function bracketFlagFor(name, sfCard, gameChangerNames) {
   const lower = String(name || '').toLowerCase()
   if (gameChangerNames && (gameChangerNames.has(lower) || gameChangerNames.has(lower.split('//')[0].trim()))) {
@@ -266,6 +266,139 @@ export function bracketFlagFor(name, sfCard, gameChangerNames) {
   if (oracle && grantsMultipleExtraTurns(oracle)) return { label: 'Extra turns', level: 4 }
   if (oracle && isExtraTurn(oracle)) return { label: 'Extra turn', level: 2 }
   return null
+}
+
+// ── Deck-wide bracket allowance ──────────────────────────────────────────────
+// bracketFlagFor answers "does this card raise the bracket on its own"; the
+// December 2026 caps are deck totals, so auto-fill also needs "does this card
+// fit what the deck (and the picks already made this run) have left". A fourth
+// Game Changer is fine for High-Power and not for Clash, a fourth Permanent Fast
+// Mana is not fine for High-Power, and a second extra-turn card is what makes
+// "multiple extra turns".
+
+// The facts about one card that count against a bracket target. Game Changers
+// match by name (front face too); the rest need Oracle text, so an unowned
+// upgrade with no text only counts as a Game Changer — the same limit
+// bracketFlagFor has.
+export function bracketFactsFor(name, sfCard, gameChangerNames) {
+  const lower = String(name || '').toLowerCase()
+  const gc = !!gameChangerNames && (gameChangerNames.has(lower) || gameChangerNames.has(lower.split('//')[0].trim()))
+  const oracle = faceOracleText(sfCard)
+  const extraTurn = !!oracle && isExtraTurn(oracle)
+  return {
+    gc,
+    pfm: gc && isPermanentFastMana(name),
+    mld: !!oracle && isMassLandDenial(oracle),
+    extraTurn,
+    multiTurn: extraTurn && grantsMultipleExtraTurns(oracle),
+  }
+}
+
+export const EMPTY_BRACKET_TOTALS = Object.freeze({ gc: 0, pfm: 0, mld: 0, extraTurns: 0, multiTurn: 0 })
+
+// Running totals from an analyzeBracket() result (the deck as it stands).
+export function bracketTotalsFromAnalysis(analysis) {
+  if (!analysis) return { ...EMPTY_BRACKET_TOTALS }
+  return {
+    gc: analysis.gameChangers?.length || 0,
+    pfm: analysis.permanentFastMana?.length || 0,
+    mld: analysis.massLandDenial?.length || 0,
+    extraTurns: analysis.extraTurns?.length || 0,
+    multiTurn: analysis.multiTurnCards?.length || 0,
+  }
+}
+
+export function addBracketFacts(totals, facts) {
+  if (!facts) return totals
+  return {
+    gc: totals.gc + (facts.gc ? 1 : 0),
+    pfm: totals.pfm + (facts.pfm ? 1 : 0),
+    mld: totals.mld + (facts.mld ? 1 : 0),
+    extraTurns: totals.extraTurns + (facts.extraTurn ? 1 : 0),
+    multiTurn: totals.multiTurn + (facts.multiTurn ? 1 : 0),
+  }
+}
+
+// Would adding a card with `facts` to a deck at `totals` break `target`? Only
+// the allowances this card spends are checked: a deck already over its Game
+// Changer cap must still be able to take a plain Forest, and fixing that breach
+// is the owner's call, not auto-fill's. Bracket 1 takes no extra turns at all,
+// matching bracketFlagFor's level-2 extra-turn flag.
+export function breachesBracketTarget(target, totals, facts) {
+  if (target == null || !facts) return false
+  const lim = BRACKET_LIMITS[target]
+  if (!lim) return false
+  const t = totals || EMPTY_BRACKET_TOTALS
+  if (facts.gc && t.gc + 1 > lim.gc) return true
+  if (facts.pfm && t.pfm + 1 > lim.pfm) return true
+  if (facts.mld && !lim.massLandDenial) return true
+  if (facts.extraTurn) {
+    if (target <= 1) return true
+    if (!lim.multipleExtraTurns && (facts.multiTurn || t.multiTurn > 0 || t.extraTurns + 1 >= 2)) return true
+  }
+  return false
+}
+
+// Can every card in `factsList` be added, in order, without any of them
+// breaching `target`? For a package that only makes sense whole (a combo's
+// missing pieces), where checking each piece alone would let two Game
+// Changers through a one-slot allowance.
+export function fitsBracketTotals(target, totals, factsList = []) {
+  let t = totals || EMPTY_BRACKET_TOTALS
+  for (const facts of factsList) {
+    if (breachesBracketTarget(target, t, facts)) return false
+    t = addBracketFacts(t, facts)
+  }
+  return true
+}
+
+// Two-card combos a finished Auto Build must not keep for a Bracket 1–3
+// target. `included` is Commander Spellbook's completed-combo list for the
+// final deck; `removable` maps a card name to the deck row id THIS run added
+// (the user's own cards and the commander are never removable). For each pair,
+// one added piece is dropped, preferring a card that sits in several pairs so
+// one removal breaks them all. A pair made only of cards the deck already had
+// is returned in `kept`: breaking it would mean removing the owner's own card.
+export function planTwoCardComboDrops({ included = [], removable = new Map() } = {}) {
+  const keyOf = name => cardNameMatchKeys(name)[0] || ''
+  const removableByKey = new Map()
+  for (const [name, id] of removable) {
+    for (const k of cardNameMatchKeys(name)) if (!removableByKey.has(k)) removableByKey.set(k, { name, id })
+  }
+  const lookup = name => {
+    for (const k of cardNameMatchKeys(name)) if (removableByKey.has(k)) return removableByKey.get(k)
+    return null
+  }
+  const pairs = []
+  const seen = new Set()
+  for (const combo of included || []) {
+    const names = (combo?.uses || [])
+      .map(u => u?.card?.name || u?.template?.name || '')
+      .filter(Boolean)
+    if (names.length !== 2) continue
+    const pairKey = names.map(keyOf).sort().join('|')
+    if (seen.has(pairKey)) continue
+    seen.add(pairKey)
+    pairs.push(names)
+  }
+  const pairCount = new Map()
+  for (const names of pairs) for (const n of names) pairCount.set(keyOf(n), (pairCount.get(keyOf(n)) || 0) + 1)
+
+  const dropped = new Map() // key → { name, id }
+  const kept = []
+  for (const names of pairs) {
+    if (names.some(n => dropped.has(keyOf(n)))) continue
+    const options = names.map(lookup).filter(Boolean)
+    if (!options.length) { kept.push(names); continue }
+    options.sort((a, b) => (pairCount.get(keyOf(b.name)) || 0) - (pairCount.get(keyOf(a.name)) || 0))
+    const pick = options[0]
+    dropped.set(keyOf(pick.name), pick)
+  }
+  return {
+    dropIds: [...dropped.values()].map(d => d.id),
+    droppedNames: [...dropped.values()].map(d => d.name),
+    kept,
+  }
 }
 
 // ── Budget cap ────────────────────────────────────────────────────────────────
@@ -1388,6 +1521,11 @@ export function planComboCompletion({
   deckNameKeys = new Set(),
   passesBudget = () => true,
   maxPieces = Infinity,
+  // (newPieceNames, acceptedPieceNames) => bool — whether the deck's bracket
+  // allowances still fit this combo's missing pieces on top of those already
+  // accepted. Checked per combo, so a combo needing two Game Changers is
+  // skipped whole rather than half-added.
+  fitsBracket = () => true,
 } = {}) {
   const target = comboTargetForBracket(targetBracket)
   if (target <= 0) return { pieces: [], combosCompleted: 0, protectedNames: new Set() }
@@ -1410,6 +1548,7 @@ export function planComboCompletion({
       return !seen.has(key) && !addedNames.has(key) && !deckNameKeys.has(key)
     })
     if (pieces.length + newPieces.length > maxPieces) continue // wouldn't fit the deck
+    if (!fitsBracket(newPieces.map(m => m.name), pieces.map(p => p.name))) continue
     for (const m of newPieces) {
       seen.add(m.name.toLowerCase())
       pieces.push({ name: m.name, owned: m.owned })

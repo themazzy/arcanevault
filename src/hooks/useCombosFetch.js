@@ -16,7 +16,7 @@ import { lookupCombos } from '../lib/comboLookup'
  * The request itself goes through `lookupCombos` (src/lib/comboLookup.js):
  * the Vite proxy in dev, the Cloudflare Worker in production.
  */
-export function useCombosFetch({ commanderCard, deckCards, accessToken }) {
+export function useCombosFetch({ commanderCard, deckCards }) {
   const [included, setIncluded] = useState([])
   const [almost,   setAlmost]   = useState([])
   const [loading,  setLoading]  = useState(false)
@@ -54,7 +54,7 @@ export function useCombosFetch({ commanderCard, deckCards, accessToken }) {
           .filter(dc => !dc.is_commander && normalizeBoard(dc.board) === 'main')
           .map(dc => ({ card: dc.name })),
       }
-      const data = await lookupCombos(body, { accessToken })
+      const data = await lookupCombos(body)
       const r = data.results || {}
       const inc = r.included || []
       const alm = [...(r.almostIncluded || []), ...(r.almostIncludedByAddingColors || [])]
@@ -68,7 +68,7 @@ export function useCombosFetch({ commanderCard, deckCards, accessToken }) {
       setLoading(false)
       return null
     }
-  }, [loading, commanderCard, deckCards, accessToken])
+  }, [loading, commanderCard, deckCards])
 
   return { fetched, loading, included, almost, sectionsOpen, toggleSection, fetchCombos }
 }

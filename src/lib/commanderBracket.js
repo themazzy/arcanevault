@@ -383,6 +383,7 @@ export function analyzeBracket({ cards, gameChangerNames = GAME_CHANGER_SET, com
     permanentFastMana,
     massLandDenial,
     extraTurns,
+    multiTurnCards,
     tutors,
     fastMana,
     twoCardCombos,

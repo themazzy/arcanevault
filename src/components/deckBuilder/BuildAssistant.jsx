@@ -34,6 +34,12 @@ import {
   combineTemplateDeltas,
   applyTemplateAdjustments,
   bracketFlagFor,
+  bracketFactsFor,
+  bracketTotalsFromAnalysis,
+  addBracketFacts,
+  breachesBracketTarget,
+  fitsBracketTotals,
+  planTwoCardComboDrops,
   comboFitsBracket,
   comboInColorIdentity,
   mapAlmostCombos,
@@ -51,7 +57,6 @@ import {
   describeAutoFillShortfall,
   isBasicLandName,
   analyzeCut,
-  spendableSlotsAfterLands,
   attachRecommenderUpgrades,
   selectUpgrades,
   rankOverallRecommendations,
@@ -75,7 +80,7 @@ import {
 import { cardNameMatchKeys, countDeckCards } from '../../lib/deckBuilderHelpers'
 import { toAutomaticDeckPrintingRequest, toAutomaticDeckPrintingRequests } from '../../lib/deckPrintingResolution'
 import { isOfflineError } from '../../lib/networkUtils'
-import { runComboPass as comboPassCore, runGameChangerPass as gcPassCore, runEnginePass as enginePassCore } from '../../lib/buildAssistantPasses'
+import { runComboPass as comboPassCore, runEnginePass as enginePassCore } from '../../lib/buildAssistantPasses'
 import { buildCutBench, deckCardToCutCandidate } from '../../lib/cutBench'
 import {
   EXPERIMENTAL_DEFAULTS,
@@ -565,7 +570,7 @@ function MenuOption({ active, onClick, children, desc }) {
 // needs — enabler targets, type floors, top-end allowance, the draw sub-curve
 // share — is derived per commander from that commander's EDHREC page, so the
 // settings that used to be knobs tune themselves and stay hidden.
-export function BuildAssistant({ userId, commander, deckCards = [], accessToken, experimental = false, rulebreakers = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onClose }) {
+export function BuildAssistant({ userId, commander, deckCards = [], experimental = false, rulebreakers = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onClose }) {
   const [loading, setLoading] = useState(true)
   // True between the EDHREC plan landing and the Recommander merge resolving —
   // the second of the two waves that used to reshuffle the grids mid-view.
@@ -643,7 +648,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
 
   // Commander Spellbook combo lookup (shared hook). Drives an accurate bracket
   // estimate + the "combos you're close to" panel on the summary step.
-  const combos = useCombosFetch({ commanderCard: commander, deckCards, accessToken })
+  const combos = useCombosFetch({ commanderCard: commander, deckCards })
 
   const hasCommander = !!commander?.name
 
@@ -1271,6 +1276,44 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
     return analyzeBracket({ cards, gameChangerNames: gameChangers, comboCardLists })
   }, [deckCards, sfMap, gameChangers, comboCardLists])
 
+  // What the deck already spends of each bracket allowance — the starting point
+  // for the deck-wide caps auto-fill applies (breachesBracketTarget). Commanders
+  // count: a Game Changer in the command zone uses a slot like any other.
+  const bracketTotals = useMemo(() => bracketTotalsFromAnalysis(deckBracket), [deckBracket])
+  // Bracket facts per candidate, cached by name for the life of one Game
+  // Changer list. The exclude gate below runs for every candidate against every
+  // pick made so far, so recomputing the Oracle-text tests each time would be
+  // the dominant cost of a fill.
+  const factsOf = useMemo(() => {
+    const cache = new Map()
+    return cand => {
+      const key = `${String(cand?.name || '').toLowerCase()}|${cand?.sfCard ? 1 : 0}`
+      let facts = cache.get(key)
+      if (!facts) {
+        facts = bracketFactsFor(cand?.name, cand?.sfCard, gameChangers)
+        cache.set(key, facts)
+      }
+      return facts
+    }
+  }, [gameChangers])
+  // Running totals over a planAutoFill run's picks. planAutoFill appends to one
+  // array, so only the new tail is added each call; a different array (a new
+  // run) starts over from the deck's own totals.
+  const pickTotalsRef = useRef({ picks: null, counted: 0, base: null, totals: null })
+  const totalsWithPicks = useCallback(picks => {
+    if (!picks?.length) return bracketTotals
+    const memo = pickTotalsRef.current
+    if (memo.picks !== picks || memo.base !== bracketTotals || memo.counted > picks.length) {
+      memo.picks = picks
+      memo.base = bracketTotals
+      memo.counted = 0
+      memo.totals = bracketTotals
+    }
+    for (let i = memo.counted; i < picks.length; i++) memo.totals = addBracketFacts(memo.totals, factsOf(picks[i]?.cand))
+    memo.counted = picks.length
+    return memo.totals
+  }, [bracketTotals, factsOf])
+
   const overTarget = targetBracket != null && deckBracket && deckBracket.bracket > targetBracket
 
   // Combos you're close to completing (1-2 missing pieces), owned-missing first.
@@ -1505,14 +1548,14 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
   const autoFillExclude = useCallback((cand, info) => {
     if (!cand?.name || isAdded(cand.name)) return true
     if (!passesBudget(cand.name, cand.sfCard)) return true
-    if (targetBracket != null) {
-      const flag = bracketFlagFor(cand.name, cand.sfCard, gameChangers)
-      if (flag && flag.level > targetBracket) return true
-    }
+    // Deck-wide, not per card: the deck plus this run's picks plus the
+    // candidate must stay inside the target's Game Changer, Permanent Fast
+    // Mana, extra-turn and land-denial allowances.
+    if (targetBracket != null && breachesBracketTarget(targetBracket, totalsWithPicks(info?.picks), factsOf(cand))) return true
     if (expExclude && expExclude(cand, info)) return true
     return false
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addedNames, deckNames, passesBudget, targetBracket, gameChangers, expExclude])
+  }, [addedNames, deckNames, passesBudget, targetBracket, totalsWithPicks, factsOf, expExclude])
 
   // ── Cut to 100 ──────────────────────────────────────────────────────────────
   // The best card for each role that is available and NOT in the deck — the
@@ -1783,6 +1826,9 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
   // after the deck is populated (see runComboPass), not injected up front, so
   // this doesn't depend on the pre-fill deck already being close to a combo.
   const comboPassTarget = comboTargetForBracket(targetBracket)
+  // Bracket 1–3 bar two-card combos, so a targeted build there checks its
+  // finished list once (finishAutoFill).
+  const verifyCombos = targetBracket != null && targetBracket <= 3
 
   // Final auto-fill pick list: just the chosen source's role/land picks
   // (already capped to the deck's open slots by planAutoFill). Combo completion
@@ -1846,21 +1892,17 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
         owned: autoFillSource === 'owned',
         upgradesFor,
         isOverBudget: cand => !passesBudget(cand.name, cand.sfCard),
-        isOverBracket: cand => {
-          if (targetBracket == null) return false
-          const flag = bracketFlagFor(cand.name, cand.sfCard, gameChangers)
-          return !!flag && flag.level > targetBracket
-        },
+        isOverBracket: cand => targetBracket != null
+          && breachesBracketTarget(targetBracket, bracketTotals, factsOf(cand)),
         budgetLabel: maxPrice != null ? `≤ ${formatPrice(maxPrice, price_source)}` : null,
         bracketLabel: targetBracket != null ? `Bracket ${targetBracket}` : null,
       }),
     }
   }, [plan, autoFillProjection, autoFillSource, upgradesFor,
-      passesBudget, targetBracket, gameChangers, maxPrice, price_source])
+      passesBudget, targetBracket, bracketTotals, factsOf, maxPrice, price_source])
 
   // A deck row that plays as a land (sfMap metadata first, row's own type_line
-  // as fallback) — shared by the combo pass's cuttable filter and the GC
-  // top-up's land accounting.
+  // as fallback) — used by the combo and engine passes' land accounting.
   const isLandRow = d => (sfMap?.[d?.scryfall_id]?.type_line || d?.type_line || '').toLowerCase().includes('land')
   // Role shown for a search result. Must apply the same draw-quality demotion the
   // progress bar does: without it the search labelled Faithless Looting "Draw",
@@ -1887,6 +1929,18 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
   // injects the component's live filters/handlers and folds the returned rows
   // into the session "added" set. All decision logic lives in the lib, where
   // it's unit-tested.
+  // A plan candidate by card name, for the Oracle text a pass needs when all it
+  // holds is a name (Spellbook combo pieces, rows not yet in sfMap).
+  function candidateByName(name) {
+    const keys = cardNameMatchKeys(name)
+    for (const role of plan?.roles || []) {
+      for (const c of [...(role.ownedCandidates || []), ...(role.upgrades || [])]) {
+        if (cardNameMatchKeys(c?.name).some(k => keys.includes(k))) return c
+      }
+    }
+    return null
+  }
+
   async function runComboPass(populated, fillIds) {
     const pass = await comboPassCore({
       populated,
@@ -1902,6 +1956,19 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
       isLandRow,
       fetchCombos: combos.fetchCombos,
       passesBudget: name => passesBudget(name, null),
+      // The fill's own rows already spend allowances; a combo's missing pieces
+      // must fit what is left, all of them together.
+      fitsBracket: (newNames, acceptedNames) => {
+        if (targetBracket == null) return true
+        let totals = bracketTotals
+        const deckIds = new Set((deckCards || []).map(d => d?.id))
+        for (const row of populated) {
+          if (deckIds.has(row?.id)) continue
+          totals = addBracketFacts(totals, factsOf({ name: row?.name, sfCard: sfMap?.[row?.scryfall_id] || candidateByName(row?.name)?.sfCard }))
+        }
+        for (const name of acceptedNames) totals = addBracketFacts(totals, factsOf(candidateByName(name) || { name }))
+        return fitsBracketTotals(targetBracket, totals, newNames.map(name => factsOf(candidateByName(name) || { name })))
+      },
       analyzeCutFn: runCutAnalysis,
       addCards: onAddCards,
       removeCards: onRemoveCards,
@@ -1991,24 +2058,6 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
     return pass
   }
 
-  // Post-fill Game Changer top-up (Bracket 4 only) — see runGameChangerPass in
-  // buildAssistantPasses.js. Same thin-binding pattern as runComboPass above.
-  async function runGameChangerPass(populated, maxAdd) {
-    const pass = await gcPassCore({
-      populated,
-      maxAdd,
-      targetBracket,
-      source: autoFillSource,
-      gameChangerNames: gameChangers,
-      roles: plan?.roles || [],
-      upgradesFor,
-      passesBudget: name => passesBudget(name, null),
-      addCards: onAddCards,
-    })
-    markAdded(pass.gcRows)
-    return pass
-  }
-
   // Auto-fill completes the whole build in one go: role picks, nonbasic lands,
   // an optional post-fill combo pass, then the pip/Karsten-weighted basics — and
   // lands on the summary step so the result (composition, buy list, trim) is
@@ -2049,7 +2098,6 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
     let combosCompleted = 0
     let comboAdded = 0
     let cutCount = 0
-    let gcAdded = 0
 
     // Combo pass runs before basics so completed-combo pieces take real slots and
     // basics top up whatever's left. Bulk path only (needs the fill row ids to
@@ -2077,26 +2125,49 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
       }
     }
 
-    // Game Changer top-up (Bracket 4 target): fill the shortfall to the 4-GC
-    // floor from the commander's recommended pool — but only into slots the
-    // basics top-up doesn't need, so it never shrinks the manabase below its
-    // (already B4-floored) land target.
-    if (targetBracket === 4 && gameChangers && typeof onAddCards === 'function' && (addedCardIds?.length)) {
-      const postFill = [...deckCards, ...effectiveRows]
-      const openForGC = spendableSlotsAfterLands({
-        openSlots: Math.max(0, (plan?.deckSize || 100) - (totalCards + effectiveAdded)),
-        currentLands: countDeckCards(postFill.filter(d => !d?.is_commander && isLandRow(d))),
-        landTarget: landsTarget,
-      })
-      emitProgress(progressRef.current?.beginPhase(PHASE.gc))
-      const gcPass = await runGameChangerPass(postFill, openForGC)
-      emitProgress(progressRef.current?.completePhase())
-      if (gcPass.gcRows.length) {
-        gcAdded = gcPass.gcRows.length
-        effectiveRows = [...effectiveRows, ...gcPass.gcRows]
-        effectiveAdded += gcPass.gcRows.length
-        effectiveAddedIds = [...effectiveAddedIds, ...gcPass.gcRows.map(r => r.id).filter(Boolean)]
+    // Two-card combo check (Bracket 1–3 targets). The fill picks cards one at a
+    // time and the combo pass only completes long chains, so neither can see a
+    // pair the build assembled by accident — Thassa's Oracle next to a
+    // Demonic Consultation it pulled in for card selection. One lookup on the
+    // finished list; for every two-card combo, drop a piece THIS run added so
+    // the slot goes back to the basics. The owner's own cards are never
+    // removed: a pair they already had is left for the bracket badge to show.
+    // Runs before basics so dropped slots are refilled.
+    let comboDropped = []
+    let comboCheck = null
+    let verifiedCombos = null
+    if (verifyCombos && typeof onAddCards === 'function') {
+      emitProgress(progressRef.current?.beginPhase(PHASE.verify))
+      const final = [...deckCards, ...effectiveRows]
+      const res = await combos.fetchCombos(final).catch(() => null)
+      if (!res) {
+        comboCheck = 'failed'
+      } else {
+        comboCheck = 'ok'
+        verifiedCombos = res
+        const addedIdSet = new Set(effectiveAddedIds)
+        const removable = new Map()
+        for (const row of effectiveRows) {
+          if (row?.id && addedIdSet.has(row.id) && !row.is_commander && row.name) removable.set(row.name, row.id)
+        }
+        const drops = planTwoCardComboDrops({ included: res.included, removable })
+        if (drops.dropIds.length && typeof onRemoveCards === 'function') {
+          let removedIds = drops.dropIds
+          try {
+            const removed = await onRemoveCards(drops.dropIds)
+            if (Array.isArray(removed)) removedIds = removed
+          } catch { removedIds = [] }
+          const removedSet = new Set(removedIds)
+          comboDropped = effectiveRows.filter(r => removedSet.has(r.id)).map(r => r.name)
+          if (removedSet.size) {
+            effectiveRows = effectiveRows.filter(r => !removedSet.has(r.id))
+            effectiveAdded -= removedSet.size
+            effectiveAddedIds = effectiveAddedIds.filter(id => !removedSet.has(id))
+            verifiedCombos = null // the list changed; refresh below
+          }
+        }
       }
+      emitProgress(progressRef.current?.completePhase())
     }
 
     let basics = 0
@@ -2128,12 +2199,14 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
     // on the pre-completion deck (to find pieces to add), so without this the
     // summary's combo panel shows the completed combos as still-incomplete until
     // the assistant is reopened. Basics don't form combos, so they're omitted.
-    combos.fetchCombos([...deckCards, ...effectiveRows]).catch(() => {})
+    // A check above that removed nothing already ran on exactly this list.
+    if (!verifiedCombos) combos.fetchCombos([...deckCards, ...effectiveRows]).catch(() => {})
     emitProgress(progressRef.current?.finish())
     setAutoFillResult({
       added: effectiveAdded, basics, left,
       addedCardIds: effectiveAddedIds, basicCounts,
-      combosCompleted, comboAdded, cutCount, gcAdded, engineAdded,
+      combosCompleted, comboAdded, cutCount, engineAdded,
+      comboDropped, comboCheck,
       skippedNames,
     })
     setStepIndex(steps.length - 1)
@@ -2150,8 +2223,7 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
       progressRef.current = createAutoFillProgress(planAutoFillPhases({
         enginePass: !!activeCfg.enginePass,
         comboPassTarget,
-        targetBracket,
-        hasGameChangers: !!gameChangers,
+        comboCheck: verifyCombos,
         basicsExpected: (plan?.deckSize || 100) > totalCards + picks.length,
       }))
       setAutoFilling({ total: picks.length, bulk: true })
@@ -3757,9 +3829,17 @@ export function BuildAssistant({ userId, commander, deckCards = [], accessToken,
                     </div>
                   )}
 
-                  {autoFillResult.gcAdded > 0 && (
+                  {autoFillResult.comboDropped?.length > 0 && (
                     <div className={styles.afResultDetail}>
-                      Added {autoFillResult.gcAdded} Game Changer{autoFillResult.gcAdded === 1 ? '' : 's'} to reach the Bracket 4 floor.
+                      Removed {autoFillResult.comboDropped.join(', ')}: with another card in the deck
+                      {autoFillResult.comboDropped.length === 1 ? ' it made' : ' they made'} a two-card combo, which
+                      Bracket {targetBracket} doesn’t allow.
+                    </div>
+                  )}
+                  {autoFillResult.comboCheck === 'failed' && (
+                    <div className={styles.afShortfall}>
+                      <WarningIcon size={12} /> Couldn’t check the finished deck for two-card combos
+                      (Commander Spellbook didn’t answer). Open the Combos tab to check it.
                     </div>
                   )}
                   {/* Cards the run couldn't resolve a printing for. Without this

@@ -13,9 +13,8 @@ import {
   comboTargetForBracket,
   spendableSlotsAfterLands,
 } from './deckBuildAssistant'
-import { isPermanentFastMana } from './commanderBracketRules'
 
-// Both passes run BEFORE the basics top-up, so the slots the manabase still
+// The combo and engine passes run BEFORE the basics top-up, so the slots the manabase still
 // needs are open and look spendable. Counting them as free is how a build ends
 // under its land target. Callers pass the deck's land target and its current
 // land count; omit them and this collapses to the old `deckSize − populated`.
@@ -49,6 +48,9 @@ function openNonlandSlots({ deckSize, populatedCount, currentLands, landTarget }
  * @param {Function} args.isLandRow      (deckRow) => bool
  * @param {Function} args.fetchCombos    async (deck) => { almost } | null
  * @param {Function} args.passesBudget   (name) => bool
+ * @param {Function} [args.fitsBracket]  (newPieceNames, acceptedNames) => bool —
+ *                                       deck-wide bracket allowances (see
+ *                                       planComboCompletion)
  * @param {Function} args.analyzeCutFn   ({ deckCards, totalCards, lockedIds }) => cut analysis
  * @param {Function} args.addCards       async (items) => { rows }
  * @param {Function} [args.removeCards]  async (ids) => removed ids | void
@@ -68,6 +70,7 @@ export async function runComboPass({
   isLandRow = () => false,
   fetchCombos,
   passesBudget = () => true,
+  fitsBracket = () => true,
   analyzeCutFn,
   addCards,
   removeCards,
@@ -117,6 +120,7 @@ export async function runComboPass({
       source,
       deckNameKeys: deckKeys,
       passesBudget,
+      fitsBracket,
       maxPieces,
     })
     // Plan uncapped, then re-plan capped to the room if it wouldn't fit. Fewer
@@ -166,94 +170,6 @@ export async function runComboPass({
       comboRows = addRes?.rows || []
     } catch { /* parent surfaces errors */ }
     return { comboRows, cutIds, combosCompleted }
-  } catch {
-    return empty
-  }
-}
-
-/**
- * Post-fill Game Changer top-up (Bracket 4 only). The estimator floors a deck
- * at Bracket 4 once it runs 4+ Game Changers, so a "target 4" build that landed
- * fewer would still read Bracket 3. It never adds Permanent Fast Mana: B4 caps
- * that subset at three, and this pass cannot see the rest of the deck's fast
- * mana well enough to spend that allowance. (December 2026 made the top-up
- * optional in spirit — B4 needs no Game Changers at all — and the Auto Build
- * section of that work removes it.) Adds the shortfall from the commander's OWN
- * recommended pool (owned candidates first, then suggestion upgrades) — so the
- * picks stay on-theme and in color — capped to `maxAdd` slots the caller has
- * already reserved away from the basics top-up. Source-aware: 'owned' only
- * pulls owned Game Changers; 'recommended' reaches for suggestions too.
- *
- * The budget cap gates BOTH pools. Owned Game Changers used to be exempt ("you
- * already have it, it costs you nothing"), and that made this the one pass that
- * could put a card over the user's per-card limit into the deck — the worst
- * possible place for the exemption to live, since a Game Changer is by
- * definition one of the most expensive cards in the format. It also disagreed
- * with every other surface in the assistant: the tile grids, planAutoFill and
- * planComboCompletion all apply the cap to owned cards, because the cap is a
- * statement about what a card is worth, not about which shelf it sits on.
- *
- * @returns {Promise<{gcRows: Array}>} best-effort — empty on any failure.
- */
-export async function runGameChangerPass({
-  populated = [],
-  maxAdd = 0,
-  targetBracket = null,
-  source = 'owned',
-  gameChangerNames = null,
-  roles = [],
-  upgradesFor = () => [],
-  passesBudget = () => true,
-  addCards,
-} = {}) {
-  const empty = { gcRows: [] }
-  if (targetBracket !== 4 || !gameChangerNames || maxAdd <= 0 || typeof addCards !== 'function') return empty
-  const isGC = name => {
-    const l = String(name || '').toLowerCase()
-    return gameChangerNames.has(l) || gameChangerNames.has(l.split('//')[0].trim())
-  }
-  // The commander counts: under the December 2026 rules a Game Changer in the
-  // command zone spends a slot like any other.
-  const gcInDeck = new Set()
-  for (const d of populated) {
-    if (isGC(d?.name)) gcInDeck.add(String(d.name).toLowerCase())
-  }
-  const need = 4 - gcInDeck.size
-  if (need <= 0) return empty
-
-  const deckKeys = new Set(populated.filter(d => !d?.is_commander).flatMap(d => cardNameMatchKeys(d?.name)))
-  const seen = new Set()
-  const owned = []
-  const rec = []
-  for (const role of roles) {
-    for (const c of role.ownedCandidates || []) {
-      const name = c?.name
-      if (!name || !isGC(name) || isPermanentFastMana(name)) continue
-      const key = name.toLowerCase()
-      if (seen.has(key) || deckKeys.has(key) || !passesBudget(name)) continue
-      seen.add(key)
-      owned.push({ name, inclusion: c.edhrecInclusion || 0 })
-    }
-  }
-  if (source === 'recommended') {
-    for (const role of roles) {
-      for (const u of upgradesFor(role) || []) {
-        const name = u?.name
-        if (!name || !isGC(name) || isPermanentFastMana(name)) continue
-        const key = name.toLowerCase()
-        if (seen.has(key) || deckKeys.has(key) || !passesBudget(name)) continue
-        seen.add(key)
-        rec.push({ name, inclusion: u.edhrecInclusion || 0 })
-      }
-    }
-  }
-  owned.sort((a, b) => b.inclusion - a.inclusion)
-  rec.sort((a, b) => b.inclusion - a.inclusion)
-  const toAdd = [...owned, ...rec].slice(0, Math.min(need, maxAdd))
-  if (!toAdd.length) return empty
-  try {
-    const addRes = await addCards(toAdd.map(g => ({ name: g.name })))
-    return { gcRows: addRes?.rows || [] }
   } catch {
     return empty
   }

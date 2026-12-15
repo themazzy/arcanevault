@@ -772,7 +772,7 @@ export function DeckBuilderSkeleton() {
 
 export default function DeckBuilderPage() {
   const { id: deckId } = useParams()
-  const { user, session } = useAuth()
+  const { user } = useAuth()
   const { grid_density, price_source, default_grouping, deckbuilder_sort, reduce_motion } = useSettings()
   const navigate       = useNavigate()
   const location       = useLocation()
@@ -1651,7 +1651,7 @@ export default function DeckBuilderPage() {
     sectionsOpen: comboSectionsOpen,
     toggleSection: toggleComboSection,
     fetchCombos,
-  } = useCombosFetch({ commanderCard, deckCards, accessToken: session?.access_token })
+  } = useCombosFetch({ commanderCard, deckCards })
   const mainDeckCards  = useMemo(() => mainBoardCards(deckCards), [deckCards])
 
   // Cards in the deck the user does NOT own (by name), basic lands excluded.
@@ -7432,7 +7432,6 @@ export default function DeckBuilderPage() {
           userId={user.id}
           commander={commanderCard ? { name: commanderCard.name, color_identity: colorIdentity, partnerName: commanderCards[1]?.name || null } : null}
           deckCards={mainDeckCards}
-          accessToken={session?.access_token}
           experimental={assistantLab}
           rulebreakers={rulebreakers}
           onAddCard={addCardToDeck}

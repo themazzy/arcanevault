@@ -28,6 +28,12 @@ import {
   effectiveComboBracket,
   planComboCompletion,
   bracketFlagFor,
+  bracketFactsFor,
+  bracketTotalsFromAnalysis,
+  breachesBracketTarget,
+  fitsBracketTotals,
+  planTwoCardComboDrops,
+  EMPTY_BRACKET_TOTALS,
   faceOracleText,
   faceTypeLine,
   producedColors,
@@ -2550,5 +2556,114 @@ describe('cut protections', () => {
     expect(res.recommended.length).toBe(1)
     expect(res.recommended[0].isComboPiece).toBe(false)
     expect(res.recommended[0].neededEnabler).toBeNull()
+  })
+})
+
+describe('deck-wide bracket allowance', () => {
+  const gcs = new Set(['rhystic study', 'sol ring', 'mana vault', 'cyclonic rift', 'mox diamond'])
+  const facts = (name, oracle) => bracketFactsFor(name, oracle ? { oracle_text: oracle } : null, gcs)
+  const totals = (patch = {}) => ({ ...EMPTY_BRACKET_TOTALS, ...patch })
+
+  it('reads Game Changer, fast mana, land denial and extra-turn facts', () => {
+    expect(facts('Rhystic Study')).toMatchObject({ gc: true, pfm: false })
+    expect(facts('Mana Vault')).toMatchObject({ gc: true, pfm: true })
+    expect(facts('Armageddon', 'Destroy all lands.')).toMatchObject({ gc: false, mld: true })
+    expect(facts('Time Warp', 'Target player takes an extra turn after this one.')).toMatchObject({ extraTurn: true, multiTurn: false })
+    expect(facts('Forest')).toEqual({ gc: false, pfm: false, mld: false, extraTurn: false, multiTurn: false })
+  })
+
+  it('builds totals from an analyzeBracket result', () => {
+    expect(bracketTotalsFromAnalysis(null)).toEqual(EMPTY_BRACKET_TOTALS)
+    expect(bracketTotalsFromAnalysis({ gameChangers: ['a', 'b'], permanentFastMana: ['b'], extraTurns: ['c'] }))
+      .toEqual({ gc: 2, pfm: 1, mld: 0, extraTurns: 1, multiTurn: 0 })
+  })
+
+  it('lets Clash take a third Game Changer but not a fourth', () => {
+    expect(breachesBracketTarget(3, totals({ gc: 2 }), facts('Rhystic Study'))).toBe(false)
+    expect(breachesBracketTarget(3, totals({ gc: 3 }), facts('Rhystic Study'))).toBe(true)
+  })
+
+  it('keeps Permanent Fast Mana out of Clash and caps it at three for High-Power', () => {
+    expect(breachesBracketTarget(3, totals(), facts('Mana Vault'))).toBe(true)
+    expect(breachesBracketTarget(4, totals({ gc: 2, pfm: 2 }), facts('Mana Vault'))).toBe(false)
+    expect(breachesBracketTarget(4, totals({ gc: 3, pfm: 3 }), facts('Mana Vault'))).toBe(true)
+    expect(breachesBracketTarget(4, totals({ gc: 6 }), facts('Rhystic Study'))).toBe(true)
+  })
+
+  it('blocks land denial below Unlimited', () => {
+    const mld = facts('Armageddon', 'Destroy all lands.')
+    expect(breachesBracketTarget(4, totals(), mld)).toBe(true)
+    expect(breachesBracketTarget(5, totals(), mld)).toBe(false)
+  })
+
+  it('allows one extra-turn card from Bracket 2 and only High-Power allows a second', () => {
+    const turn = facts('Time Warp', 'Target player takes an extra turn after this one.')
+    expect(breachesBracketTarget(1, totals(), turn)).toBe(true)
+    expect(breachesBracketTarget(2, totals(), turn)).toBe(false)
+    expect(breachesBracketTarget(3, totals({ extraTurns: 1 }), turn)).toBe(true)
+    expect(breachesBracketTarget(4, totals({ extraTurns: 1 }), turn)).toBe(false)
+  })
+
+  it('never blocks a card that spends no allowance, even in a deck already over its cap', () => {
+    expect(breachesBracketTarget(3, totals({ gc: 9, pfm: 4, mld: 2 }), facts('Forest'))).toBe(false)
+    expect(breachesBracketTarget(null, totals(), facts('Mana Vault'))).toBe(false)
+  })
+
+  it('checks a package in order, so two Game Changers cannot share one open slot', () => {
+    const two = [facts('Rhystic Study'), facts('Cyclonic Rift')]
+    expect(fitsBracketTotals(3, totals({ gc: 2 }), two)).toBe(false)
+    expect(fitsBracketTotals(3, totals({ gc: 1 }), two)).toBe(true)
+    expect(fitsBracketTotals(3, totals(), [])).toBe(true)
+  })
+})
+
+describe('planTwoCardComboDrops', () => {
+  const combo = (...names) => ({ uses: names.map(name => ({ card: { name } })) })
+
+  it('drops the piece this run added and keeps the owner\'s card', () => {
+    const r = planTwoCardComboDrops({
+      included: [combo('Dramatic Reversal', 'Isochron Scepter')],
+      removable: new Map([['Isochron Scepter', 'row-2']]),
+    })
+    expect(r.dropIds).toEqual(['row-2'])
+    expect(r.droppedNames).toEqual(['Isochron Scepter'])
+    expect(r.kept).toEqual([])
+  })
+
+  it('prefers a piece shared by several pairs so one cut breaks them all', () => {
+    const r = planTwoCardComboDrops({
+      included: [combo('Thassa\'s Oracle', 'Demonic Consultation'), combo('Thassa\'s Oracle', 'Tainted Pact')],
+      removable: new Map([['Thassa\'s Oracle', 'a'], ['Demonic Consultation', 'b'], ['Tainted Pact', 'c']]),
+    })
+    expect(r.dropIds).toEqual(['a'])
+  })
+
+  it('ignores three-card combos and duplicate pairs', () => {
+    const r = planTwoCardComboDrops({
+      included: [combo('A', 'B', 'C'), combo('Kiki-Jiki, Mirror Breaker', 'Zealous Conscripts'), combo('Zealous Conscripts', 'Kiki-Jiki, Mirror Breaker')],
+      removable: new Map([['Zealous Conscripts', 'z'], ['A', 'x']]),
+    })
+    expect(r.dropIds).toEqual(['z'])
+  })
+
+  it('reports a pair made only of the deck\'s own cards as kept', () => {
+    const r = planTwoCardComboDrops({ included: [combo('Exquisite Blood', 'Sanguine Bond')], removable: new Map() })
+    expect(r.dropIds).toEqual([])
+    expect(r.kept).toEqual([['Exquisite Blood', 'Sanguine Bond']])
+  })
+})
+
+describe('planComboCompletion bracket allowance', () => {
+  const a = { id: 'a', uses: ['A', 'B', 'X'], missing: [{ name: 'B', owned: true }] }
+  const c = { id: 'c', uses: ['C', 'D', 'Y'], missing: [{ name: 'D', owned: true }] }
+
+  it('skips a combo whose pieces the bracket cannot take and tries the next', () => {
+    const seen = []
+    const r = planComboCompletion({
+      almostCombos: [a, c], targetBracket: 3, source: 'owned',
+      fitsBracket: (newNames, accepted) => { seen.push([newNames, accepted]); return !newNames.includes('B') },
+    })
+    expect(r.pieces.map(p => p.name)).toEqual(['D'])
+    expect(seen).toEqual([[['B'], []], [['D'], []]])
   })
 })

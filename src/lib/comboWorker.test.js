@@ -113,23 +113,19 @@ describe('lookupCombos', () => {
     expect(fetchMock.mock.calls[0][1].headers).toEqual({ 'Content-Type': 'application/json' })
   })
 
-  it('falls back to the edge function while the worker route is not deployed', async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response('', { status: 405 }))
-      .mockResolvedValueOnce(Response.json({ results: {} }))
+  // combo-proxy was undeployed on 2026-12-14: a failure is reported, not retried.
+  it('does not fall back anywhere when the worker fails', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response('', { status: 502 }))
     vi.stubGlobal('fetch', fetchMock)
-    await expect(lookupCombos(body, { isDev: false, accessToken: 'tok' })).resolves.toEqual({ results: {} })
-    expect(fetchMock.mock.calls[1][0]).toMatch(/\/functions\/v1\/combo-proxy$/)
-    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer tok')
+    await expect(lookupCombos(body, { isDev: false })).rejects.toThrow('API 502')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('falls back on a network error', async () => {
-    const fetchMock = vi.fn()
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce(Response.json({ results: {} }))
+  it('lets a network error through', async () => {
+    const fetchMock = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'))
     vi.stubGlobal('fetch', fetchMock)
-    await expect(lookupCombos(body, { isDev: false })).resolves.toEqual({ results: {} })
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await expect(lookupCombos(body, { isDev: false })).rejects.toThrow('Failed to fetch')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('does not retry a body the worker rejected', async () => {

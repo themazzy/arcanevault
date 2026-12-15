@@ -23,18 +23,21 @@ describe('planAutoFillPhases', () => {
 
   it('includes every optional phase when all are in force', () => {
     const phases = planAutoFillPhases({
-      enginePass: true, comboPassTarget: 2, targetBracket: 4, hasGameChangers: true,
+      enginePass: true, comboPassTarget: 1, comboCheck: true,
     })
     expect(phases.map(p => p.id)).toEqual([
-      PHASE.fill, PHASE.engine, PHASE.combo, PHASE.gc, PHASE.basics,
+      PHASE.fill, PHASE.engine, PHASE.combo, PHASE.verify, PHASE.basics,
     ])
   })
 
-  // Bracket 4 alone is not enough — the top-up needs the Game Changer list, and
-  // that fetch is allowed to fail.
-  it('omits the Game Changer phase when the list never loaded', () => {
-    const phases = planAutoFillPhases({ targetBracket: 4, hasGameChangers: false })
-    expect(phases.some(p => p.id === PHASE.gc)).toBe(false)
+  // The December 2026 rules set no Game Changer minimum, so Bracket 4 no longer
+  // has a top-up phase.
+  it('has no Game Changer top-up phase', () => {
+    expect(PHASE.gc).toBeUndefined()
+  })
+
+  it('omits the combo check unless asked for', () => {
+    expect(planAutoFillPhases({}).some(p => p.id === PHASE.verify)).toBe(false)
   })
 })
 
@@ -90,7 +93,7 @@ describe('createAutoFillProgress', () => {
     const tracker = createAutoFillProgress(planAutoFillPhases({ comboPassTarget: 0 }))
     tracker.beginPhase(PHASE.fill)
     const before = tracker.snapshot().percent
-    expect(tracker.beginPhase(PHASE.gc).percent).toBe(before)
+    expect(tracker.beginPhase(PHASE.verify).percent).toBe(before)
   })
 
   it('sums plan weights into the total', () => {
