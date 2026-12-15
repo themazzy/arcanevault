@@ -7,6 +7,8 @@ import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
 import OfficialBadge from '../components/OfficialBadge'
 import { useOfficialAccounts } from '../lib/officialAccounts'
+import { withNewDeckVisibility } from '../lib/newDeckVisibility'
+import { makeDeckCopyMeta } from '../lib/deckDuplicate'
 import { serializeDeckMeta, FORMATS, classifyCardType, groupDeckCards, TYPE_GROUPS } from '../lib/deckBuilderApi'
 import { toDeckCardRow } from '../lib/deckBuilderWrites'
 import { cardNameMatchKeys } from '../lib/deckBuilderHelpers'
@@ -24,7 +26,9 @@ import { BuilderIcon, CheckIcon, ChevronDownIcon, GridViewIcon, SearchIcon, Sort
 import BRAND_MARK from '../icons/DeckLoom_logo.png'
 import Markdown, { extractHeadings } from '../lib/miniMarkdown.jsx'
 import { DeckLikeButton, DeckComments } from '../components/community/DeckSocial'
-import { deckBracketBadge, resolveBracketChoice } from '../lib/commanderBracket'
+import { resolveBracketChoice, EDH_FORMAT_IDS } from '../lib/commanderBracket'
+import DeckBracketPill from '../components/DeckBracketPill'
+import { fetchDeckBracketStates } from '../lib/deckSync'
 import { scryfallCardDetailUrls } from '../lib/cardDetailUrls'
 import { useComboCardImage } from '../hooks/useComboCardImage'
 import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
@@ -328,7 +332,7 @@ function DeckViewSkeleton({ user, onBack }) {
 export default function DeckViewPage() {
   const { id } = useParams()
   const { user } = useAuth()
-  const { price_source } = useSettings()
+  const { price_source, new_decks_public } = useSettings()
   const navigate = useNavigate()
 
   // ── All state up top (before any conditional returns) ─────────────────────
@@ -366,7 +370,9 @@ export default function DeckViewPage() {
   const [combosFetched, setCombosFetched] = useState(false)
   const [combosCollapsed, setCombosCollapsed] = useState(false)
 
-  const [statsBracketOverride, setStatsBracketOverride] = useState(null)
+  // The owner's deck_bracket_state row (RLS hides it from everyone else, who
+  // read the description mirror instead). Undefined until fetched.
+  const [bracketState, setBracketState] = useState(undefined)
 
   // ── Load deck data ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -383,9 +389,12 @@ export default function DeckViewPage() {
 
       setDeck(folder)
       setDeckMeta(meta)
-      // Only a choice stamped with the current rules counts as declared; an
-      // older manual number is a legacy marker the owner reviews in the builder.
-      setStatsBracketOverride(resolveBracketChoice(null, meta).declared)
+      setBracketState(undefined)
+      if (user?.id && folder.user_id === user.id) {
+        fetchDeckBracketStates([id])
+          .then(rows => setBracketState(rows[0] || null))
+          .catch(() => setBracketState(null))
+      }
 
       // Fetch creator nickname via security-definer RPC (bypasses user_settings RLS)
       sb.rpc('get_user_nickname', { p_user_id: folder.user_id })
@@ -427,7 +436,9 @@ export default function DeckViewPage() {
     if (!user || copying) return
     setCopying(true)
     try {
-      const newMeta = serializeDeckMeta({ ...deckMeta, copiedFrom: id })
+      // makeDeckCopyMeta drops the source's visibility and pair links: copying
+      // a public deck used to carry is_public (and the owner's linked ids) over.
+      const newMeta = serializeDeckMeta(makeDeckCopyMeta({ ...deckMeta, copiedFrom: id }))
       const { data: existingDecks, error: namesErr } = await sb
         .from('folders')
         .select('name')
@@ -449,7 +460,7 @@ export default function DeckViewPage() {
 
       const { data: newFolder, error: folderErr } = await sb
         .from('folders')
-        .insert({ name: nextName, type: 'builder_deck', user_id: user.id, description: newMeta })
+        .insert(withNewDeckVisibility({ name: nextName, type: 'builder_deck', user_id: user.id, description: newMeta }, new_decks_public))
         .select()
         .single()
       if (folderErr) throw folderErr
@@ -519,7 +530,19 @@ export default function DeckViewPage() {
   const isViewer   = user && deck?.user_id !== user.id
   const builderEditId = deck?.type === 'deck' && deckMeta?.linked_builder_id ? deckMeta.linked_builder_id : id
   const format     = FORMATS.find(f => f.id === deckMeta.format)
-  const bracketBadge = deckBracketBadge(deckMeta.format, deckMeta.bracket)
+  const isBracketFormat = EDH_FORMAT_IDS.has(deckMeta.format || 'commander')
+  // Only a choice stamped with the current rules counts as declared. An older
+  // manual pick is a legacy marker: the owner sees it for review, nobody else.
+  // The bracket is read-only here, owner included: choosing one saves an
+  // estimate, and only the builder has the full inputs for that (Oracle text,
+  // the combo check, the builder half of a linked pair). This page used to
+  // offer the picker and only ever changed its own state.
+  const bracketChoice = resolveBracketChoice(isOwner ? bracketState ?? null : null, deckMeta)
+  const bracketLegacy = isOwner ? bracketChoice.legacy : null
+  const statsCards = useMemo(
+    () => normalizeDeckBuilderCards(cards.filter(card => normalizeBoard(card.board) === 'main'), sfMap),
+    [cards, sfMap],
+  )
   const totalCards = useMemo(() => cards.filter(c => normalizeBoard(c.board) === 'main').reduce((s, c) => s + c.qty, 0), [cards])
   const allCardsTotal = useMemo(() => cards.reduce((s, c) => s + c.qty, 0), [cards])
   const attractionCount = useMemo(() => cards.filter(c => normalizeBoard(c.board) === 'attraction').reduce((s, c) => s + c.qty, 0), [cards])
@@ -785,15 +808,7 @@ export default function DeckViewPage() {
             )}
             <div className={styles.deckMeta}>
               {format && <span className={styles.metaPill}>{format.label}</span>}
-              {bracketBadge && (
-                <span
-                  className={styles.metaPill}
-                  style={{ borderColor: `${bracketBadge.color}55`, color: bracketBadge.color }}
-                  title={bracketBadge.desc}
-                >
-                  B{deckMeta.bracket} · {bracketBadge.label}
-                </span>
-              )}
+              <DeckBracketPill meta={deckMeta} className={styles.metaPill} />
               <span className={styles.metaPill}>{totalCards} cards</span>
               {attractionCount > 0 && <span className={styles.metaPill}>{attractionCount} attractions</span>}
               {totalValueFmt && <span className={`${styles.metaPill} ${styles.deckValue}`}>{totalValueFmt}</span>}
@@ -1127,9 +1142,10 @@ export default function DeckViewPage() {
             <div>
               <div className={styles.sectionLabel}>Stats</div>
               <DeckStats
-                cards={normalizeDeckBuilderCards(cards.filter(card => normalizeBoard(card.board) === 'main'), sfMap)}
-                bracketOverride={statsBracketOverride}
-                onBracketOverride={isOwner ? setStatsBracketOverride : undefined}
+                cards={statsCards}
+                showBracket={isBracketFormat}
+                bracketOverride={bracketChoice.declared}
+                bracketLegacy={bracketLegacy}
               />
             </div>
           )}

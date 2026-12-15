@@ -15,6 +15,8 @@ import {
   grantsMultipleExtraTurns,
   getGameChangerNames,
   BRACKET_RULES_ID,
+  deckBracketSummary,
+  deckBracketTitle,
 } from './commanderBracket'
 
 afterEach(() => {
@@ -71,6 +73,11 @@ describe('isMassLandDenial', () => {
   it('does not flag land-sacrifice activation costs', () => {
     expect(isMassLandDenial(ORACLE.keldonArsonist)).toBe(false)
     expect(isMassLandDenial(ORACLE.lotusField)).toBe(false)
+  })
+  it('does not flag lands an effect spares with "except"', () => {
+    // Elspeth Tirel's -5 put a mono-white tokens deck at Bracket 5.
+    expect(isMassLandDenial('+2: You gain 1 life for each creature you control.\n−2: Create three 1/1 white Soldier creature tokens.\n−5: Destroy all other permanents except for lands and tokens.')).toBe(false)
+    expect(isMassLandDenial('Destroy all lands except for Forests.')).toBe(true)
   })
 })
 
@@ -300,6 +307,29 @@ describe('deckBracketBadge', () => {
     expect(deckBracketBadge('commander', null)).toBeNull()
     expect(deckBracketBadge('commander', undefined)).toBeNull()
     expect(deckBracketBadge('commander', 0)).toBeNull()
+  })
+})
+
+describe('deckBracketSummary', () => {
+  const R = BRACKET_RULES_ID
+
+  it('shows only a number stamped with the current rules', () => {
+    expect(deckBracketSummary({ format: 'commander', bracket: 4, bracketRules: R })).toMatchObject({ bracket: 4, label: 'High-Power', declared: false })
+    expect(deckBracketSummary({ format: 'commander', bracket: 4 })).toBeNull()
+    expect(deckBracketSummary({ format: 'commander', bracket: 4, bracketManual: true, bracketRules: 'wotc-2026-02-09' })).toBeNull()
+  })
+
+  it('marks an owner declaration and keeps the format and range rules', () => {
+    expect(deckBracketSummary({ bracket: '3', bracketManual: true, bracketRules: R })).toMatchObject({ bracket: 3, declared: true })
+    expect(deckBracketSummary({ format: 'modern', bracket: 3, bracketRules: R })).toBeNull()
+    expect(deckBracketSummary({ format: 'commander', bracket: 9, bracketRules: R })).toBeNull()
+    expect(deckBracketSummary(null)).toBeNull()
+  })
+
+  it('says who set it in the title', () => {
+    expect(deckBracketTitle(deckBracketSummary({ bracket: 2, bracketRules: R }))).toMatch(/^Bracket 2 · Battlecruiser \(Estimated by DeckLoom\)/)
+    expect(deckBracketTitle(deckBracketSummary({ bracket: 2, bracketManual: true, bracketRules: R }))).toContain('Set by the deck owner')
+    expect(deckBracketTitle(null)).toBe('')
   })
 })
 

@@ -31,7 +31,7 @@ import {
   checkNicknameForSave, isNicknameTakenError,
 } from '../lib/nickname'
 import { useDeckArt } from '../lib/deckArt'
-import { deckBracketBadge } from '../lib/commanderBracket'
+import DeckBracketPill from '../components/DeckBracketPill'
 import {
   DndContext,
   DragOverlay,
@@ -418,13 +418,23 @@ function MilestonesBlock({ stats, profile }) {
   )
 }
 
+// get_public_decks returns the description's bracket fields flattened; the
+// pill reads them in description form.
+function publicDeckBracketMeta(deck) {
+  return {
+    format: deck.format,
+    bracket: deck.bracket,
+    bracketRules: deck.bracket_rules,
+    bracketManual: deck.bracket_manual === true,
+  }
+}
+
 // ── Featured deck — the signature surface ─────────────────────────────────────
 function FeaturedDeckInner({ deck, standoutCards, deckStats, editMode, decks, onChangeDeck, onChangeCards }) {
   const art          = useDeckArt(deck)
   const colors       = Array.isArray(deck.color_identity) ? deck.color_identity : []
   const tags         = Array.isArray(deck.tags) ? deck.tags.filter(Boolean) : []
   const description  = (deck.deck_description || '').trim()
-  const bracketBadge = deckBracketBadge(deck.format, deck.bracket)
   const [showPicker, setShowPicker] = useState(false)
 
   const commanderDisplayName = useMemo(() => {
@@ -452,7 +462,7 @@ function FeaturedDeckInner({ deck, standoutCards, deckStats, editMode, decks, on
 
           <div className={styles.featuredMeta}>
             {deck.format && FORMAT_LABEL[deck.format] && <span>{FORMAT_LABEL[deck.format]}</span>}
-            {bracketBadge && <span title={bracketBadge.desc}>Bracket {deck.bracket} · {bracketBadge.label}</span>}
+            <DeckBracketPill meta={publicDeckBracketMeta(deck)} prefix="Bracket " tinted={false} />
             <span>{deck.card_count} cards</span>
             {deckStats?.total > 0 && <span>{deckStats.wins}W – {deckStats.losses}L</span>}
           </div>
@@ -565,7 +575,6 @@ function ProfileDeckTile({ deck, pinned, editMode, onTogglePin }) {
   const colors = Array.isArray(deck.color_identity) ? deck.color_identity : []
   const fmtLabel     = FORMAT_LABEL[deck.format] || null
   const isCollection = deck.type === 'deck'
-  const bracketBadge = deckBracketBadge(deck.format, deck.bracket)
 
   const commanderDisplay = useMemo(() => {
     const commanders = Array.isArray(deck.commanders) ? deck.commanders : null
@@ -596,11 +605,7 @@ function ProfileDeckTile({ deck, pinned, editMode, onTogglePin }) {
             <div className={styles.deckTileTags}>
               {isCollection && <span className={styles.tagCollection}>Collection</span>}
               {fmtLabel && <span className={styles.tag}>{fmtLabel}</span>}
-              {bracketBadge && (
-                <span className={styles.tag} style={{ color: bracketBadge.color }} title={bracketBadge.desc}>
-                  B{deck.bracket}
-                </span>
-              )}
+              <DeckBracketPill meta={publicDeckBracketMeta(deck)} className={styles.tag} showLabel={false} tinted={false} />
             </div>
             <div className={styles.deckTileName}>{deck.name}</div>
             {commanderDisplay && <div className={styles.deckTileCommander}>{commanderDisplay}</div>}

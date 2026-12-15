@@ -143,7 +143,7 @@ export default function BracketBadge({ analysis, bracket, isOverridden, onOverri
               <div className={styles.legacyText}>
                 You chose Legacy B{legacy} {legacyLabel}. The brackets were redefined on
                 14 December 2026, so that number no longer means the same thing.
-                {canOverride ? ' Pick a bracket below, or keep the new estimate.' : ''}
+                {canOverride ? ' Pick a bracket below, or keep the new estimate.' : ' Review it in the deck builder.'}
               </div>
               {canOverride && (
                 <button type="button" className={styles.legacyKeepBtn} onClick={() => onOverride(null)}>

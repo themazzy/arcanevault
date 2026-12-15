@@ -666,6 +666,9 @@ export default function HelpPage() {
                 <li>The badge lists the specific cards that influenced the estimate</li>
                 <li>You can set the bracket yourself if you disagree; Exhibition and Battlecruiser share the same limits, so 1 is always your call</li>
                 <li>It only appears for Commander/EDH decks</li>
+                <li>Hovering a bracket on a deck tile or profile shows whether the owner set it or DeckLoom estimated it</li>
+                <li>A bracket you picked before the December update shows as “Legacy” (for example Legacy B4 Optimized) until you choose again or keep the new estimate</li>
+                <li>Older decks show no bracket on tiles until you next open your deck list, which re-checks them under the new rules</li>
               </ul>
             </article>
           </div>

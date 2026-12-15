@@ -284,7 +284,19 @@ Categories: Navigation · Actions · Folder types · View modes · Status · Gam
 
 `useSettings()` returns all user preferences plus `save(patch)`, `syncNow()`, sync status, and the last sync error. Settings write to `localStorage` immediately and debounce a Supabase upsert (800 ms).
 
-Important settings: `theme`, `oled_mode`, `higher_contrast`, `reduce_motion`, `font_size`, `font_weight`, `card_name_size`, `price_source`, `grid_density`, `show_price`, `default_grouping`, `nickname`, `anonymize_email`, `keep_screen_awake`, `show_sync_errors`, `premium`, `profile_config`.
+Important settings: `theme`, `oled_mode`, `higher_contrast`, `reduce_motion`, `font_size`, `font_weight`, `card_name_size`, `price_source`, `grid_density`, `show_price`, `default_grouping`, `nickname`, `anonymize_email`, `keep_screen_awake`, `show_sync_errors`, `premium`, `profile_config`, `new_decks_public`.
+
+**`new_decks_public`** (Settings → Deck Builder → *Make New Decks Public*, off by default, a
+`user_settings` column since 2026-12-15) stamps `is_public: true` into every deck the user
+creates **or copies** — Builder's New deck, duplicates, copying someone else's deck from
+`/d/<id>`, and each "new deck" box in Decks / Collection / Import / Scanner. Wrap any new
+`folders` insert of a deck in `withNewDeckVisibility(row, new_decks_public)`
+(`src/lib/newDeckVisibility.js`); it ignores binders, wishlists and group containers. It never
+touches existing decks. The **second half of a linked pair** (Make collection deck, Edit in
+Builder) takes its partner's visibility via `pairedDeckVisibility()` instead: the community
+browser hides a linked collection deck, so a private builder half would make a public deck
+vanish. Because a public deck can now exist before it has a card, `get_community_decks`
+skips decks whose `deck_card_count` is 0.
 
 The Scryfall metadata cache TTL is **not** a user setting — it's the static `SCRYFALL_CACHE_TTL_MS` (24 h) exported from `src/lib/scryfall.js`. The old `cache_ttl_h` setting and its `user_settings` column were removed 2026-07-17.
 
@@ -1097,7 +1109,7 @@ Host creates a session → others visit `/join/:code` on their own device → ho
 - `game_players` — player slots per session; `user_id` is null until a player claims the slot
 - `game_results` — deck win/loss history: `session_id, user_id, deck_id, deck_name, format, player_count, placement`
 - `tracked_games` — historical game tracking records
-- `deck_bracket_state` — one row per Commander deck folder (since 2026-12-14): `rules_version`, `estimate` (analyzer), `declared` (owner; null = Auto), `legacy_bracket` + `legacy_reviewed_at` (a manual choice made under the pre-December rules, snapshotted once by the migration — 9 decks — and shown for review, never applied). Written only through `set_deck_bracket_state(deck, op, value, rules)` (`estimate` / `declare` / `auto` / `clear`), which writes both halves of a linked pair from one authority row (the caller's deck, else the counterpart's) and mirrors `declared ?? estimate` into each description as `bracket` + `bracketManual` + `bracketRules`, so list views and public RPCs keep reading the description. When neither half has a row yet (a duplicated or restored deck, or a pick written by an older bundle), the RPC seeds it from a manual pick in the description: stamped with the current rules → `declared`, otherwise → `legacy_bracket`. **A description with `bracketManual` but no current `bracketRules` is legacy, not a declaration.** RLS owner-only, no anon access. ~100 bytes per deck, rewritten only when a value changes
+- `deck_bracket_state` — one row per Commander deck folder (since 2026-12-14): `rules_version`, `estimate` (analyzer), `declared` (owner; null = Auto), `legacy_bracket` + `legacy_reviewed_at` (a manual choice made under the pre-December rules, snapshotted once by the migration — 9 decks — and shown for review, never applied). Written only through `set_deck_bracket_state(deck, op, value, rules)` (`estimate` / `declare` / `auto` / `clear`), which writes both halves of a linked pair from one authority row (the caller's deck, else the counterpart's) and mirrors `declared ?? estimate` into each description as `bracket` + `bracketManual` + `bracketRules`, so list views and public RPCs keep reading the description. When neither half has a row yet (a duplicated or restored deck, or a pick written by an older bundle), the RPC seeds it from a manual pick in the description: stamped with the current rules → `declared`, otherwise → `legacy_bracket`. **A description with `bracketManual` but no current `bracketRules` is legacy, not a declaration.** **Any unstamped `bracket` is equally not a December number** (old B4 meant Optimized): tiles, headers, profiles and the My Decks filter/sort go through `deckBracketSummary(meta)` / `components/DeckBracketPill.jsx`, which show nothing until the owner's deck index re-estimates the deck; `get_community_decks` matches `p_bracket` only against `p_bracket_rules` when the caller passes it, and `get_public_decks` returns `bracket_rules` + `bracket_manual`. DeckView shows the bracket read-only, owner included (only the builder has the inputs an estimate needs: Oracle text, the combo check, the builder half of a pair); the owner sees the legacy note there and chooses in the builder. RLS owner-only, no anon access. ~100 bytes per deck, rewritten only when a value changes
 - `deck_changes` — deck-level action history (printing optimize, visibility, bracket, import, commander); one row per action, capped at 100/deck via the `prune_deck_changes` trigger, RLS owner-only. Logged via `src/lib/deckHistory.js` (`logDeckChange`, `fetchDeckHistory`); shown in the DeckBuilder "Deck History" modal. NOT per-card diffs
 - `feedback` — user bug reports & feature requests: `type ('bug'|'feature'), description, contact, user_id`
 - `feedback_attachments` — optional screenshots linked to `feedback`; files live in the `assets` storage bucket

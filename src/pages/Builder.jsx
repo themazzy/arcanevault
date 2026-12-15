@@ -3,8 +3,11 @@ import { useNavigate, Link, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
+import { useSettings } from '../components/SettingsContext'
+import { withNewDeckVisibility } from '../lib/newDeckVisibility'
 import { Button, ConfirmModal, Modal, EmptyState, SectionHeader, ResponsiveMenu, SearchInput } from '../components/UI'
 import { parseDeckMeta, serializeDeckMeta, FORMATS } from '../lib/deckBuilderApi'
+import DeckBracketPill from '../components/DeckBracketPill'
 import { unlinkPairedDeck, patchDeckMeta, setLinkedDeckVisibility, renameFolder, setDeckBracketState } from '../lib/deckSync'
 import { useDeckArts, enrichDecksWithCommanderArt } from '../lib/deckArt'
 import { fetchTrendingDeckRows } from '../lib/trendingDecks'
@@ -22,7 +25,7 @@ import {
 } from '../icons'
 import { GuidedCommanderPicker } from '../components/deckBuilder/GuidedCommanderPicker'
 import GuidedBuildOverlay from '../components/deckBuilder/GuidedBuildOverlay'
-import { resolveBracketBadge, analyzeBracket, fetchGameChangerNames, BRACKET_LABELS, BRACKET_RULES_ID } from '../lib/commanderBracket'
+import { analyzeBracket, fetchGameChangerNames, BRACKET_LABELS, BRACKET_RULES_ID } from '../lib/commanderBracket'
 import {
   EMPTY_DECK_INDEX_FILTERS, DECK_INDEX_SORTS, COLOR_MODE_LABELS, COLOR_MATCH_MODES,
   TAG_MODE_LABELS, COMPLETION_LABELS,
@@ -32,6 +35,7 @@ import {
 } from '../lib/deckIndexFilters'
 import { duplicateBuilderDeck } from '../lib/deckDuplicate'
 import { fetchDeckCards, fetchDeckAllocations } from '../lib/deckData'
+import { mainBoardCards } from '../lib/deckBuilderHelpers'
 import { normalizeDeckBuilderCards } from '../components/DeckStats'
 import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { clearNewDeckIntent, getBuilderIndexIntent } from '../lib/builderRoute'
@@ -186,7 +190,6 @@ function DeckTile({
   const isPublic = meta.is_public === true || meta.is_public === 'true'
   const description = plainPreview(meta.deckDescription)
   const tags = clampTags(meta.tags)
-  const bracketMeta = fmt?.isEDH ? resolveBracketBadge(meta.bracket) : null
   const href = `/builder/${effectiveId}`
   // Unsynced pairs open straight into the sync prompt (was the Edit link's job)
   const linkState = isUnsynced ? { openSync: true, source: 'builder' } : undefined
@@ -222,15 +225,7 @@ function DeckTile({
             {isCollection && fmt && (
               <span className={styles.formatBadge}>{fmt.label}</span>
             )}
-            {bracketMeta && (
-              <span
-                className={styles.bracketBadge}
-                style={{ borderColor: `${bracketMeta.color}55`, color: bracketMeta.color }}
-                title={bracketMeta.desc}
-              >
-                B{meta.bracket} · {bracketMeta.label}
-              </span>
-            )}
+            <DeckBracketPill meta={meta} className={styles.bracketBadge} />
             {isUnsynced && <span className={styles.unsyncedBadge}>Unsynced</span>}
             {isPublic && <span className={styles.publicBadge}>Public</span>}
           </div>
@@ -361,7 +356,6 @@ export function CommunityDeckTile({ deck, meta, fmt, isOwn, creatorNick, officia
     : (meta.commanderName || null)
   const tags        = clampTags(meta.tags)
   const description = plainPreview(meta.deckDescription)
-  const bracketMeta = fmt?.isEDH ? resolveBracketBadge(meta.bracket) : null
 
   const href = `/d/${deck.id}`
 
@@ -392,15 +386,7 @@ export function CommunityDeckTile({ deck, meta, fmt, isOwn, creatorNick, officia
               : <span className={styles.formatBadge}>{fmt?.label || 'Builder'}</span>
             }
             {deck.type === 'deck' && fmt && <span className={styles.formatBadge}>{fmt.label}</span>}
-            {bracketMeta && (
-              <span
-                className={styles.bracketBadge}
-                style={{ borderColor: `${bracketMeta.color}55`, color: bracketMeta.color }}
-                title={bracketMeta.desc}
-              >
-                B{meta.bracket} · {bracketMeta.label}
-              </span>
-            )}
+            <DeckBracketPill meta={meta} className={styles.bracketBadge} />
             {isOwn && <span className={styles.collectionBadge}>Yours</span>}
             <OfficialBadge label={officialLabel} />
           </div>
@@ -678,6 +664,7 @@ function Pagination({ page, totalPages, onChange }) {
 
 export default function BuilderPage() {
   const { user } = useAuth()
+  const { new_decks_public } = useSettings()
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
@@ -821,12 +808,14 @@ export default function BuilderPage() {
         try {
           // A linked collection deck is estimated from its builder half, the
           // same list DeckBuilder estimates, so the pair agrees.
+          // Main board only, as DeckBuilder estimates it: a maybeboard Elspeth
+          // Tirel or sideboard Game Changer is not in the deck.
           const linkedBuilderId = deck.type === 'deck' ? deck.__meta.linked_builder_id : null
           const cardList = linkedBuilderId
-            ? await fetchDeckCards(linkedBuilderId)
+            ? mainBoardCards(await fetchDeckCards(linkedBuilderId))
             : deck.type === 'deck'
               ? await fetchDeckAllocations(deck.id)
-              : await fetchDeckCards(deck.id)
+              : mainBoardCards(await fetchDeckCards(deck.id))
           const sfMap = cardList.length ? await loadCardMapWithSharedPrices(cardList, { requireOracle: true }) : {}
           const normalized = normalizeDeckBuilderCards(cardList, sfMap)
           const { bracket } = analyzeBracket({ cards: normalized, gameChangerNames })
@@ -861,16 +850,21 @@ export default function BuilderPage() {
   async function loadCommunityPage() {
     setCommunityLoading(true)
     try {
+      const bracketFilter = communityFilters.bracket === 'all' ? null : Number(communityFilters.bracket)
       const { data, error } = await sb.rpc('get_community_decks', {
         p_search:     communityQuery || null,
         p_format:     communityFilters.format === 'all' ? null : communityFilters.format,
         p_colors:     communityFilters.colors.length ? communityFilters.colors : null,
         p_color_mode: communityFilters.colorMode,
-        p_bracket:    communityFilters.bracket === 'all' ? null : Number(communityFilters.bracket),
+        p_bracket:    bracketFilter,
         p_tags:       communityFilters.tags.length ? communityFilters.tags : null,
         p_sort:       communitySort,
         p_limit:      COMMUNITY_PAGE_SIZE,
         p_offset:     (communityPage - 1) * COMMUNITY_PAGE_SIZE,
+        // Only decks checked under the current rules match a bracket filter
+        // (an older B4 meant Optimized). Sent only with a bracket, so the
+        // unfiltered browse never depends on the newer RPC signature.
+        ...(bracketFilter != null ? { p_bracket_rules: BRACKET_RULES_ID } : {}),
       })
       if (error) throw error
       const rows = Array.isArray(data?.decks) ? data.decks : []
@@ -966,12 +960,12 @@ export default function BuilderPage() {
     let data = null, error = null
     for (let attempt = 0; attempt < 25; attempt++) {
       const tryName = attempt === 0 ? name : `${name} ${attempt + 1}`
-      const res = await sb.from('folders').insert({
+      const res = await sb.from('folders').insert(withNewDeckVisibility({
         user_id:     user.id,
         type:        'builder_deck',
         name:        tryName,
         description,
-      }).select().single()
+      }, new_decks_public)).select().single()
       if (!res.error && res.data) { data = res.data; error = null; break }
       error = res.error
       // 23505 = unique_violation → try the next suffix; anything else is fatal.
@@ -1079,7 +1073,7 @@ export default function BuilderPage() {
     if (busyDeckId) return
     setBusyDeckId(deck.id)
     try {
-      const copy = await duplicateBuilderDeck({ userId: user.id, deck })
+      const copy = await duplicateBuilderDeck({ userId: user.id, deck, newDecksPublic: new_decks_public })
       await invalidateHomeSnapshot(queryClient, user.id)
       await loadDecks()
       showToast(`Created "${copy.name}".`)
