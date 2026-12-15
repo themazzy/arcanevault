@@ -71,7 +71,10 @@ export default defineConfig({
         // scanner/hashpack (~11 MB of binary chunks) is cached in IndexedDB by
         // the scanner itself; ocr/** (~6 MB tesseract worker/core/traineddata)
         // is runtime-cached below on first OCR use.
-        globIgnores: ['rules/**', 'set-icons/**', 'scanner/**', '**/*.map'],
+        // android-chrome-512x512.png (63 KB) is read only by the browser's
+        // install prompt and by link crawlers (og:image), never by the app, so
+        // a first visit has no reason to download it in the background.
+        globIgnores: ['rules/**', 'set-icons/**', 'scanner/**', '**/*.map', 'android-chrome-512x512.png'],
         navigateFallback: 'index.html',
         // /d/ is excluded so shared-deck opens actually reach the network.
         // navigateFallback is precache-first, not offline-only: with the SW

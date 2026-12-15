@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import TuneDeckPanel from './TuneDeckPanel'
+
+afterEach(cleanup)
+
+const NO = { gc: false, pfm: false, mld: false, extraTurn: false, multiTurn: false }
+const PFM = { ...NO, gc: true, pfm: true }
+
+function inputs() {
+  return {
+    rows: [
+      { id: 'tomb', name: 'Ancient Tomb', qty: 1, role: 'Lands', isLand: true, isCommander: false, strength: 60, hasData: true, facts: PFM },
+      { id: 'cmd', name: 'Some Commander', qty: 1, role: 'Synergy', isLand: false, isCommander: true, strength: null, hasData: false, facts: NO },
+    ],
+    pools: {
+      Lands: [
+        { name: 'Watery Grave', role: 'Lands', strength: 50, hasData: true, facts: NO, isLand: true, owned: true },
+        { name: 'Drowned Catacomb', role: 'Lands', strength: 45, hasData: true, facts: NO, isLand: true, owned: false },
+      ],
+    },
+    pairs: [],
+    comboCompleters: new Set(),
+    roleTargets: new Map(),
+    deckColors: ['U', 'B'],
+    fillerBasic: 'Island',
+  }
+}
+
+function setup(overrides = {}) {
+  const props = {
+    estimate: 4,
+    declared: 3,
+    combosChecked: true,
+    inputs: inputs(),
+    source: 'owned',
+    onSourceChange: vi.fn(),
+    onCheckCombos: vi.fn(),
+    estimateFor: vi.fn(() => ({ bracket: 3, combosChecked: false })),
+    priceLabelFor: vi.fn(() => '€1.00'),
+    costOf: vi.fn(() => 0),
+    formatCost: v => `€${v}`,
+    verifyCombos: vi.fn(async () => ({ pairs: [] })),
+    onSave: vi.fn(async () => {}),
+    onClose: vi.fn(),
+    ...overrides,
+  }
+  render(<TuneDeckPanel {...props} />)
+  return props
+}
+
+describe('TuneDeckPanel', () => {
+  it('opens on "move down" to the declared bracket when the estimate is higher', () => {
+    setup()
+    const dialog = screen.getByRole('dialog', { name: 'Tune deck' })
+    expect(within(dialog).getByRole('button', { name: /Move down/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(dialog).getByText('Ancient Tomb')).toBeTruthy()
+    expect(within(dialog).getByText('Watery Grave')).toBeTruthy()
+  })
+
+  it('Try another moves to the next candidate, Keep this card blocks the move', async () => {
+    const user = userEvent.setup()
+    setup()
+    await user.click(screen.getByRole('button', { name: 'Try another' }))
+    expect(screen.getByText('Drowned Catacomb')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Keep this card' }))
+    expect(screen.getByText(/Kept cards still break Bracket 3/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save as private copy' }).disabled).toBe(true)
+  })
+
+  it('checks combos before saving to a bracket that forbids them, and refuses a new pair', async () => {
+    const user = userEvent.setup()
+    const props = setup({ verifyCombos: vi.fn(async () => ({ pairs: [['Watery Grave', 'Some Card']] })) })
+    await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
+    expect(props.verifyCombos).toHaveBeenCalledTimes(1)
+    expect(props.onSave).not.toHaveBeenCalled()
+    expect(screen.getByText(/builds a two-card combo/)).toBeTruthy()
+  })
+
+  it('saves once the check passes, and fails closed when the check is unavailable', async () => {
+    const user = userEvent.setup()
+    const props = setup()
+    await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
+    expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ goal: 'down', target: 3 }))
+    cleanup()
+
+    const failing = setup({ verifyCombos: vi.fn(async () => null) })
+    await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
+    expect(failing.onSave).not.toHaveBeenCalled()
+    expect(screen.getByText(/Couldn’t check combos/)).toBeTruthy()
+  })
+
+  it('explains why an incomplete deck cannot be tuned', () => {
+    setup({ blockedReason: 'Tune works on a complete deck of 100 cards; this one has 97.', inputs: null })
+    expect(screen.getByText(/complete deck of 100 cards/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save as private copy' }).disabled).toBe(true)
+  })
+})

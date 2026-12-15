@@ -40,10 +40,11 @@ export function makeDeckCopyMeta(meta) {
 }
 
 /**
- * First free "<name> copy N". `folders` is unique on (user_id, name, type) and
- * both deck types share the namespace, so the check spans both.
+ * First free "<name> copy N" (or "<name> <suffix> N"). `folders` is unique on
+ * (user_id, name, type) and both deck types share the namespace, so the check
+ * spans both.
  */
-export async function getNextCopyDeckName(userId, baseName) {
+export async function getNextCopyDeckName(userId, baseName, suffix = 'copy') {
   const base = String(baseName || 'Deck').trim() || 'Deck'
   const { data } = await sb.from('folders')
     .select('name')
@@ -51,8 +52,22 @@ export async function getNextCopyDeckName(userId, baseName) {
     .in('type', ['builder_deck', 'deck'])
   const taken = new Set((data || []).map(row => String(row.name || '').toLowerCase()))
   let n = 1
-  while (taken.has(`${base} copy ${n}`.toLowerCase())) n += 1
-  return `${base} copy ${n}`
+  while (taken.has(`${base} ${suffix} ${n}`.toLowerCase())) n += 1
+  return `${base} ${suffix} ${n}`
+}
+
+/**
+ * Meta for a Tune deck copy: a private, unlinked copy (makeDeckCopyMeta) that
+ * starts on Auto. The bracket mirror is dropped, legacy choice included — the
+ * tuned list is a different deck, so the builder estimates it afresh and the
+ * owner declares again if they want to (plan §6.6, step 5).
+ */
+export function makeTunedCopyMeta(meta) {
+  const next = makeDeckCopyMeta(meta)
+  delete next.bracket
+  delete next.bracketManual
+  delete next.bracketRules
+  return next
 }
 
 /**
