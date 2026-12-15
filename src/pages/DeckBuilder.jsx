@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
+import { withNewDeckVisibility, pairedDeckVisibility } from '../lib/newDeckVisibility'
 import {
   FORMATS, TYPE_GROUPS, classifyCardType,
   parseDeckMeta, serializeDeckMeta, getCardImageUri,
@@ -773,7 +774,7 @@ export function DeckBuilderSkeleton() {
 export default function DeckBuilderPage() {
   const { id: deckId } = useParams()
   const { user, session } = useAuth()
-  const { grid_density, price_source, default_grouping, deckbuilder_sort, reduce_motion } = useSettings()
+  const { grid_density, price_source, default_grouping, deckbuilder_sort, reduce_motion, new_decks_public } = useSettings()
   const navigate       = useNavigate()
   const location       = useLocation()
   const { showToast }  = useToast()
@@ -2147,12 +2148,12 @@ export default function DeckBuilderPage() {
       const now = new Date().toISOString()
       const copyName = await getNextCopyDeckName(user.id, deckName)
       const copyMeta = withPendingLegacyBracket(makeDeckCopyMeta(deckMeta), bracketState)
-      const { data: newDeck, error: deckError } = await sb.from('folders').insert({
+      const { data: newDeck, error: deckError } = await sb.from('folders').insert(withNewDeckVisibility({
         user_id: user.id,
         type: 'builder_deck',
         name: copyName,
         description: serializeDeckMeta(copyMeta),
-      }).select().single()
+      }, new_decks_public)).select().single()
       if (deckError) throw deckError
       createdDeckId = newDeck.id
 
@@ -5307,6 +5308,8 @@ export default function DeckBuilderPage() {
           name: deck.name,
           description: serializeDeckMeta({
             format: builderMeta.format || 'commander',
+            // The partner's visibility, not the new-decks setting (see newDeckVisibility.js).
+            ...pairedDeckVisibility(builderMeta),
             ...(builderMeta.bracket != null
               ? { bracket: builderMeta.bracket, bracketManual: !!builderMeta.bracketManual, ...(builderMeta.bracketRules ? { bracketRules: builderMeta.bracketRules } : {}) }
               : {}),

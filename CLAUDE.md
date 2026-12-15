@@ -284,7 +284,19 @@ Categories: Navigation · Actions · Folder types · View modes · Status · Gam
 
 `useSettings()` returns all user preferences plus `save(patch)`, `syncNow()`, sync status, and the last sync error. Settings write to `localStorage` immediately and debounce a Supabase upsert (800 ms).
 
-Important settings: `theme`, `oled_mode`, `higher_contrast`, `reduce_motion`, `font_size`, `font_weight`, `card_name_size`, `price_source`, `grid_density`, `show_price`, `default_grouping`, `nickname`, `anonymize_email`, `keep_screen_awake`, `show_sync_errors`, `premium`, `profile_config`.
+Important settings: `theme`, `oled_mode`, `higher_contrast`, `reduce_motion`, `font_size`, `font_weight`, `card_name_size`, `price_source`, `grid_density`, `show_price`, `default_grouping`, `nickname`, `anonymize_email`, `keep_screen_awake`, `show_sync_errors`, `premium`, `profile_config`, `new_decks_public`.
+
+**`new_decks_public`** (Settings → Deck Builder → *Make New Decks Public*, off by default, a
+`user_settings` column since 2026-12-15) stamps `is_public: true` into every deck the user
+creates **or copies** — Builder's New deck, duplicates, copying someone else's deck from
+`/d/<id>`, and each "new deck" box in Decks / Collection / Import / Scanner. Wrap any new
+`folders` insert of a deck in `withNewDeckVisibility(row, new_decks_public)`
+(`src/lib/newDeckVisibility.js`); it ignores binders, wishlists and group containers. It never
+touches existing decks. The **second half of a linked pair** (Make collection deck, Edit in
+Builder) takes its partner's visibility via `pairedDeckVisibility()` instead: the community
+browser hides a linked collection deck, so a private builder half would make a public deck
+vanish. Because a public deck can now exist before it has a card, `get_community_decks`
+skips decks whose `deck_card_count` is 0.
 
 The Scryfall metadata cache TTL is **not** a user setting — it's the static `SCRYFALL_CACHE_TTL_MS` (24 h) exported from `src/lib/scryfall.js`. The old `cache_ttl_h` setting and its `user_settings` column were removed 2026-07-17.
 

@@ -4,6 +4,7 @@ import { sb } from '../lib/supabase'
 import { getPrice, formatPrice, getScryfallKey } from '../lib/scryfall'
 import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { useSettings } from '../components/SettingsContext'
+import { withNewDeckVisibility, pairedDeckVisibility } from '../lib/newDeckVisibility'
 import { useAuth } from '../components/Auth'
 import { useToast } from '../components/ToastContext'
 import { CardDetail, FilterBar, BulkActionBar, EMPTY_FILTERS } from '../components/CardComponents'
@@ -124,7 +125,7 @@ async function addPlacementRows(targetFolder, userId, rows) {
 
 export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground }) {
   const navigate = useNavigate()
-  const { price_source, grid_density } = useSettings()
+  const { price_source, grid_density, new_decks_public } = useSettings()
   const { user } = useAuth()
   const toast = useToast()
   const [cards, setCards]           = useState([])
@@ -265,6 +266,10 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
       // have been played for months while it had no builder counterpart.
       const builderInitMeta = {
         format: meta.format || null,
+        // Takes the collection deck's visibility, not the new-decks setting: the
+        // community browser hides a linked collection deck, so a private builder
+        // half would make a public deck vanish.
+        ...pairedDeckVisibility(meta),
         ...(meta.bracket != null
           ? { bracket: meta.bracket, bracketManual: !!meta.bracketManual, ...(meta.bracketRules ? { bracketRules: meta.bracketRules } : {}) }
           : {}),
@@ -953,7 +958,7 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
           onCreateFolder={async (type, name) => {
             const { data: newFolder } = await sb
               .from('folders')
-              .insert({ name, type, user_id: user.id })
+              .insert(withNewDeckVisibility({ name, type, user_id: user.id }, new_decks_public))
               .select()
               .single()
             if (newFolder) {

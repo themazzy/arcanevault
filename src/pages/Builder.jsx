@@ -3,6 +3,8 @@ import { useNavigate, Link, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
+import { useSettings } from '../components/SettingsContext'
+import { withNewDeckVisibility } from '../lib/newDeckVisibility'
 import { Button, ConfirmModal, Modal, EmptyState, SectionHeader, ResponsiveMenu, SearchInput } from '../components/UI'
 import { parseDeckMeta, serializeDeckMeta, FORMATS } from '../lib/deckBuilderApi'
 import { unlinkPairedDeck, patchDeckMeta, setLinkedDeckVisibility, renameFolder, setDeckBracketState } from '../lib/deckSync'
@@ -674,6 +676,7 @@ function Pagination({ page, totalPages, onChange }) {
 
 export default function BuilderPage() {
   const { user } = useAuth()
+  const { new_decks_public } = useSettings()
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
@@ -961,12 +964,12 @@ export default function BuilderPage() {
     let data = null, error = null
     for (let attempt = 0; attempt < 25; attempt++) {
       const tryName = attempt === 0 ? name : `${name} ${attempt + 1}`
-      const res = await sb.from('folders').insert({
+      const res = await sb.from('folders').insert(withNewDeckVisibility({
         user_id:     user.id,
         type:        'builder_deck',
         name:        tryName,
         description,
-      }).select().single()
+      }, new_decks_public)).select().single()
       if (!res.error && res.data) { data = res.data; error = null; break }
       error = res.error
       // 23505 = unique_violation → try the next suffix; anything else is fatal.
@@ -1074,7 +1077,7 @@ export default function BuilderPage() {
     if (busyDeckId) return
     setBusyDeckId(deck.id)
     try {
-      const copy = await duplicateBuilderDeck({ userId: user.id, deck })
+      const copy = await duplicateBuilderDeck({ userId: user.id, deck, newDecksPublic: new_decks_public })
       await invalidateHomeSnapshot(queryClient, user.id)
       await loadDecks()
       showToast(`Created "${copy.name}".`)

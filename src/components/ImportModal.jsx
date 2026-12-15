@@ -1,5 +1,7 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { sb } from '../lib/supabase'
+import { useSettings } from './SettingsContext'
+import { withNewDeckVisibility } from '../lib/newDeckVisibility'
 import { Modal, ConfirmModal, ResponsiveMenu } from './UI'
 import { getImportDiscardModel } from '../lib/importDiscard'
 import { importDeckFromUrl } from '../lib/deckBuilderApi'
@@ -202,6 +204,7 @@ export default function ImportModal({
   allowTypeSelection = false,
 }) {
   const [activeFolderType, setActiveFolderType] = useState(folderType || 'binder')
+  const { new_decks_public } = useSettings()
   const noun = NOUN[activeFolderType] || activeFolderType
   const initialImport = useMemo(
     () => initialText ? parseImportText(initialText) : { entries: [], folders: {} },
@@ -364,7 +367,7 @@ export default function ImportModal({
   const handleCreateFolder = async () => {
     if (!newName.trim()) return
     const { data } = await sb.from('folders')
-      .insert({ name: newName.trim(), type: activeFolderType, user_id: userId })
+      .insert(withNewDeckVisibility({ name: newName.trim(), type: activeFolderType, user_id: userId }, new_decks_public))
       .select().single()
     if (data) {
       await putFolders([data])

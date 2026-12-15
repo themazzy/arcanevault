@@ -92,7 +92,7 @@ const KW_APPEARANCE = 'colour theme color palette premium themes obsidian crimso
 const KW_ACCESSIBILITY = 'body font serif sans-serif font weight thin regular medium bold font size small large text preview card name size compact default large reduced motion hover lifts transitions animation'
 const KW_PRICES = 'price source marketplace price type cardmarket tcgplayer show price cards grid label alerts price move spike notify threshold minimum change value look back movers'
 const KW_COLLECTION = 'default sort name price quantity set recently added grid density cozy comfortable compact cards per row'
-const KW_DECKBUILDER = 'deck builder default sort mana value color type rarity set price default grouping category type ungrouped'
+const KW_DECKBUILDER = 'deck builder default sort mana value color type rarity set price default grouping category type ungrouped new decks public private visibility community share'
 const KW_CACHE = 'local cache card metadata scryfall clear cached storage'
 const KW_COLLECTION_MGMT = 'clear collection locations binders decks wishlists delete permanently backup restore download export json file collection data safekeeping migration'
 const KW_PROFILE = 'nickname in-game name identity multiplayer lobbies tournaments public profile url view profile'
@@ -1564,6 +1564,13 @@ export default function SettingsPage() {
               ['type', 'Grouped by Type'],
               ['none', 'Ungrouped'],
             ]} />
+        </SettingRow>
+        <SettingRow
+          label="Make New Decks Public"
+          description="Decks you create or copy start public, so they show in the community deck browser and on your profile. Your existing decks don't change."
+          onRowClick={() => set('new_decks_public', !settings.new_decks_public)}
+        >
+          <Toggle value={!!settings.new_decks_public} onChange={v => set('new_decks_public', v)} />
         </SettingRow>
       </SettingsSection>
 
