@@ -610,3 +610,51 @@ export function planCopyRows(sourceRows = [], swaps = []) {
   const incoming = [...incomingByKey.values()]
   return { kept, incoming, incomingNames: incoming.map(e => e.name) }
 }
+
+/**
+ * What applying the reviewed swaps to the deck itself sends to the
+ * `apply_deck_tune` RPC: the copies to cut from each row (with the quantity
+ * the row must still hold, so a deck edited since the preview refuses the
+ * apply), copies to add to rows the deck already has, and the names still to
+ * resolve into new rows. An incoming basic land joins the main-board row of
+ * that land that survives the cuts, as in planCopyRows. A swap whose row is
+ * no longer in the deck is reported in `missing`.
+ */
+export function planApplyRows(sourceRows = [], swaps = []) {
+  const outQty = new Map()
+  for (const s of swaps) if (s?.id) outQty.set(s.id, (outQty.get(s.id) || 0) + 1)
+  const byId = new Map(sourceRows.map(r => [r.id, r]))
+  const missing = [...outQty.keys()].filter(id => !byId.has(id))
+  const cuts = [...outQty.entries()]
+    .filter(([id]) => byId.has(id))
+    .map(([id, qty]) => ({ id, qty, expected_qty: byId.get(id).qty || 1 }))
+
+  const increases = new Map()
+  const incomingByKey = new Map()
+  for (const s of swaps) {
+    const name = s?.in?.name
+    if (!name) continue
+    if (isBasicName(name)) {
+      const row = sourceRows.find(r => !r.is_commander && (r.board || 'main') === 'main' && r.card_print_id
+        && keyOfName(r.name) === keyOfName(name) && (r.qty || 1) - (outQty.get(r.id) || 0) > 0)
+      if (row) {
+        const entry = increases.get(row.id)
+        if (entry) entry.qty += 1
+        else increases.set(row.id, { card_print_id: row.card_print_id, foil: !!row.foil, qty: 1 })
+        continue
+      }
+    }
+    const entry = incomingByKey.get(keyOfName(name))
+    if (entry) entry.qty += 1
+    else incomingByKey.set(keyOfName(name), { name, qty: 1 })
+  }
+  const incoming = [...incomingByKey.values()]
+  return { cuts, increases: [...increases.values()], incoming, incomingNames: incoming.map(e => e.name), missing }
+}
+
+/** One line for deck history and the undo record. */
+export function tuneSummary({ goal, target = null, swaps = [] }) {
+  const label = TUNE_GOAL_LABELS[goal] || 'Tune'
+  const n = swaps.length
+  return `${label}${target ? ` to Bracket ${target}` : ''}: ${n} swap${n === 1 ? '' : 's'}`
+}

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   applySwapsToRows,
   planCopyRows,
+  planApplyRows,
+  tuneSummary,
   bracketBlockers,
   MIN_STRENGTH_GAIN,
   planDeckTuning,
@@ -258,5 +260,35 @@ describe('planCopyRows', () => {
     expect(kept).toEqual([{ id: 'd', name: 'Swamp', qty: 8, board: 'main' }])
     expect(incoming).toEqual([{ name: 'Plains', qty: 2 }])
     expect(incomingNames).toEqual(['Plains'])
+  })
+})
+
+describe('planApplyRows', () => {
+  const rows = [
+    { id: 'cmd', name: 'Cmd', qty: 1, is_commander: true, board: 'main', card_print_id: 'p0' },
+    { id: 'a', name: 'Card A', qty: 1, board: 'main', card_print_id: 'pa' },
+    { id: 'f', name: 'Forest', qty: 2, board: 'main', card_print_id: 'pf', foil: true },
+    { id: 's', name: 'Forest', qty: 1, board: 'side', card_print_id: 'pf' },
+  ]
+  const sw = (id, name) => ({ id, out: { id }, in: { name } })
+
+  it('cuts with expected quantities, tops up a surviving main-board basic, and lists new names once', () => {
+    const plan = planApplyRows(rows, [sw('a', 'Forest'), sw('f', 'Card B'), sw('a', 'Card B')])
+    expect(plan.cuts).toEqual([{ id: 'a', qty: 2, expected_qty: 1 }, { id: 'f', qty: 1, expected_qty: 2 }])
+    expect(plan.increases).toEqual([{ card_print_id: 'pf', foil: true, qty: 1 }])
+    expect(plan.incoming).toEqual([{ name: 'Card B', qty: 2 }])
+    expect(plan.missing).toEqual([])
+  })
+
+  it('an incoming basic whose row is cut to zero becomes a new row; an unknown row is missing', () => {
+    const plan = planApplyRows(rows, [sw('f', 'Forest'), sw('f', 'Forest'), sw('gone', 'Card C')])
+    expect(plan.increases).toEqual([])
+    expect(plan.incoming).toEqual([{ name: 'Forest', qty: 2 }, { name: 'Card C', qty: 1 }])
+    expect(plan.missing).toEqual(['gone'])
+  })
+
+  it('summarises a tune in one line', () => {
+    expect(tuneSummary({ goal: 'stronger', swaps: [1] })).toBe('Stronger here: 1 swap')
+    expect(tuneSummary({ goal: 'up', target: 4, swaps: [1, 2] })).toBe('Move up to Bracket 4: 2 swaps')
   })
 })

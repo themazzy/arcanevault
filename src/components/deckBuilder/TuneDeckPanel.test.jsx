@@ -121,6 +121,30 @@ describe('TuneDeckPanel', () => {
     expect(screen.getByText(/Alex’s deck is never changed; saving makes a private copy in your decks/)).toBeTruthy()
   })
 
+  it('offers Apply to this deck only with onApply, checks combos first, and never on someone else\u2019s deck', async () => {
+    const user = userEvent.setup()
+    setup()
+    expect(screen.queryByRole('button', { name: 'Apply to this deck' })).toBeNull()
+    cleanup()
+
+    const props = setup({ onApply: vi.fn(async () => {}) })
+    expect(screen.getByText(/You can undo it until the deck is next edited/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Apply to this deck' }))
+    expect(props.verifyCombos).toHaveBeenCalledTimes(1)
+    expect(props.onApply).toHaveBeenCalledWith(expect.objectContaining({ goal: 'down', target: 3 }))
+    expect(props.onSave).not.toHaveBeenCalled()
+    cleanup()
+
+    const refused = setup({ onApply: vi.fn(async () => { throw new Error('The deck changed since this proposal. Nothing was applied.') }) })
+    await user.click(screen.getByRole('button', { name: 'Apply to this deck' }))
+    expect(refused.onApply).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(/deck changed since this proposal/)).toBeTruthy()
+    cleanup()
+
+    setup({ onApply: vi.fn(), embedded: true, ownerLabel: 'Alex' })
+    expect(screen.queryByRole('button', { name: 'Apply to this deck' })).toBeNull()
+  })
+
   it('explains why an incomplete deck cannot be tuned', () => {
     setup({ blockedReason: 'Tune works on a complete deck of 100 cards; this one has 97.', inputs: null })
     expect(screen.getByText(/complete deck of 100 cards/)).toBeTruthy()
