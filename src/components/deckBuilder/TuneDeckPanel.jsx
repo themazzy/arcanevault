@@ -1,6 +1,8 @@
 // Tune deck — the review screen for planDeckTuning (plan §6.5). Read-only until
-// the owner saves: every proposal lives in memory, and "Save as private copy"
-// is the only write. The original deck is never changed from here.
+// the owner acts: every proposal lives in memory. "Save as private copy" writes
+// a new deck; "Apply to this deck" (only offered on the owner's own builder
+// deck, via `onApply`) changes the deck in one transaction that can be undone
+// until the deck is next edited.
 //
 // Rendered inside the Build Assistant, which owns the inputs (ranked deck rows,
 // candidate pools, combo data) so the tuner judges cards by exactly the ranking
@@ -52,6 +54,7 @@ const SOURCES = [
  * @param {Function} props.formatCost   (number) => string
  * @param {Function} props.verifyCombos (swaps) => Promise<{ pairs: string[][] } | null>
  * @param {Function} props.onSave       ({ swaps, goal, target }) => Promise
+ * @param {Function} [props.onApply]    ({ swaps, goal, target }) => Promise; applies to the open deck
  * @param {Function} props.onClose
  * @param {boolean} props.unofficial
  * @param {string|null} props.blockedReason why the deck can't be tuned yet (incomplete or oversized)
@@ -61,7 +64,7 @@ const SOURCES = [
 export default function TuneDeckPanel({
   estimate, declared = null, combosChecked, combosLoading = false, onCheckCombos,
   inputs, source, onSourceChange, estimateFor, priceLabelFor, costOf, formatCost,
-  verifyCombos, onSave, onClose, unofficial = false, blockedReason = null,
+  verifyCombos, onSave, onApply = null, onClose, unofficial = false, blockedReason = null,
   embedded = false, ownerLabel = null,
 }) {
   // A stay is judged against the bracket the owner plays (declared, else the
@@ -77,7 +80,7 @@ export default function TuneDeckPanel({
   const [keepIds, setKeepIds] = useState(() => new Set())
   const [rejected, setRejected] = useState(() => new Set())
   const [openWhy, setOpenWhy] = useState(null)
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState(null) // null | 'copy' | 'apply'
   const [verifyError, setVerifyError] = useState(null)
   const cardRef = useRef(null)
 
@@ -125,10 +128,10 @@ export default function TuneDeckPanel({
     if (Number.isFinite(n) && n >= 1) setMaxSwaps(Math.min(TUNE_MAX_SWAPS, n))
   }
 
-  async function handleSave() {
+  async function handleSave(kind = 'copy') {
     if (!plan || plan.status !== 'ready' || saving) return
     setVerifyError(null)
-    setSaving(true)
+    setSaving(kind)
     try {
       // The finished list is checked with Commander Spellbook before saving
       // whenever the destination forbids two-card combos: an incoming card
@@ -136,7 +139,7 @@ export default function TuneDeckPanel({
       if (needsComboCheck) {
         const res = await verifyCombos(plan.swaps)
         if (!res) {
-          setVerifyError({ text: 'Couldn’t check combos with Commander Spellbook, so nothing was saved. Try again in a moment.' })
+          setVerifyError({ text: `Couldn’t check combos with Commander Spellbook, so nothing was ${kind === 'apply' ? 'applied' : 'saved'}. Try again in a moment.` })
           return
         }
         // A move promises the destination bracket, so ANY two-card combo left
@@ -155,15 +158,16 @@ export default function TuneDeckPanel({
           const fix = combosChecked
             ? 'Check combos again so Tune can plan a cut for it.'
             : 'Press Check combos so Tune can plan a cut for it.'
-          setVerifyError({ text: `Bracket ${limitBracket} doesn’t allow two-card combos, and the copy would still have ${surviving.map(p => p.join(' + ')).join('; ')}. ${fix}`, names: surviving.flat() })
+          setVerifyError({ text: `Bracket ${limitBracket} doesn’t allow two-card combos, and the ${kind === 'apply' ? 'deck' : 'copy'} would still have ${surviving.map(p => p.join(' + ')).join('; ')}. ${fix}`, names: surviving.flat() })
           return
         }
       }
-      await onSave({ swaps: plan.swaps, goal, target: effectiveTarget })
+      if (kind === 'apply') await onApply({ swaps: plan.swaps, goal, target: effectiveTarget })
+      else await onSave({ swaps: plan.swaps, goal, target: effectiveTarget })
     } catch (err) {
-      setVerifyError({ text: err?.message || 'Saving the copy failed. Your deck is unchanged.' })
+      setVerifyError({ text: err?.message || (kind === 'apply' ? 'Applying the tune failed. Your deck is unchanged.' : 'Saving the copy failed. Your deck is unchanged.') })
     } finally {
-      setSaving(false)
+      setSaving(null)
     }
   }
 
@@ -171,9 +175,12 @@ export default function TuneDeckPanel({
   const estimateNote = declared && estimate && declared !== estimate
     ? `Declared ${declared}, estimated ${estimate}.`
     : declared ? 'Declared bracket.' : 'Estimated bracket.'
+  const canApply = typeof onApply === 'function' && !ownerLabel
   const saveNote = ownerLabel
     ? `${ownerLabel}\u2019s deck is never changed; saving makes a private copy in your decks.`
-    : 'Nothing changes until you save a private copy.'
+    : canApply
+      ? 'Nothing changes until you apply or save a copy.'
+      : 'Nothing changes until you save a private copy.'
 
   return (
     <div className={`${styles.overlay}${embedded ? ' ' + styles.embedded : ''}`} role="dialog" aria-modal="true" aria-label="Tune deck">
@@ -341,8 +348,8 @@ export default function TuneDeckPanel({
                         </div>
                       )}
                       <div className={styles.swapActions}>
-                        <Button size="sm" variant="ghost" onClick={() => keep(s.out.id)} disabled={saving}>Keep this card</Button>
-                        {!s.in.filler && <Button size="sm" variant="ghost" onClick={() => tryAnother(s.in.name)} disabled={saving}>Try another</Button>}
+                        <Button size="sm" variant="ghost" onClick={() => keep(s.out.id)} disabled={!!saving}>Keep this card</Button>
+                        {!s.in.filler && <Button size="sm" variant="ghost" onClick={() => tryAnother(s.in.name)} disabled={!!saving}>Try another</Button>}
                         <Button size="sm" variant="ghost" onClick={() => setOpenWhy(k => (k === s.key ? null : s.key))} aria-expanded={openWhy === s.key}>
                           Why this swap?
                         </Button>
@@ -364,17 +371,25 @@ export default function TuneDeckPanel({
             )}
             {verifyError && <div className={`${styles.note} ${styles.warn}`}>{verifyError.text}</div>}
             {needsComboCheck && plan.status === 'ready' && (
-              <div className={styles.hint}>Saving checks the finished list with Commander Spellbook first.</div>
+              <div className={styles.hint}>{canApply ? 'Applying or saving' : 'Saving'} checks the finished list with Commander Spellbook first.</div>
+            )}
+            {canApply && plan.status === 'ready' && (
+              <div className={styles.hint}>Apply changes this deck. You can undo it until the deck is next edited.</div>
             )}
           </>
         )}
         </>)}
 
         <div className={styles.actions}>
-          <Button variant="ghost" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button variant="primary" onClick={handleSave} disabled={!!blockedReason || !plan || plan.status !== 'ready' || saving}>
-            {saving ? 'Saving copy…' : 'Save as private copy'}
+          <Button variant="ghost" onClick={onClose} disabled={!!saving}>Cancel</Button>
+          <Button variant={canApply ? 'ghost' : 'primary'} onClick={() => handleSave('copy')} disabled={!!blockedReason || !plan || plan.status !== 'ready' || !!saving}>
+            {saving === 'copy' ? 'Saving copy…' : 'Save as private copy'}
           </Button>
+          {canApply && (
+            <Button variant="primary" onClick={() => handleSave('apply')} disabled={!!blockedReason || !plan || plan.status !== 'ready' || !!saving}>
+              {saving === 'apply' ? 'Applying…' : 'Apply to this deck'}
+            </Button>
+          )}
         </div>
       </div>
     </div>

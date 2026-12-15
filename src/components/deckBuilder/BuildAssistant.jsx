@@ -635,7 +635,7 @@ function MenuOption({ active, onClick, children, desc }) {
 // needs — enabler targets, type floors, top-end allowance, the draw sub-curve
 // share — is derived per commander from that commander's EDHREC page, so the
 // settings that used to be knobs tune themselves and stay hidden.
-export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, declaredBracket = null, initialTune = false, tuneOnly = false, ownerLabel = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onSaveTunedCopy, onClose }) {
+export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, declaredBracket = null, initialTune = false, tuneOnly = false, ownerLabel = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onSaveTunedCopy, onApplyTune, onClose }) {
   // Unknown ids fall back to Commander; DeckBuilder only opens the assistant
   // for the command-zone formats assistantFormat knows.
   const fmt = useMemo(() => assistantFormat(formatId) || assistantFormat('commander'), [formatId])
@@ -1938,6 +1938,10 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     if (typeof onSaveTunedCopy !== 'function') throw new Error('Saving a copy isn\u2019t available here.')
     await onSaveTunedCopy({ swaps, goal, target })
   }, [onSaveTunedCopy])
+  const handleTuneApply = useCallback(async ({ swaps, goal, target }) => {
+    if (typeof onApplyTune !== 'function') throw new Error('Applying isn\u2019t available here.')
+    await onApplyTune({ swaps, goal, target })
+  }, [onApplyTune])
 
   const autoFillBase = useMemo(() => {
     if (!plan || loading) return null
@@ -4023,7 +4027,9 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
                   variant="ghost"
                   onClick={() => setTuneOpen(true)}
                   disabled={finishing || loading}
-                  title="Swap cards to make the deck stronger, softer, or fit another bracket. Saves as a private copy."
+                  title={typeof onApplyTune === 'function'
+                    ? 'Swap cards to make the deck stronger, softer, or fit another bracket. Apply to this deck or save a private copy.'
+                    : 'Swap cards to make the deck stronger, softer, or fit another bracket. Saves as a private copy.'}
                 >
                   Tune deck
                 </Button>
@@ -4061,6 +4067,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
             formatCost={tuneFormatCost}
             verifyCombos={verifyTuneCombos}
             onSave={handleTuneSave}
+            onApply={typeof onApplyTune === 'function' ? handleTuneApply : null}
             onClose={() => setTuneOpen(false)}
             unofficial={bracketUnofficial}
           />

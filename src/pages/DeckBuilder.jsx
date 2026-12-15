@@ -104,6 +104,7 @@ import {
 } from '../lib/deckBuilderWrites'
 import { makeDeckCopyMeta, getNextCopyDeckName } from '../lib/deckDuplicate'
 import { saveTunedDeckCopy } from '../lib/tunedDeckCopy'
+import { applyTuneInPlace, undoLastTune, fetchTuneUndoStatus, deckUndoSignature } from '../lib/tuneApply'
 import {
   ListViewIcon,
   StacksViewIcon,
@@ -729,10 +730,73 @@ const MoveOwnedCardsModal = lazyModal(() => import('../components/deckBuilder/Mo
 const DeckMetaModal       = lazyModal(() => import('../components/deckBuilder/DeckMetaModal'))
 const BuildAssistant      = lazyModal(() => import('../components/deckBuilder/BuildAssistant'), 'BuildAssistant')
 const ExportModal         = lazyModal(() => import('../components/ExportModal'))
+
 import { useCommanderSearch } from '../hooks/useCommanderSearch'
 import { useCardSearch } from '../hooks/useCardSearch'
 import { useCombosFetch } from '../hooks/useCombosFetch'
 import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
+
+// Fills type line, mana cost, cmc, color identity and the printing fields a
+// deck_cards_view row lacks, from Scryfall metadata. Used by the deck load and
+// by the reload after an in-place Tune apply or undo.
+async function enrichDeckCardsWithMetadata(rows) {
+  const rowsNeedingMeta = (rows || []).filter(row => !row.type_line || !row.image_uri || row.cmc == null)
+  if (!rowsNeedingMeta.length) return rows || []
+
+  const missingIds = [...new Set(rowsNeedingMeta.map(row => row.scryfall_id).filter(Boolean))]
+  const fetchedByIdRows = missingIds.length ? await fetchCardsByScryfallIds(missingIds) : []
+  const fetchedById = new Map(fetchedByIdRows.map(card => [card.id, card]))
+
+  const unresolvedNameRows = rowsNeedingMeta.filter(row => !row.scryfall_id || !fetchedById.has(row.scryfall_id))
+  const missingMetaNames = [...new Set(unresolvedNameRows.map(row => row.name).filter(Boolean))]
+  const fetchedByNameRows = missingMetaNames.length ? await fetchCardsByNames(missingMetaNames) : []
+  const fetchedByName = new Map(fetchedByNameRows.map(card => [(card.name || '').toLowerCase(), card]))
+  const enrichedRows = (rows || []).map(row => {
+    const resolvedById   = row.scryfall_id ? fetchedById.get(row.scryfall_id) : null
+    const resolvedByName = !resolvedById   ? fetchedByName.get((row.name || '').toLowerCase()) : null
+    const fetched = resolvedById || resolvedByName
+    if (!fetched) return row
+    const meta = getDeckBuilderCardMeta(fetched)
+
+    // Only update printing-identity fields (scryfall_id, set, image) when:
+    // - resolved via the card's own ID (safe — same card), OR
+    // - the row genuinely has no printing info yet (name-only, e.g. text import)
+    // Never overwrite an existing scryfall_id with a name lookup — that
+    // would silently reassign to whatever Scryfall currently returns as
+    // the "newest" printing (e.g. an upcoming set reprint).
+    const canUpdatePrinting = !!resolvedById || !row.scryfall_id
+
+    const next = {
+      ...row,
+      type_line: row.type_line || meta.type_line,
+      mana_cost: row.mana_cost || meta.mana_cost,
+      cmc: row.cmc ?? meta.cmc,
+      color_identity: (row.color_identity && row.color_identity.length > 0)
+        ? row.color_identity
+        : (meta.color_identity || []),
+      ...(canUpdatePrinting && {
+        scryfall_id:       row.scryfall_id       || meta.scryfall_id,
+        set_code:          row.set_code          || meta.set_code,
+        collector_number:  row.collector_number  || meta.collector_number,
+        image_uri:         row.image_uri         || meta.image_uri || null,
+      }),
+    }
+
+    const changed =
+      next.scryfall_id !== row.scryfall_id ||
+      next.set_code !== row.set_code ||
+      next.collector_number !== row.collector_number ||
+      next.type_line !== row.type_line ||
+      next.mana_cost !== row.mana_cost ||
+      next.cmc !== row.cmc ||
+      JSON.stringify(next.color_identity || []) !== JSON.stringify(row.color_identity || []) ||
+      next.image_uri !== row.image_uri
+
+    return changed ? next : row
+  })
+
+  return enrichedRows
+}
 
 // ── Main DeckBuilder component ────────────────────────────────────────────────
 // Cold-open placeholder. The warm path never reaches this: the loader below
@@ -845,6 +909,15 @@ export default function DeckBuilderPage() {
   const [assistantLab, setAssistantLab] = useState(false)
   // Opens the assistant straight into Tune deck (the editor's "Tune deck" action).
   const [assistantTune, setAssistantTune] = useState(false)
+  // The deck's last in-place Tune, while it can still be undone: its summary
+  // and deckUndoSignature of the list right after it. Any edit changes the
+  // list's signature, which hides the undo (the server would refuse it too).
+  const [tuneUndo, setTuneUndo] = useState(null)
+  const tuneUndoBusyRef = useRef(false)
+  // The open deck, for the apply toast's Undo: it can be pressed after
+  // navigating to another deck, and must not act on that one.
+  const openDeckIdRef = useRef(deckId)
+  useEffect(() => { openDeckIdRef.current = deckId }, [deckId])
   const [isAdmin, setIsAdmin] = useState(false)
   // Guided-build blocker: raised from mount when arriving via Builder's guided
   // "Start Building" (router state carries the commander), held over the deck
@@ -1439,65 +1512,6 @@ export default function DeckBuilderPage() {
         }
         const categoryRows = await categoriesPromise
         if (!ignore) setDeckCategories(categoryRows)
-
-        async function enrichDeckCardsWithMetadata(rows) {
-          const rowsNeedingMeta = (rows || []).filter(row => !row.type_line || !row.image_uri || row.cmc == null)
-          if (!rowsNeedingMeta.length) return rows || []
-
-          const missingIds = [...new Set(rowsNeedingMeta.map(row => row.scryfall_id).filter(Boolean))]
-          const fetchedByIdRows = missingIds.length ? await fetchCardsByScryfallIds(missingIds) : []
-          const fetchedById = new Map(fetchedByIdRows.map(card => [card.id, card]))
-
-          const unresolvedNameRows = rowsNeedingMeta.filter(row => !row.scryfall_id || !fetchedById.has(row.scryfall_id))
-          const missingMetaNames = [...new Set(unresolvedNameRows.map(row => row.name).filter(Boolean))]
-          const fetchedByNameRows = missingMetaNames.length ? await fetchCardsByNames(missingMetaNames) : []
-          const fetchedByName = new Map(fetchedByNameRows.map(card => [(card.name || '').toLowerCase(), card]))
-          const enrichedRows = (rows || []).map(row => {
-            const resolvedById   = row.scryfall_id ? fetchedById.get(row.scryfall_id) : null
-            const resolvedByName = !resolvedById   ? fetchedByName.get((row.name || '').toLowerCase()) : null
-            const fetched = resolvedById || resolvedByName
-            if (!fetched) return row
-            const meta = getDeckBuilderCardMeta(fetched)
-
-            // Only update printing-identity fields (scryfall_id, set, image) when:
-            // - resolved via the card's own ID (safe — same card), OR
-            // - the row genuinely has no printing info yet (name-only, e.g. text import)
-            // Never overwrite an existing scryfall_id with a name lookup — that
-            // would silently reassign to whatever Scryfall currently returns as
-            // the "newest" printing (e.g. an upcoming set reprint).
-            const canUpdatePrinting = !!resolvedById || !row.scryfall_id
-
-            const next = {
-              ...row,
-              type_line: row.type_line || meta.type_line,
-              mana_cost: row.mana_cost || meta.mana_cost,
-              cmc: row.cmc ?? meta.cmc,
-              color_identity: (row.color_identity && row.color_identity.length > 0)
-                ? row.color_identity
-                : (meta.color_identity || []),
-              ...(canUpdatePrinting && {
-                scryfall_id:       row.scryfall_id       || meta.scryfall_id,
-                set_code:          row.set_code          || meta.set_code,
-                collector_number:  row.collector_number  || meta.collector_number,
-                image_uri:         row.image_uri         || meta.image_uri || null,
-              }),
-            }
-
-            const changed =
-              next.scryfall_id !== row.scryfall_id ||
-              next.set_code !== row.set_code ||
-              next.collector_number !== row.collector_number ||
-              next.type_line !== row.type_line ||
-              next.mana_cost !== row.mana_cost ||
-              next.cmc !== row.cmc ||
-              JSON.stringify(next.color_identity || []) !== JSON.stringify(row.color_identity || []) ||
-              next.image_uri !== row.image_uri
-
-            return changed ? next : row
-          })
-
-          return enrichedRows
-        }
 
         const cardsResult = await cardsPromise
         if (cardsResult.err) throw cardsResult.err
@@ -2253,6 +2267,120 @@ export default function DeckBuilderPage() {
     navigate(`/builder/${saved.id}`)
   }
 
+  // Pending quantity edits are debounced writes; an apply or undo checks the
+  // server's list, so they go first.
+  async function flushPendingQtyWrites() {
+    const ids = [...qtyTimers.current.keys()]
+    for (const id of ids) { clearTimeout(qtyTimers.current.get(id)); qtyTimers.current.delete(id) }
+    await Promise.all(ids.map(async id => {
+      const latest = deckCardsRef.current.find(dc => dc.id === id)
+      if (!latest || latest.qty <= 0) return
+      await sbExec(sb.from('deck_cards').update({ qty: latest.qty, updated_at: new Date().toISOString() }).eq('id', id), { label: 'Update qty failed' })
+    }))
+  }
+
+  // After a server-side change of the whole list (Tune apply or undo): the
+  // rows and categories as the server now has them, ids included.
+  async function reloadDeckCardsFromServer() {
+    const [rows, categories] = await Promise.all([fetchDeckCards(deckId), fetchDeckCategories(deckId)])
+    const enriched = await enrichDeckCardsWithMetadata(rows)
+    deckCategoriesRef.current = categories
+    setDeckCategories(categories)
+    deckCardsRef.current = enriched
+    setDeckCards(enriched)
+    replaceDeckCards(deckId, enriched).catch(() => {})
+    return enriched
+  }
+
+  // Tune deck applied to this deck (owner's builder deck only). The server
+  // applies every swap in one transaction, refusing if a cut row changed
+  // since the preview, and keeps one undo record. A linked pair's collection
+  // half is untouched; the builder's sync review shows the drift.
+  async function handleApplyTune({ swaps, goal, target }) {
+    if (!deckId || !user?.id || isCollectionDeck) throw new Error('Applying isn’t available on this deck.')
+    if (!requireHydratedDeck()) throw new Error('This deck is still loading. Try again in a moment.')
+    assertOnline('You’re offline. Applying a tune needs a connection.')
+    await flushPendingQtyWrites()
+    const before = new Set(deckCardsRef.current.map(dc => dc.id))
+    const result = await applyTuneInPlace({
+      deckId,
+      userId: user.id,
+      priceSource: price_source,
+      sourceRows: deckCardsRef.current,
+      swaps,
+      goal,
+      target,
+    })
+    logDeckChange(deckId, user.id, 'Tune', `${result.summary}, applied to this deck`)
+    setShowBuildAssistant(false)
+    setAssistantTune(false)
+    let rows
+    try {
+      rows = await reloadDeckCardsFromServer()
+    } catch (err) {
+      console.error('[DeckBuilder] reload after tune failed:', err)
+      showToast('The tune was applied, but the deck couldn’t reload. Refresh the page to see it.', { tone: 'error', duration: 6000 })
+      return
+    }
+    queueOwnershipRefreshForRows(rows.filter(r => !before.has(r.id)))
+    setTuneUndo({ summary: result.summary, sig: deckUndoSignature(rows) })
+    const linkedNote = deckMetaRef.current?.linked_deck_id ? ' Sync Collection to match your cards.' : ''
+    showToast(`Applied ${swaps.length} swap${swaps.length === 1 ? '' : 's'} to this deck.${linkedNote}`, {
+      tone: 'success',
+      duration: 10000,
+      actionLabel: 'Undo',
+      onAction: () => {
+        if (openDeckIdRef.current !== deckId) {
+          showToast('Open that deck again to undo its tune (More \u2192 Undo last tune).', { tone: 'info' })
+          return
+        }
+        return handleUndoTune()
+      },
+    })
+  }
+
+  async function handleUndoTune() {
+    if (!deckId || !user?.id || tuneUndoBusyRef.current) return
+    tuneUndoBusyRef.current = true
+    try {
+      assertOnline('You’re offline. Undoing a tune needs a connection.')
+      await flushPendingQtyWrites()
+      const res = await undoLastTune(deckId)
+      setTuneUndo(null)
+      logDeckChange(deckId, user.id, 'Tune', `Undid ${res.summary || 'the last tune'}`)
+      try {
+        await reloadDeckCardsFromServer()
+      } catch (err) {
+        console.error('[DeckBuilder] reload after tune undo failed:', err)
+        showToast('The tune was undone, but the deck couldn’t reload. Refresh the page to see it.', { tone: 'error', duration: 6000 })
+        return
+      }
+      showToast('Tune undone. The deck is back as it was.', { tone: 'info' })
+    } catch (err) {
+      setTuneUndo(null)
+      showToast(err?.message || 'Undoing the tune failed.', { tone: 'error', duration: 5000 })
+    } finally {
+      tuneUndoBusyRef.current = false
+    }
+  }
+
+  // Whether this deck has a tune that can still be undone, read once the deck
+  // has loaded. Commander builder decks only: Tune isn't offered elsewhere.
+  useEffect(() => {
+    if (!deckId || !deckHydrated || !isEDH || isCollectionDeck || !user?.id) return
+    let ignore = false
+    fetchTuneUndoStatus(deckId).then(status => {
+      if (ignore) return
+      setTuneUndo(status?.available ? { summary: status.summary || '', sig: deckUndoSignature(deckCardsRef.current) } : null)
+    })
+    return () => { ignore = true }
+  }, [deckId, deckHydrated, isEDH, isCollectionDeck, user?.id])
+
+  const tuneUndoAvailable = useMemo(
+    () => !!tuneUndo && deckUndoSignature(deckCards) === tuneUndo.sig,
+    [tuneUndo, deckCards],
+  )
+
   async function handleDeleteBuilderDeck() {
     if (!deckId || isCollectionDeck || deleteDeckBusy) return
     const ok = await confirmAsync('Delete this builder deck? This cannot be undone.')
@@ -2315,6 +2443,12 @@ export default function DeckBuilderPage() {
       {includeTune && isEDH && !isCollectionDeck && (
         <button className={uiStyles.responsiveMenuAction} onClick={() => { if (requireHydratedDeck()) { setAssistantLab(false); setAssistantTune(true); setShowBuildAssistant(true) } close() }}>
           <span>Tune deck</span>
+          <LightningIcon size={13} />
+        </button>
+      )}
+      {includeTune && isEDH && !isCollectionDeck && tuneUndoAvailable && (
+        <button className={uiStyles.responsiveMenuAction} onClick={() => { close(); handleUndoTune() }} title={tuneUndo?.summary || undefined}>
+          <span>Undo last tune</span>
           <LightningIcon size={13} />
         </button>
       )}
@@ -7326,6 +7460,7 @@ export default function DeckBuilderPage() {
           declaredBracket={bracketChoice.declared}
           initialTune={assistantTune}
           onSaveTunedCopy={isCollectionDeck ? undefined : handleSaveTunedCopy}
+          onApplyTune={isCollectionDeck ? undefined : handleApplyTune}
           onAddCard={addCardToDeck}
           onAddCards={addCardsToDeckBulk}
           onUndoAutoFill={undoAutoFill}
