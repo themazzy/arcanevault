@@ -12,7 +12,7 @@ import { useToast } from '../components/ToastContext'
 import { CardDetail, FilterBar, BulkActionBar, EMPTY_FILTERS } from '../components/CardComponents'
 import VirtualCardGrid from '../components/VirtualCardGrid'
 import VirtualCardTable from '../components/VirtualCardTable'
-import { ProgressBar, ErrorBox, EmptyState, LibraryEmptyState, SectionHeader, Button, ResponsiveMenu, Select } from '../components/UI'
+import { ProgressBar, ErrorBox, EmptyState, LibraryEmptyState, SectionHeader, Button, DropdownMenu, Select } from '../components/UI'
 import { BrowserSkeleton } from '../components/Skeletons'
 import { AddIcon, CheckIcon, CollectionIcon, ExportIcon, FilterIcon, GridViewIcon, ImportIcon, ScannerIcon, SettingsIcon, SortIcon, TableViewIcon } from '../icons'
 import AddCardModal from '../components/AddCardModal'
@@ -1500,30 +1500,16 @@ export default function CollectionPage() {
                 <AddIcon size={14} /> <span>Add Card</span>
               </Button>
             )}
-            <ResponsiveMenu
+            <DropdownMenu
               title="Sort Cards"
+              options={SORT_OPTIONS} value={sort} onChange={setSort}
               portal
-              trigger={({ toggle }) => (
-                <Button variant="ghost" size="sm" onClick={toggle} title={currentSortLabel} aria-label="Sort cards">
+              trigger={({ open, toggle }) => (
+                <Button variant="ghost" size="sm" onClick={toggle} aria-expanded={open} title={currentSortLabel} aria-label="Sort cards">
                   <SortIcon size={14} /> <span>Sort</span>
                 </Button>
               )}
-            >
-              {({ close }) => (
-                <div className={uiStyles.responsiveMenuList}>
-                  {SORT_OPTIONS.map(([value, label]) => (
-                    <button
-                      key={value}
-                      className={`${uiStyles.responsiveMenuAction}${sort === value ? ' ' + uiStyles.responsiveMenuActionActive : ''}`}
-                      onClick={() => { setSort(value); close() }}
-                    >
-                      <span>{label}</span>
-                      <span className={uiStyles.responsiveMenuCheck}>{sort === value ? <CheckIcon size={12} /> : null}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </ResponsiveMenu>
+            />
             <Button
               variant={hasActiveCollectionFilters(filters) ? 'default' : 'ghost'}
               size="sm"
@@ -1533,7 +1519,7 @@ export default function CollectionPage() {
             >
               <FilterIcon size={14} /> <span>Filters</span>
             </Button>
-            <ResponsiveMenu
+            <DropdownMenu
               title="Collection Actions"
               portal
               trigger={({ toggle }) => (
@@ -1578,7 +1564,7 @@ export default function CollectionPage() {
                   )}
                 </div>
               )}
-            </ResponsiveMenu>
+            </DropdownMenu>
           </div>
         )}
       </>}

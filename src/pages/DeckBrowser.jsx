@@ -8,7 +8,7 @@ import { withNewDeckVisibility, pairedDeckVisibility } from '../lib/newDeckVisib
 import { useAuth } from '../components/Auth'
 import { useToast } from '../components/ToastContext'
 import { CardDetail, FilterBar, BulkActionBar, EMPTY_FILTERS } from '../components/CardComponents'
-import { EmptyState, LibraryEmptyState, Button, ConfirmModal, ResponsiveMenu } from '../components/UI'
+import { EmptyState, LibraryEmptyState, Button, ConfirmModal, DropdownMenu } from '../components/UI'
 import { BrowserSkeleton } from '../components/Skeletons'
 import { ChevronLeftIcon, EditIcon, ImageIcon, ImportIcon, ExportIcon, AddIcon, BuilderIcon, DeckIcon, RemoveIcon, SettingsIcon, DeleteIcon } from '../icons'
 import AddCardModal from '../components/AddCardModal'
@@ -858,7 +858,7 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
                 <BuilderIcon size={12} /> {builderActionLabel}
                 {unsyncedChipLabel && <span className={styles.unsyncedChip}>{unsyncedChipLabel}</span>}
               </button>
-              <ResponsiveMenu
+              <DropdownMenu
                 title="Deck Actions"
                 portal
                 trigger={({ toggle }) => (
@@ -883,7 +883,7 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
                     )}
                   </div>
                 )}
-              </ResponsiveMenu>
+              </DropdownMenu>
             </div>
           </div>
         <div className={styles.headerBackRow}>

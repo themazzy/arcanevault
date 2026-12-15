@@ -1083,37 +1083,18 @@
 }
 
 .archiveResults {
+  composes: list from '../components/DropdownMenu.module.css';
   position: absolute;
   z-index: 20;
   top: calc(100% + 6px);
   left: 0;
   right: 0;
-  max-height: 320px;
-  overflow: auto;
-  border: 1px solid var(--s-border2);
-  border-radius: 8px;
-  background: var(--popup-bg);
-  box-shadow: var(--shadow-md);
-  padding: 6px;
+  max-height: min(320px, 45dvh);
 }
-
 .archiveResult {
-  width: 100%;
+  composes: row from '../components/DropdownMenu.module.css';
   min-height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
 }
-
-.archiveResult:hover:not(:disabled) { background: var(--s2); }
-.archiveResult:disabled { opacity: 0.45; cursor: default; }
 
 .archiveResultThumb {
   width: 32px;

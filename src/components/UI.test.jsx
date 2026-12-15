@@ -3,7 +3,7 @@
 import { useRef } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ConfirmModal, LibraryEmptyState, Modal, ResponsiveMenu, useModalKeys } from './UI'
+import { ConfirmModal, LibraryEmptyState, Modal, DropdownMenu, useModalKeys } from './UI'
 
 describe('LibraryEmptyState', () => {
   afterEach(cleanup)
@@ -165,15 +165,15 @@ describe('shared UI ref-sensitive behavior', () => {
     expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'))
   })
 
-  it('ResponsiveMenu closes from the non-passive touch backdrop handler', () => {
+  it('DropdownMenu closes from the non-passive touch backdrop handler', () => {
     vi.useFakeTimers()
     render(
-      <ResponsiveMenu
+      <DropdownMenu
         title="Test menu"
         trigger={({ toggle }) => <button onClick={toggle}>Open test menu</button>}
       >
         {({ close }) => <button onClick={close}>Menu action</button>}
-      </ResponsiveMenu>,
+      </DropdownMenu>,
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Open test menu' }))
@@ -359,14 +359,14 @@ describe('useModalKeys overlay stacking', () => {
 // scrolls of its own option list — and store a fresh style object each time,
 // re-rendering every option per scroll frame. Inner scrolls are now ignored and
 // an unchanged measurement keeps the old object, so neither re-renders.
-describe('ResponsiveMenu scrolling', () => {
+describe('DropdownMenu scrolling', () => {
   afterEach(cleanup)
 
   for (const portal of [false, true]) {
     it(`does not re-render the options on scroll (portal=${portal})`, () => {
       let renders = 0
       render(
-        <ResponsiveMenu
+        <DropdownMenu
           title="Scroll menu"
           portal={portal}
           trigger={({ toggle }) => <button onClick={toggle}>Open scroll menu</button>}
@@ -375,7 +375,7 @@ describe('ResponsiveMenu scrolling', () => {
             renders += 1
             return <div data-testid="option-list">{Array.from({ length: 40 }, (_, i) => <div key={i}>Option {i}</div>)}</div>
           }}
-        </ResponsiveMenu>,
+        </DropdownMenu>,
       )
 
       fireEvent.click(screen.getByRole('button', { name: 'Open scroll menu' }))

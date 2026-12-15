@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { sb } from '../lib/supabase'
 import { useSettings } from './SettingsContext'
 import { withNewDeckVisibility } from '../lib/newDeckVisibility'
-import { Modal, ConfirmModal, ResponsiveMenu } from './UI'
+import { Modal, ConfirmModal, DropdownMenu } from './UI'
 import { getImportDiscardModel } from '../lib/importDiscard'
 import { importDeckFromUrl } from '../lib/deckBuilderApi'
 import {
@@ -224,7 +224,6 @@ export default function ImportModal({
   const [resolveProgress, setResolveProgress] = useState({ done: 0, total: 0 })
   const [folders, setFolders] = useState((initialFolders || []).filter(folder => !isGroupFolder(folder)))
   const [folderId, setFolderId] = useState(defaultFolderId || '')
-  const [folderSearch, setFolderSearch] = useState('')
   const [newName, setNewName] = useState('')
   const [creating, setCreating] = useState(false)
   const [progress, setProgress] = useState(0)
@@ -249,9 +248,6 @@ export default function ImportModal({
   const destinationLabel = noun.toLowerCase()
   const matchedPreviewRows = resolvedRows.filter(row => row.status === 'matched')
   const canImport = !resolving && matchedPreviewRows.length > 0 && (hasSourceFolders || !!folderId)
-  const filteredFolders = destinationFolders.filter(f =>
-    !folderSearch.trim() || f.name.toLowerCase().includes(folderSearch.toLowerCase())
-  )
   const locationStats = previewRows.reduce((stats, row) => {
     const folder = sourceFolders[row.sourceLocation]
     if (!folder) return stats
@@ -887,7 +883,6 @@ export default function ImportModal({
                     onClick={() => {
                       setActiveFolderType(option.id)
                       setFolderId('')
-                      setFolderSearch('')
                       setCreating(false)
                     }}
                   >
@@ -900,14 +895,18 @@ export default function ImportModal({
             {!hasSourceFolders && !destinationFixed && (
               !creating ? (
                 <div className={styles.pickerRow}>
-                  <ResponsiveMenu
+                  <DropdownMenu
                     title={`Select ${noun}`}
                     align="left"
                     wrapClassName={styles.folderCombo}
                     portal
-                    onOpenChange={(open) => { if (!open) setFolderSearch('') }}
+                    options={destinationFolders.map(folder => [folder.id, folder.name])}
+                    value={folderId}
+                    onChange={setFolderId}
+                    searchable
+                    emptyLabel={`No ${destinationLabel}s yet`}
                     trigger={({ open, toggle }) => (
-                      <button type="button" className={styles.folderComboBtn} onClick={toggle}>
+                      <button type="button" className={styles.folderComboBtn} aria-expanded={open} onClick={toggle}>
                         <span className={!folderId ? styles.folderComboBtnPlaceholder : ''}>
                           {selectedFolderName || `Choose ${noun.toLowerCase()}...`}
                         </span>
@@ -916,37 +915,7 @@ export default function ImportModal({
                         </span>
                       </button>
                     )}
-                  >
-                    {({ close }) => (
-                      <>
-                        <input
-                          autoFocus
-                          className={styles.folderDropSearch}
-                          value={folderSearch}
-                          onChange={e => setFolderSearch(e.target.value)}
-                          placeholder={`Search ${noun.toLowerCase()}s...`}
-                          onMouseDown={e => e.stopPropagation()}
-                        />
-                        <div className={uiStyles.responsiveMenuList}>
-                          {filteredFolders.length > 0
-                            ? filteredFolders.map(folder => (
-                                <button
-                                  key={folder.id}
-                                  className={`${uiStyles.responsiveMenuAction} ${folderId === folder.id ? uiStyles.responsiveMenuActionActive : ''}`}
-                                  onMouseDown={e => { e.preventDefault(); e.stopPropagation() }}
-                                  onClick={e => { e.preventDefault(); e.stopPropagation(); setFolderId(folder.id); setFolderSearch(''); close() }}
-                                >{folder.name}</button>
-                              ))
-                            : <div className={styles.folderDropEmpty}>
-                                {folderSearch
-                                  ? `No ${noun.toLowerCase()}s match "${folderSearch}"`
-                                  : `No ${noun.toLowerCase()}s yet`}
-                              </div>
-                          }
-                        </div>
-                      </>
-                    )}
-                  </ResponsiveMenu>
+                  />
                   <button type="button" className={BTN_PRIMARY} onClick={() => setCreating(true)}>
                     + New
                   </button>

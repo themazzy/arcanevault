@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Input, Button, useModalKeys } from '../UI'
+import { DropdownPanel, Input, Button, useModalKeys } from '../UI'
 import { WarningIcon } from '../../icons'
 import { getCardLegalityWarnings } from '../../lib/deckLegality'
 import { formatPrice } from '../../lib/scryfall'
@@ -93,7 +93,7 @@ export function SpecificCardSearch({ search, priceSource, onAdd, isAdded, catego
         aria-autocomplete="list"
       />
       {showResults && (
-        <div className={styles.specResults} ref={listRef} role="listbox" aria-label="Card search results">
+        <DropdownPanel className={styles.specResults} ref={listRef} role="listbox" aria-label="Card search results">
           {loading && results.length === 0
             ? <div className={styles.emptySmall}>Searching…</div>
             : shown.length === 0
@@ -155,7 +155,7 @@ export function SpecificCardSearch({ search, priceSource, onAdd, isAdded, catego
                     </div>
                   )
                 })}
-        </div>
+        </DropdownPanel>
       )}
     </div>
   )

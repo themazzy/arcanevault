@@ -1165,25 +1165,24 @@
 .searchInput::placeholder { color: var(--text-faint); }
 
 .suggList {
-  position: absolute; top: calc(100% + 4px); left: 0; right: 0;
-  background: var(--bg2); border: 1px solid var(--s-border2);
-  border-radius: 3px; list-style: none; margin: 0; padding: 4px 0;
-  z-index: 50; box-shadow: 0 8px 24px rgba(0,0,0,0.55);
-  max-height: 280px; overflow-y: auto;
+  composes: list from '../components/DropdownMenu.module.css';
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  list-style: none;
+  margin: 0;
+  z-index: 50;
+  max-height: min(280px, 45dvh);
 }
-.suggItem {
-  display: flex; align-items: center; gap: 10px;
-  padding: 6px 10px; font-size: 0.87rem; color: var(--text-dim); cursor: pointer;
-  transition: background 0.1s, color 0.1s;
-}
-.suggItem:hover,
-.suggItemActive { background: rgba(201,168,76,0.1); color: var(--text); }
+.suggItem { composes: row from '../components/DropdownMenu.module.css'; }
+.suggItemActive { composes: active from '../components/DropdownMenu.module.css'; }
 .suggThumb {
   width: 36px; height: 50px; border-radius: 3px; object-fit: cover;
   flex-shrink: 0; border: 1px solid var(--s-border);
 }
 .suggName { flex: 1; font-size: 0.87rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.suggSet { font-size: 0.72rem; color: var(--text-faint); white-space: nowrap; flex-shrink: 0; }
+.suggSet { font-size: 0.72rem; color: var(--text-faint); white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 
 .searchBtn {
   display: inline-flex;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, ConfirmModal, ErrorBox, ResponsiveMenu, Select } from '../components/UI'
+import { Button, ConfirmModal, ErrorBox, DropdownMenu, Select } from '../components/UI'
 import uiStyles from '../components/UI.module.css'
 import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
@@ -518,7 +518,7 @@ export default function LifeTrackerPage() {
               <ListIcon size={15} />
             </button>
 
-            <ResponsiveMenu title="Game" align="right" portal
+            <DropdownMenu title="Game" align="right" portal
               trigger={({ toggle }) => (
                 <button className={styles.iconBtn} onClick={toggle} aria-label="Game menu">
                   <MenuIcon size={15} />
@@ -560,7 +560,7 @@ export default function LifeTrackerPage() {
                       destructive action a tap away from a layout switch. */}
                 </div>
               )}
-            </ResponsiveMenu>
+            </DropdownMenu>
 
             <Button size="sm" variant="primary" onClick={() => setShowEnd(true)}>End</Button>
           </div>

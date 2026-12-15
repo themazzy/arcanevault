@@ -111,11 +111,38 @@ describe('public deck layouts', () => {
     expect(decklist).toContain('// Maybeboard\n1 Sol Ring')
   })
 
-  it('cycles the actual deck art, keeps the preview URL, and exposes the primer', async () => {
+  it.each([
+    ['Group', 'Type', 'Color'],
+    ['Sort', 'Price ↓', 'Mana Value ↑'],
+    ['Size', 'Medium', 'Large'],
+  ])('shows the current %s setting and closes after a choice', async (label, current, next) => {
     openDeck()
-    fireEvent.click(await screen.findByRole('button', { name: 'Next illustration' }))
-    expect(screen.getByRole('button', { name: 'Plains' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Primer' }))
+    const trigger = await screen.findByRole('button', { name: `${label}: ${current}` })
+    fireEvent.click(trigger)
+    const menu = within(screen.getByRole('group', { name: label }))
+    expect(menu.getByRole('button', { pressed: true }).textContent).toBe(current)
+    fireEvent.click(menu.getByRole('button', { name: next }))
+    expect(screen.getByRole('button', { name: `${label}: ${next}`, expanded: false })).toBeTruthy()
+  })
+
+  it.each([
+    ['deck cover', '/cover.jpg', '/cover.jpg'],
+    ['commander', null, '/darien.jpg'],
+  ])('shows the %s as a static banner without illustration controls', async (_, coverArtUri, expected) => {
+    fetchDeckForView.mockResolvedValue({
+      ...example,
+      meta: { ...example.meta, coverArtUri },
+      cards: [example.cards[1], example.cards[0]],
+    })
+    openDeck()
+    const main = await screen.findByRole('main')
+    expect(main.querySelector('img[fetchpriority="high"]').getAttribute('src')).toBe(expected)
+    expect(screen.queryByRole('button', { name: /illustration/i })).toBeNull()
+  })
+
+  it('keeps the preview URL and exposes the primer', async () => {
+    openDeck()
+    fireEvent.click(await screen.findByRole('button', { name: 'Primer' }))
     expect(screen.getByText('A deck primer.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Share' }))
     expect(screen.getByRole('textbox', { name: 'Deck link' }).value).toMatch(/\/d\/a\?style=fantasy$/)

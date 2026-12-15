@@ -77,30 +77,12 @@
 
 /* ── Suggestion list (autocomplete) ── */
 .suggestions {
+  composes: list from './DropdownMenu.module.css';
   margin-top: 4px;
-  background: var(--bg3);
-  border: 1px solid rgba(180,140,60,0.3);
-  border-radius: 4px;
-  overflow: hidden;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+  max-height: min(320px, 45dvh);
   max-width: 100%;
 }
-.suggestion {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  border-bottom: 1px solid var(--s-border0);
-  padding: 7px 12px;
-  color: var(--text);
-  cursor: pointer;
-  transition: background 0.12s;
-}
-.suggestion:last-child { border-bottom: none; }
-.suggestion:hover { background: rgba(201,168,76,0.1); }
+.suggestion { composes: row from './DropdownMenu.module.css'; }
 .suggestion:hover .suggestionName { color: var(--gold); }
 
 .suggestionArt {
@@ -426,7 +408,7 @@
 }
 
 .selectMenuPanel {
-  width: 100%;
+  width: var(--dropdown-anchor-width, 100%);
   min-width: 0;
 }
 
@@ -740,54 +722,23 @@
 }
 .folderDropdown {
   min-width: 0;
-  width: 100%;
-  max-width: none;
+  width: var(--dropdown-anchor-width, 100%);
+  max-width: calc(100vw - 16px);
   height: 320px;
-  padding: 0;
-  overflow: hidden;
 }
-
 .folderDropdownInner {
   display: flex;
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  padding: 8px;
-  box-sizing: border-box;
 }
-
-.folderDropdownList {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.folderDropdownSearch {
-  display: none;
-}
-.folderDropdownHeader {
-  display: flex;
-  flex-direction: column;
-  padding-top: 4px;
-  margin-bottom: 10px;
-  flex-shrink: 0;
-}
+.folderDropdownList { composes: list from './DropdownMenu.module.css'; }
+.folderDropdownSearch { display: none; }
 .folderDropItem {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  border-bottom: 1px solid var(--s-border0);
-  color: var(--text-dim);
-  font-size: 0.84rem;
-  padding: 8px 12px;
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s;
+  composes: row from './DropdownMenu.module.css';
+  justify-content: space-between;
 }
-.folderDropItem:hover { background: var(--s2); color: var(--text); }
-.folderDropItemActive { color: var(--gold) !important; background: rgba(201,168,76,0.07) !important; }
+.folderDropItemActive { composes: active from './DropdownMenu.module.css'; }
 .folderDropEmpty {
   padding: 8px 12px;
   color: var(--text-faint);
@@ -800,20 +751,9 @@
   margin: 0;
 }
 .folderDropCreate {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  color: var(--gold);
-  font-size: 0.82rem;
-  padding: 9px 12px;
-  cursor: pointer;
-  transition: background 0.12s;
+  composes: row from './DropdownMenu.module.css';
+  color: var(--menu-accent);
 }
-.folderDropCreate:hover { background: rgba(201,168,76,0.07); }
 .newFolderRow {
   display: flex;
   gap: 6px;
@@ -859,10 +799,6 @@
   .actions > * {
     width: 100%;
   }
-  .folderDropdown {
-    width: 100%;
-    height: 320px;
-  }
 }
 
 @media (max-width: 640px) {
@@ -871,106 +807,18 @@
     border-radius: 10px;
   }
 
-  .selectMenuPanel {
-    width: auto;
-  }
-
-  .folderDropdown {
-    height: min(72vh, 540px);
-    padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .folderDropdownInner {
-    flex: 1;
-    min-height: 0;
-    height: 100%;
-    padding: 0;
-  }
-
-  .folderDropdownHeader {
-    display: flex;
-    flex-direction: column;
-    padding-top: 2px;
-    margin-bottom: 10px;
-    flex-shrink: 0;
-  }
-
+  .folderDropdown { height: min(72dvh, 540px); }
+  .folderDropdownHeader { flex: none; margin-bottom: 10px; }
   .folderDropdownSearch {
     display: block;
     width: 100%;
     background: var(--s1);
     border: 1px solid var(--s-border);
-    border-radius: 12px;
+    border-radius: 6px;
     color: var(--text);
-    font-size: 0.85rem;
-    padding: 12px 14px;
-    outline: none;
+    font-size: 1rem;
+    padding: 10px 12px;
   }
-
-  .folderDropdownSearch:focus {
-    border-color: rgba(201,168,76,0.32);
-  }
-
-  .folderDropdownList {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-right: 2px;
-  }
-
-  .folderDropdownList::-webkit-scrollbar {
-    width: 4px;
-  }
-
-  .folderDropdownList::-webkit-scrollbar-thumb {
-    background: var(--s-border3);
-    border-radius: 999px;
-  }
-
-  .folderDropItem {
-    background: var(--s1);
-    border: 1px solid var(--s-border);
-    border-radius: 12px;
-    margin-bottom: 10px;
-    padding: 12px 14px;
-    color: var(--text);
-  }
-
-  .folderDropItem:hover {
-    background: var(--s2);
-    border-color: rgba(201,168,76,0.22);
-    color: var(--gold);
-  }
-
-  .folderDropItemActive {
-    border-color: rgba(201,168,76,0.3) !important;
-    background:
-      linear-gradient(180deg, rgba(201,168,76,0.14), rgba(201,168,76,0.05)),
-      color-mix(in srgb, var(--s2) 92%, rgba(201,168,76,0.08)) !important;
-    box-shadow:
-      inset 0 1px 0 rgba(255,255,255,0.05),
-      0 10px 24px rgba(0,0,0,0.14);
-  }
-
-  .folderDropEmpty {
-    padding: 14px 8px;
-  }
-
-  .folderDropDivider {
-    margin: 4px 0 10px;
-  }
-
-  .folderDropCreate {
-    background: var(--s1);
-    border: 1px solid rgba(201,168,76,0.24);
-    border-radius: 12px;
-    padding: 12px 14px;
-  }
-
-  .folderDropCreate:hover {
-    background: rgba(201,168,76,0.08);
-    border-color: rgba(201,168,76,0.34);
-  }
+  .folderDropdownSearch:focus { border-color: var(--gold); }
 }
 

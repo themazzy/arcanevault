@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Modal, ConfirmModal, Button, ProgressBar, ResponsiveMenu, useModalKeys } from '../UI'
+import { Modal, ConfirmModal, Button, ProgressBar, DropdownMenu, useModalKeys } from '../UI'
 import uiStyles from '../UI.module.css'
 import { CheckIcon, DeleteIcon, WarningIcon, ChevronDownIcon, LightningIcon, ExternalLinkIcon, CloseIcon } from '../../icons'
 import { useCardSearch } from '../../hooks/useCardSearch'
@@ -553,13 +553,13 @@ function CardTile({ name, img, imgPending, pips, inclusion, tag, price, finish, 
 // ./SpecificCardSearch.jsx so it can be tested without this module's heavy
 // data-layer imports.)
 
-// Labeled dropdown control (Theme / Bracket / Budget). Wraps ResponsiveMenu so
+// Labeled dropdown control (Theme / Bracket / Budget). Wraps DropdownMenu so
 // it renders as a positioned panel on desktop and a bottom sheet on touch. The
 // trigger shows a small uppercase label + the current value; `portal` keeps the
 // panel from being clipped by the modal's overflow.
 function ControlMenu({ label, valueLabel, title, hint, disabled, busy, children }) {
   return (
-    <ResponsiveMenu
+    <DropdownMenu
       title={title || label}
       align="left"
       portal
@@ -589,7 +589,7 @@ function ControlMenu({ label, valueLabel, title, hint, disabled, busy, children 
           {children(close)}
         </div>
       )}
-    </ResponsiveMenu>
+    </DropdownMenu>
   )
 }
 

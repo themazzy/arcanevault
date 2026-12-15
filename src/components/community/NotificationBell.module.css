@@ -40,8 +40,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A floating surface, so gold at rest is correct (DESIGN.md §1: gold outside,
-   silver inside) — but from the token, not a literal rgba. */
 .dropdown {
   position: absolute;
   top: calc(100% + 8px);
@@ -52,17 +50,6 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  /* Same surface recipe as .responsiveMenuPanel in UI.module.css — --popup-bg
-     rather than --bg3 (the light themes define popup-bg as a warm near-white,
-     where --bg3 stayed dark), the muted gold border those menus use rather
-     than full --border, and the same layered shadow. The panel read as a
-     different component because it invented all three. */
-  background: color-mix(in srgb, var(--popup-bg, var(--bg3)) 97%, transparent);
-  border: 1px solid color-mix(in srgb, var(--gold) 18%, var(--border) 82%);
-  border-radius: var(--radius-lg);
-  box-shadow:
-    0 16px 40px color-mix(in srgb, var(--scrim-medium, rgba(0,0,0,0.55)) 78%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--text) 4%, transparent);
   z-index: 400;
   animation: bellPanelIn 0.15s cubic-bezier(0.2, 0, 0, 1);
 }
@@ -161,28 +148,10 @@
 }
 
 .item {
+  composes: row from '../DropdownMenu.module.css';
   flex: 1;
-  min-width: 0;
-  display: flex;
   align-items: flex-start;
-  gap: 10px;
   padding: 10px 11px;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  text-align: left;
-  cursor: pointer;
-  color: var(--text-dim);
-  transition: background 0.12s, border-color 0.12s;
-}
-/* Background only. A border on hover outlined every row the cursor crossed and
-   turned a quiet list into a grid of boxes; the tint alone is enough to say
-   which row is under the pointer. The transparent border stays so the row does
-   not shift by a pixel when the unread rail is present. */
-.item:hover { background: var(--s2); }
-.item:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: -2px;
 }
 
 /* Unread carries a gold rail rather than a wash: the tint alone was almost

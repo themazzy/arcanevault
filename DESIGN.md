@@ -121,12 +121,12 @@ var(--press-scale)  /* 0.97 — :active on tappable controls */
 ```
 
 - **Entrances ease out, exits ease in, and exits are ~20% shorter.** Menus: 150 ms in, 120 ms out. Modals: 250 ms in.
-- **Popovers start at scale 0.97, grow out of their trigger and shrink back into it.** `ResponsiveMenu` drives this with `--menu-origin-x` / `--menu-origin-y` / `--menu-shift` — the Up/Left classes set them for in-place panels, and the layout effect sets them inline for portaled panels, which flip at runtime. A new panel that flips needs the same.
+- **Popovers start at scale 0.97, grow out of their trigger and shrink back into it.** `DropdownMenu` sets `--menu-origin-x`, `--menu-origin-y` and `--menu-shift` from the measured position for both inline and portaled panels.
 - **Tappable controls scale to `--press-scale` on `:active`**, going in fast (80 ms) and coming back on the slower base transition. Phones have no hover and the global tap highlight is off, so this is the only sign a tap landed. `.btn` and `.headerMenuBtn` have it.
 - **Success is acknowledged once, not looped.** `<Button confirmed={flag}>` pulses the button once and fades the new label in; for a raw button use `uiStyles.btnConfirmed` + a `btnSwap btnSwapIn` span around the confirmed label. A permanently pulsing element reads as an alert, not an affordance.
 - **Animate `transform` and `opacity` only.** Animated `filter: blur()`, `height`/`width` and `box-shadow` cost real frames in the Android WebView.
 - **Tab switches fade the new content in** with `uiStyles.tabSwap` (160 ms, opacity only) on the element that mounts for the tab, or on a wrapper keyed on the tab id (Trading, Stats). It is a fade-in, not a true cross-fade: keeping both tabs mounted would double the render of heavy tabs. A pane hidden with `display: none` (DeckBuilder's deck list) replays it on every show. CardDetail's tabs keep their own `tabContentIn`.
-- **Stagger only short, fixed content.** `ResponsiveMenu` rows arrive 30 ms apart (capped at the 6th row, off for searchable `Select`s via `responsiveMenuListNoStagger`); `uiStyles.staggerChildren` settles a block's children 40 ms apart (capped at the 5th; used on Setup Wizard steps). **Never stagger the card grids** — they are virtualised and hold hundreds of tiles, so a stagger delays cards on every scroll and filter change. Reduced motion zeroes all animation/transition delays, so staggered content never sits invisible.
+- **Stagger only short, fixed content.** `uiStyles.staggerChildren` settles the first five children 40 ms apart on Setup Wizard steps. Dropdown rows appear together so filtering stays immediate. Keep virtualised card grids free of per-tile delays as well.
 - No bounce/spring on everyday UI, and no animation library — there isn't one in the bundle and decoration doesn't justify adding one.
 
 ### Z-index
@@ -136,13 +136,13 @@ var(--press-scale)  /* 0.97 — :active on tappable controls */
 | value | what |
 |---|---|
 | `200` | modal overlay (`UI.module.css .overlay`) |
-| `750` | portaled `ResponsiveMenu` panel (must clear the modal) |
+| `750` | portaled `DropdownMenu` panel above the modal |
 
 ---
 
 ## 2. Primitives — `src/components/UI.jsx`
 
-`Button` · `Input` · `Select` · `Modal` · `ResponsiveMenu` · `ResponsiveHeaderActions` · `SectionHeader` · `Badge` · `EmptyState` · `ErrorBox` · `ProgressBar` · `DropZone`
+`Button` · `Input` · `Select` · `Modal` · `DropdownMenu` · `DropdownPanel` · `ResponsiveHeaderActions` · `SectionHeader` · `Badge` · `EmptyState` · `ErrorBox` · `ProgressBar` · `DropZone`
 
 **Reach for these first.** See §11 — the codebase does not consistently do this, so you'll see plenty of counter-examples. They are not the standard.
 
@@ -219,35 +219,39 @@ Use `repeat(auto-fit, minmax(150px, 1fr))` for flow rather than breakpoints.
 
 ## 6. Menus, dropdowns & modals
 
-### The portal rule
+### Choosing a dropdown
 
-> **A `Select`/`ResponsiveMenu` inside any container that clips overflow MUST pass `portal`.**
+Import `DropdownMenu`, `DropdownPanel` and `Select` from `components/UI`. Their panels use the fantasy deck's spacing, selection highlight and scrollbar with the current theme's surface, text and accent colors.
 
-`portal` renders the panel into `document.body`, `position: fixed`, at `z-index: var(--z-popover)`. Without it the panel renders inline and is cut off by the nearest clipping ancestor.
+- Use `Select` for form fields with `<option>` and `<optgroup>` children. Add `searchable` for a filter field. Existing native `<select>` controls keep the device picker.
+- Use `DropdownMenu` for a custom trigger. Single-choice menus accept `{ id, label, disabled? }` or `[id, label]` options and pass the chosen ID to `onChange`.
+- Use `DropdownPanel` for a custom anchor or interaction, such as a card autocomplete list. It accepts `as="ul"` and forwards the ref. Compose `list`, `row` and `active` from `DropdownMenu.module.css` as needed.
 
-**What actually clips — this is narrower than it looks:**
+```jsx
+<DropdownMenu
+  title="Sort"
+  options={SORT_OPTIONS}
+  value={sort}
+  onChange={setSort}
+  trigger={({ open, toggle }) => (
+    <button type="button" aria-expanded={open} onClick={toggle}>Sort</button>
+  )}
+/>
+```
 
-- `Modal`'s `allowOverflow` defaults to **`true`** (`.modal { overflow: visible }`), so **the primitive does not clip by default**. Only `allowOverflow={false}` clips — 2 sites app-wide (`CardDetail`, `ConfirmModal`).
-- The real trap is **hand-rolled modals**: `MakeDeckModal` (`.modal { overflow: hidden }` + `.sidebar { overflow-y: auto }`) and `SyncModal` (inline `overflow: hidden` panel + scrolling body) both clipped. Any `overflow: hidden`/`auto`/`scroll` ancestor does it.
+`DropdownMenu` measures available space and flips near an edge. At 640px and below, or with `forceSheet`, it opens a bottom sheet. Touch rows have a 44px minimum height. Menus inside `role="dialog"` automatically render into `document.body`. Pass `portal` for other clipping ancestors, such as a scrolling sidebar or a card with hidden overflow.
 
-**Smell:** `menuDirection="up"` or a lone `portal` on one Select among several in the same panel usually means someone hit this and patched their instance only. Both were present in the code.
+### Action menus and multi-select
 
-Of 72 `Select`/`ResponsiveMenu` sites, 44 don't pass `portal` — but most are page-level, where nothing clips. **Don't add `portal` reflexively**; it costs a fixed-position panel that can't scroll with its container. Add it when a clipping ancestor exists.
-
-`ResponsiveMenu` becomes a bottom sheet at ≤640px automatically, or with `forceSheet`.
-
-### Menu contents — use the `responsiveMenu*` classes, not local row styles
-
-The DeckBuilder "More" menu is the canonical look, and it is entirely built from `UI.module.css` primitives — new menus must use these instead of re-implementing rows locally (the `columnMenu*` copies in DeckBuilder/DeckBrowser were retired 2026-07):
+Pass a render function as children and call `close()` when the action is complete. For multi-select, keep the panel open across toggles. The following classes are exported by `UI.module.css`.
 
 | class | role |
 |---|---|
 | `responsiveMenuList` | column of rows inside the panel/sheet |
 | `responsiveMenuAction` | one row: `<span>Label</span>` + optional trailing icon; works on `<button>`, `<label>`, `<Link>` |
-| `responsiveMenuActionActive` | gold selected state (gradient card on sheets) |
+| `responsiveMenuActionActive` | selected row with a subtle accent tint and inset outline |
 | `responsiveMenuActionDanger` | destructive row |
-| `responsiveMenuCheck` | trailing check chip — put `<CheckIcon size={11}/>` inside when selected, never a `✓` character |
-| `responsiveMenuMeta` | dim trailing meta text |
+| `responsiveMenuCheck` | trailing container for `<CheckIcon size={15} />` when selected |
 | `responsiveMenuSectionLabel` | uppercase section header between row groups |
 | local `menuDivider` | thin separator between groups |
 
@@ -313,17 +317,17 @@ Underline tabs — reference: `.detailTabs` in `CardComponents.module.css`, mirr
 
 | px | meaning | authority |
 |---|---|---|
-| **640** | **menu → bottom sheet** | `ResponsiveMenu` (`window.innerWidth <= 640` in `UI.jsx`); 15 CSS uses |
+| **640** | **menu → bottom sheet** | `DropdownMenu` in `DropdownMenu.jsx` |
 | **900** | deck-builder mobile layout | `DeckBuilder` (`innerWidth <= 900`); paired with `min-width: 901px` |
 | 480 | phone tweaks | 16 uses — the most common |
 
-> **A JS viewport check must have a CSS counterpart at the same px.** `ResponsiveMenu` switches to a sheet at 640 in JS; if your CSS assumes 600 or 720, the two disagree for a band of widths and the menu is styled for the wrong mode. Only three JS checks exist (`UI.jsx` 640, `DeckBuilder` 900 and 640) — keep it that way, and prefer CSS.
+> **Match JS and CSS breakpoints.** Keep the 640px sheet breakpoint in `DropdownMenu.jsx` aligned with phone layout rules. Prefer CSS for presentation changes.
 
 **Prefer intrinsic layout to breakpoints.** `repeat(auto-fit, minmax(150px, 1fr))` adapts with no media query. Reach for a breakpoint only when the layout genuinely changes shape.
 
 **Safe areas.** Anything pinned to the bottom needs `env(safe-area-inset-bottom, 0px)` (49 uses). Content that a floating bar could cover reserves `var(--mobile-floating-bar-height)` (76px).
 
-**Prefer `Modal`/`ResponsiveMenu`** — they already handle their own mobile forms (sheet, full-bleed) so you don't re-derive them.
+**Prefer `Modal` and `DropdownMenu`** for their built-in phone layouts.
 
 ---
 

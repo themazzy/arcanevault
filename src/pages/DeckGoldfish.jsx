@@ -1,3 +1,4 @@
+import { DropdownPanel } from '../components/DropdownMenu'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
@@ -448,21 +449,21 @@ function CardActionMenu({ menu, onMove, onInspect, onToggleTapped, onFlip, onRem
   return (
     <>
       <button className={styles.menuBackdrop} aria-label="Close card menu" onClick={onClose} />
-      <div className={styles.cardMenu} style={{ left: menu.x, top: menu.y }}>
+      <DropdownPanel className={styles.cardMenu} style={{ left: menu.x, top: menu.y }}>
         <div className={styles.cardMenuTitle}>{menu.card.name}</div>
-        {!menu.card.isCustomToken && <button onClick={() => { onInspect(menu.card, menu.zone); onClose() }}>View Card</button>}
+        {!menu.card.isCustomToken && <button type="button" className={styles.cardAction} onClick={() => { onInspect(menu.card, menu.zone); onClose() }}>View Card</button>}
         {menu.zone === 'battlefield' && (
-          <button onClick={() => { onToggleTapped(menu.card.instanceId); onClose() }}>
+          <button type="button" className={styles.cardAction} onClick={() => { onToggleTapped(menu.card.instanceId); onClose() }}>
             {menu.card.tapped ? 'Untap' : 'Tap'}
           </button>
         )}
         {canFlip(menu.card) && (
-          <button onClick={() => { onFlip(menu.zone, menu.card.instanceId); onClose() }}>
+          <button type="button" className={styles.cardAction} onClick={() => { onFlip(menu.zone, menu.card.instanceId); onClose() }}>
             Flip Card
           </button>
         )}
         {!menu.card.isToken && actions.map(action => (
-          <button
+          <button type="button" className={styles.cardAction}
             key={action}
             onClick={() => {
               onMove(menu.zone, menu.card.instanceId, action)
@@ -473,9 +474,9 @@ function CardActionMenu({ menu, onMove, onInspect, onToggleTapped, onFlip, onRem
           </button>
         ))}
         {menu.card.isToken && (
-          <button onClick={() => { onRemove(menu.zone, menu.card.instanceId); onClose() }}>Remove Token</button>
+          <button type="button" className={styles.cardAction} onClick={() => { onRemove(menu.zone, menu.card.instanceId); onClose() }}>Remove Token</button>
         )}
-      </div>
+      </DropdownPanel>
     </>
   )
 }

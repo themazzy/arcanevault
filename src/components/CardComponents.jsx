@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { formatAttractionLights } from '../lib/attractions'
 import { cardDetailImageUrl, getImageUri, getPrice, formatPrice, getScryfallKey } from '../lib/scryfall'
 import CardImg from './CardImg'
-import { Modal, Badge, Button, Input, ResponsiveMenu, Select, SearchInput } from './UI'
+import { DropdownPanel, Modal, Badge, Button, Input, DropdownMenu, Select, SearchInput } from './UI'
 import { ValueSkeleton } from './Skeletons'
 import styles from './CardComponents.module.css'
 import uiStyles from './UI.module.css'
@@ -1410,7 +1410,7 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
                   {fc.prints_search_uri && (
                     <div className={styles.editField}>
                       <span className={styles.editLabel}>Printing</span>
-                      <ResponsiveMenu
+                      <DropdownMenu
                         title="Select Printing"
                         align="left"
                         panelClassName={styles.printingsMenuPanel}
@@ -1455,7 +1455,7 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
                             ))}
                           </div>
                         )}
-                      </ResponsiveMenu>
+                      </DropdownMenu>
                     </div>
                   )}
                   </div>
@@ -1781,7 +1781,7 @@ export function TypeLineFilter({ selected, onChange, name = 'type-line-filter' }
         onFocus={() => { if (query.trim()) setOpen(true) }}
       />
       {open && visible.length > 0 && (
-        <div className={styles.setDropList}>
+        <DropdownPanel className={styles.setDropList}>
           {visible.map(t => {
             const active = selected.includes(t.name)
             return (
@@ -1795,7 +1795,7 @@ export function TypeLineFilter({ selected, onChange, name = 'type-line-filter' }
               </div>
             )
           })}
-        </div>
+        </DropdownPanel>
       )}
     </div>
   )
@@ -1846,7 +1846,7 @@ function SetDropdown({ sets, selected, onChange }) {
         onFocus={() => setOpen(true)}
       />
       {open && (
-        <div className={styles.setDropList}>
+        <DropdownPanel className={styles.setDropList}>
           {visible.length === 0
             ? <div className={styles.setDropEmpty}>No sets match "{query}"</div>
             : visible.map(s => {
@@ -1863,7 +1863,7 @@ function SetDropdown({ sets, selected, onChange }) {
                 )
               })
           }
-        </div>
+        </DropdownPanel>
       )}
     </div>
   )
@@ -1975,8 +1975,9 @@ export function FilterBar({
           <select className={styles.filterSelect} name="card-sort" value={sort} onChange={e => setSort(e.target.value)}>
             {visibleSortOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
-          <ResponsiveMenu
+          <DropdownMenu
             title="Sort Cards"
+            options={visibleSortOptions} value={sort} onChange={setSort}
             align="left"
             wrapClassName={styles.filterSortMobile}
             trigger={({ open, toggle }) => (
@@ -1986,22 +1987,7 @@ export function FilterBar({
                 <FilterChevron open={open} />
               </button>
             )}
-          >
-            {({ close }) => (
-              <div className={uiStyles.responsiveMenuList}>
-                {visibleSortOptions.map(([value, label]) => (
-                  <button
-                    key={value}
-                    className={`${uiStyles.responsiveMenuAction} ${sort === value ? uiStyles.responsiveMenuActionActive : ''}`}
-                    onClick={() => { setSort(value); close() }}
-                  >
-                    <span>{label}</span>
-                    <span className={uiStyles.responsiveMenuCheck} aria-hidden="true">{sort === value ? <CheckIcon size={12} /> : null}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </ResponsiveMenu>
+          />
           <button
             type="button"
             className={`${styles.filterToggle}${open ? ' ' + styles.filterToggleOpen : ''}${activeCount ? ' ' + styles.filterToggleActive : ''}`}

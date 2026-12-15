@@ -1,0 +1,88 @@
+/* DropdownMenu, anchored search results and context menus share this surface.
+   Resolve colors here so a local palette (e.g. the fantasy deck) wins. */
+.surface {
+  --menu-accent: color-mix(in srgb, var(--gold) 68%, var(--text));
+  --menu-tint: color-mix(in srgb, var(--menu-accent) 13%, transparent);
+  --menu-line: color-mix(in srgb, var(--menu-accent) 30%, transparent);
+  --menu-edge: color-mix(in srgb, var(--menu-accent) 40%, transparent);
+  --menu-top: color-mix(in srgb, var(--bg2) 97%, var(--text));
+  --menu-shadow: color-mix(in srgb, var(--bg) 15%, #0008);
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--menu-edge);
+  border-radius: 8px;
+  background: linear-gradient(180deg, var(--menu-top), var(--bg2) 100px);
+  box-shadow: inset 0 1px 0 var(--s-border), 0 12px 32px var(--menu-shadow);
+  color: var(--text);
+  font: 400 .875rem/1.5 var(--font-sans);
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  overscroll-behavior: contain;
+}
+
+[data-theme-mode="light"] .surface {
+  --menu-top: color-mix(in srgb, var(--bg2) 65%, white);
+  --menu-shadow: #301e0a29;
+  --menu-accent: color-mix(in srgb, var(--gold) 64%, var(--text));
+}
+
+[data-high-contrast="true"] .surface { --menu-edge: var(--gold); --menu-line: var(--gold); }
+
+/* Rich pickers sometimes scroll a nested results grid instead of the list. */
+.surface::-webkit-scrollbar, .surface *::-webkit-scrollbar { width: 6px; height: 6px; }
+.surface::-webkit-scrollbar-track, .surface *::-webkit-scrollbar-track { background: var(--s3); border-radius: 6px; }
+.surface::-webkit-scrollbar-thumb, .surface *::-webkit-scrollbar-thumb { background: var(--gold-dim); border-radius: 6px; }
+.surface::-webkit-scrollbar-thumb:hover, .surface *::-webkit-scrollbar-thumb:hover { background: var(--gold); }
+@supports not selector(::-webkit-scrollbar) {
+  .surface, .surface * { scrollbar-width: thin; scrollbar-color: var(--gold-dim) var(--s3); }
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 2px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 11px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font: 500 .81rem/1.4 var(--font-sans);
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color .15s, color .15s;
+}
+.row:is(:hover, :focus-visible):where(:not(:disabled)) {
+  background-color: var(--s3);
+  color: var(--text);
+  text-decoration: none;
+}
+.surface .row:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.row:disabled { opacity: .45; cursor: not-allowed; }
+.surface .active {
+  background-color: var(--menu-tint);
+  color: var(--menu-accent);
+  box-shadow: inset 0 0 0 1px var(--menu-line);
+}
+.surface .danger { color: color-mix(in srgb, var(--red) 76%, var(--text)); }
+.surface .danger:hover { background-color: color-mix(in srgb, var(--red) 12%, transparent); }
+@media (max-width: 640px), (pointer: coarse) {
+  .row { min-height: 44px; font-size: .88rem; }
+}
+@media (forced-colors: active) {
+  .surface .active { outline: 1px solid Highlight; outline-offset: -1px; }
+}

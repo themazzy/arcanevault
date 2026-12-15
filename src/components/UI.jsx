@@ -1,8 +1,11 @@
-import { Children, isValidElement, forwardRef, useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'
-import { createPortal } from 'react-dom'
+import { Children, isValidElement, forwardRef, useState, useRef, useEffect } from 'react'
+import { DropdownMenu, DropdownPanel } from './DropdownMenu'
 import styles from './UI.module.css'
-import { CheckIcon, ChevronDownIcon, CloseIcon, ImportIcon } from '../icons'
+import { useModalKeys } from './useModalKeys'
+import { ChevronDownIcon, CloseIcon, ImportIcon } from '../icons'
 import { useBottomBarClearance, MOBILE_TOOLBAR_HEIGHT, HEADER_TOOLBAR_QUERY } from './bottomBarClearance'
+
+export { DropdownMenu, DropdownPanel, useModalKeys }
 
 // Chevron with the open-state rotation the menus need. The glyph itself comes
 // from the icon system — this only adds the rotate class.
@@ -156,58 +159,6 @@ export const SearchInput = forwardRef(function SearchInput(
   )
 })
 
-function SelectBody({ options, value, handleSelect, close, searchable }) {
-  const [filter, setFilter] = useState('')
-  const inputRef = useRef(null)
-  useEffect(() => { if (searchable) inputRef.current?.focus() }, [searchable])
-
-  // While filtering, drop group headers and match options flat.
-  const visible = (searchable && filter.trim())
-    ? options.filter(o => !o.isGroup && String(o.label).toLowerCase().includes(filter.toLowerCase()))
-    : options
-
-  return (
-    <>
-      {searchable && (
-        <input
-          ref={inputRef}
-          type="text"
-          className={styles.selectSearch}
-          value={filter}
-          onChange={e => setFilter(e.target.value)}
-          placeholder="Filter…"
-          onClick={e => e.stopPropagation()}
-        />
-      )}
-      <div className={`${styles.responsiveMenuList}${searchable ? ` ${styles.responsiveMenuListNoStagger}` : ''}`}>
-        {visible.map((option, index) => option.isGroup ? (
-          <div key={`group:${option.label}:${index}`} className={styles.selectGroupLabel}>{option.label}</div>
-        ) : (
-          <button
-            key={String(option.value)}
-            type="button"
-            disabled={option.disabled}
-            className={`${styles.responsiveMenuAction} ${String(option.value) === String(value) ? styles.responsiveMenuActionActive : ''} ${option.disabled ? styles.selectOptionDisabled : ''}`}
-            onClick={() => {
-              if (option.disabled) return
-              handleSelect(option.value)
-              close()
-            }}
-          >
-            <span>{option.label}</span>
-            <span className={styles.responsiveMenuCheck} aria-hidden="true">
-              {String(option.value) === String(value) ? <CheckIcon size={12} /> : null}
-            </span>
-          </button>
-        ))}
-        {visible.length === 0 && (
-          <div className={styles.selectSearchEmpty}>No matches</div>
-        )}
-      </div>
-    </>
-  )
-}
-
 export function Select({ value, onChange, children, className = '', panelClassName = '', style, disabled = false, title = 'Select option', menuDirection = 'down', portal = false, searchable = false }) {
   // Flatten <option> and <optgroup> children. Groups become non-selectable
   // header rows ({ isGroup, label }) followed by their options.
@@ -215,14 +166,14 @@ export function Select({ value, onChange, children, className = '', panelClassNa
   for (const child of Children.toArray(children)) {
     if (!isValidElement(child)) continue
     if (child.type === 'option') {
-      rawOptions.push({ value: child.props.value, label: child.props.children, disabled: !!child.props.disabled })
+      rawOptions.push({ id: child.props.value, label: child.props.children, disabled: !!child.props.disabled })
     } else if (child.type === 'optgroup') {
       const groupOptions = Children.toArray(child.props.children)
         .filter(c => isValidElement(c) && c.type === 'option')
       if (!groupOptions.length) continue
       rawOptions.push({ isGroup: true, label: child.props.label })
       for (const c of groupOptions) {
-        rawOptions.push({ value: c.props.value, label: c.props.children, disabled: !!c.props.disabled })
+        rawOptions.push({ id: c.props.value, label: c.props.children, disabled: !!c.props.disabled })
       }
     }
   }
@@ -230,14 +181,14 @@ export function Select({ value, onChange, children, className = '', panelClassNa
   const createOption = rawOptions.find(option => {
     if (option.isGroup) return false
     const labelText = typeof option.label === 'string' ? option.label : ''
-    return String(option.value) === 'new' || /create new/i.test(labelText)
+    return String(option.id) === 'new' || /create new/i.test(labelText)
   })
 
   const options = createOption
     ? [createOption, ...rawOptions.filter(option => option !== createOption)]
     : rawOptions
 
-  const selected = options.find(option => !option.isGroup && String(option.value) === String(value))
+  const selected = options.find(option => !option.isGroup && String(option.id) === String(value))
     || options.find(option => !option.isGroup)
     || null
 
@@ -250,12 +201,16 @@ export function Select({ value, onChange, children, className = '', panelClassNa
   }
 
   return (
-    <ResponsiveMenu
+    <DropdownMenu
+      options={options}
+      value={value}
+      onChange={handleSelect}
+      searchable={searchable}
       title={title}
       align="left"
       direction={menuDirection}
       wrapClassName={styles.selectWrap}
-      panelClassName={`${styles.selectPanel} ${panelClassName}`}
+      panelClassName={panelClassName}
       portal={portal}
       trigger={({ open, toggle }) => (
         <button
@@ -271,17 +226,7 @@ export function Select({ value, onChange, children, className = '', panelClassNa
           <span className={styles.selectChevron}><Chevron open={open} /></span>
         </button>
       )}
-    >
-      {({ close }) => (
-        <SelectBody
-          options={options}
-          value={value}
-          handleSelect={handleSelect}
-          close={close}
-          searchable={searchable}
-        />
-      )}
-    </ResponsiveMenu>
+    />
   )
 }
 
@@ -411,97 +356,6 @@ export function DropZone({ onFile, title, subtitle, onActivate, accept = '.csv' 
         onChange={e => e.target.files[0] && onFile(e.target.files[0])} />
     </div>
   )
-}
-
-/**
- * Open-modal stack. Modals nest (a confirm dialog on top of a form modal), and
- * each puts a capture-phase keydown listener on `document`. Listeners on the
- * SAME node fire in registration order, so the OUTER modal — registered first —
- * would see Escape first and close, taking the inner one with it.
- * `e.stopPropagation()` cannot prevent this; it doesn't stop other listeners on
- * the same node. So the stack decides: only the topmost modal reacts to keys.
- */
-const modalStack = []
-
-/**
- * Modal-stack keyboard + focus management, shared by Modal and any in-panel
- * overlay that must behave like a stacked dialog (e.g. the Build Assistant's
- * auto-fill dialog). While `active`, it claims the top of the modal stack —
- * modals underneath ignore keys entirely — moves focus into `elRef`, traps Tab
- * inside it, closes on Escape when `closeOnEscape` allows, and restores focus
- * on release. `onClose`/`closeOnEscape` are read through refs so the effect
- * runs once per activation yet always sees the latest values.
- *
- * Popovers (autocomplete results) claim Escape the same way but are not
- * dialogs: pass `trapTab: false` (focus moves on naturally) and
- * `manageFocus: false` (typing focus must stay where it is).
- */
-export function useModalKeys(elRef, { active = true, onClose, closeOnEscape = true, trapTab = true, manageFocus = true, initialFocusRef = null } = {}) {
-  const onCloseRef = useRef(onClose)
-  const closeOnEscapeRef = useRef(closeOnEscape)
-  useLayoutEffect(() => {
-    onCloseRef.current = onClose
-    closeOnEscapeRef.current = closeOnEscape
-  }, [onClose, closeOnEscape])
-
-  useEffect(() => {
-    if (!active) return
-    const modalEl = elRef.current
-    if (!modalEl) return
-    const prevActive = document.activeElement
-    const focusables = () => Array.from(
-      modalEl.querySelectorAll(
-        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    ).filter(el => el.offsetParent !== null || el === document.activeElement)
-
-    // Claim the top of the stack for as long as this dialog is active.
-    const token = {}
-    modalStack.push(token)
-    const isTopmost = () => modalStack[modalStack.length - 1] === token
-
-    // Move focus into the dialog without auto-selecting a control (least
-    // surprising — lands on the container, Tab then enters the content).
-    // `initialFocusRef` opts a dialog out of that for search-first flows where
-    // typing is the whole point: this effect runs *after* the children's, so a
-    // child's autoFocus would otherwise be taken back by the line below.
-    if (manageFocus) (initialFocusRef?.current || modalEl).focus({ preventScroll: true })
-
-    const onKeyDown = (e) => {
-      // A modal underneath an open one must ignore keys entirely — otherwise
-      // Escape closes the whole stack and Tab is trapped by the wrong dialog.
-      if (!isTopmost()) return
-      if (e.key === 'Escape') {
-        // Topmost owns Escape either way: close when allowed, otherwise swallow
-        // it so a lower modal can't close out from under this dialog.
-        e.stopPropagation()
-        if (closeOnEscapeRef.current) onCloseRef.current?.()
-        return
-      }
-      if (e.key !== 'Tab' || !trapTab) return
-      const items = focusables()
-      if (!items.length) { e.preventDefault(); modalEl.focus({ preventScroll: true }); return }
-      const first = items[0]
-      const last = items[items.length - 1]
-      const focused = document.activeElement
-      if (e.shiftKey && (focused === first || focused === modalEl)) {
-        e.preventDefault(); last.focus()
-      } else if (!e.shiftKey && focused === last) {
-        e.preventDefault(); first.focus()
-      }
-    }
-
-    document.addEventListener('keydown', onKeyDown, true)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown, true)
-      const i = modalStack.indexOf(token)
-      if (i !== -1) modalStack.splice(i, 1)
-      if (manageFocus && prevActive && typeof prevActive.focus === 'function') {
-        prevActive.focus({ preventScroll: true })
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, trapTab, manageFocus])
 }
 
 export function Modal({
@@ -723,284 +577,13 @@ export function ResponsiveHeaderActions({ primary = null, children, menuLabel = 
               <span />
             </button>
             {(open || panelClosing) && (
-              <div className={`${styles.headerMenuPanel}${panelClosing ? ` ${styles.headerMenuPanelClosing}` : ''}`}>
+              <DropdownPanel className={`${styles.headerMenuPanel}${panelClosing ? ` ${styles.headerMenuPanelClosing}` : ''}`}>
                 {children}
-              </div>
+              </DropdownPanel>
             )}
           </>
         )}
       </div>
-    </div>
-  )
-}
-
-function sameStyle(a, b) {
-  if (a === b) return true
-  if (!a || !b) return false
-  const keys = Object.keys(a)
-  if (keys.length !== Object.keys(b).length) return false
-  return keys.every(key => a[key] === b[key])
-}
-
-export function ResponsiveMenu({
-  title = 'Menu',
-  trigger,
-  children,
-  align = 'right',
-  direction = 'down',
-  wrapClassName = '',
-  panelClassName = '',
-  closeLabel = 'Done',
-  onOpenChange,
-  portal = false,
-  forceSheet = false,
-}) {
-  const [rendered, setRendered] = useState(false)
-  const [closing, setClosing] = useState(false)
-  const [desktopPanelStyle, setDesktopPanelStyleState] = useState(null)
-  const desktopPanelStyleRef = useRef(null)
-  // Page scroll and resize re-measure continuously. Setting a fresh object
-  // each time re-rendered the panel and every option in it per frame, so an
-  // unchanged measurement is dropped before it reaches state.
-  const setDesktopPanelStyle = useCallback((next) => {
-    if (sameStyle(desktopPanelStyleRef.current, next)) return
-    desktopPanelStyleRef.current = next
-    setDesktopPanelStyleState(next)
-  }, [])
-  const ref = useRef(null)
-  const panelRef = useRef(null)
-  const backdropRef = useRef(null)
-
-  const openMenu = useCallback(() => {
-    setClosing(false)
-    setRendered(true)
-  }, [])
-
-  const closeMenu = useCallback(() => {
-    if (!rendered || closing) return
-    setClosing(true)
-  }, [rendered, closing])
-
-  useEffect(() => {
-    if (!closing) return
-    const closeTimeout = setTimeout(() => {
-      setRendered(false)
-      setClosing(false)
-    }, 220)
-    return () => clearTimeout(closeTimeout)
-  }, [closing])
-
-  const setOpen = (next) => {
-    const current = rendered && !closing
-    const nextValue = typeof next === 'function' ? next(current) : next
-    if (nextValue) openMenu()
-    else closeMenu()
-  }
-
-  useEffect(() => {
-    if (!rendered) return
-    if (forceSheet || (typeof window !== 'undefined' && window.innerWidth <= 640)) return
-    const close = (e) => {
-      if (ref.current && !ref.current.contains(e.target) &&
-          !(portal && panelRef.current && panelRef.current.contains(e.target))) {
-        closeMenu()
-      }
-    }
-    document.addEventListener('mousedown', close)
-    return () => {
-      document.removeEventListener('mousedown', close)
-    }
-  }, [rendered, portal, closeMenu])
-
-  useLayoutEffect(() => {
-    if (!rendered) return
-
-    const updateDesktopBounds = () => {
-      if (typeof window === 'undefined') return
-      if (forceSheet || window.innerWidth <= 640) {
-        setDesktopPanelStyle(portal ? { zIndex: 750 } : null)
-        return
-      }
-
-      if (portal) {
-        const wrapEl = ref.current
-        if (!wrapEl) return
-        const wrapRect = wrapEl.getBoundingClientRect()
-        const bottomGap = 16
-        const topGap = 16
-        const sideGap = 8
-        const nextStyle = { position: 'fixed', zIndex: 750 }
-        const gap = 6
-        const availableBelow = Math.floor(window.innerHeight - wrapRect.bottom - bottomGap - gap)
-        const availableAbove = Math.floor(wrapRect.top - topGap - gap)
-        const openUp = direction === 'up'
-          ? availableAbove >= 180 || availableAbove >= availableBelow
-          : availableBelow < 180 && availableAbove > availableBelow
-
-        // A portaled panel flips here rather than through the Up/Left
-        // classes, so the grow-from-trigger origin has to follow it here too.
-        nextStyle['--menu-origin-y'] = openUp ? 'bottom' : 'top'
-        nextStyle['--menu-shift'] = openUp ? '6px' : '-6px'
-
-        if (openUp) {
-          nextStyle.bottom = Math.max(bottomGap, Math.floor(window.innerHeight - wrapRect.top + gap))
-          nextStyle.top = 'auto'
-          nextStyle.maxHeight = `${Math.min(360, Math.max(120, availableAbove))}px`
-        } else {
-          nextStyle.top = Math.min(
-            Math.max(topGap, Math.floor(wrapRect.bottom + gap)),
-            Math.max(topGap, window.innerHeight - bottomGap - 120)
-          )
-          nextStyle.bottom = 'auto'
-          nextStyle.maxHeight = `${Math.min(360, Math.max(120, availableBelow))}px`
-        }
-
-        const panelWidth = Math.min(320, Math.max(180, window.innerWidth - (sideGap * 2)))
-        const availableRight = window.innerWidth - wrapRect.left - sideGap
-        const availableLeft = wrapRect.right - sideGap
-        const openLeft = align === 'left'
-          ? availableRight >= panelWidth || availableRight >= availableLeft
-          : availableLeft < panelWidth && availableRight > availableLeft
-
-        nextStyle['--menu-origin-x'] = openLeft ? 'left' : 'right'
-
-        if (openLeft) {
-          nextStyle.left = Math.min(
-            Math.max(sideGap, Math.floor(wrapRect.left)),
-            Math.max(sideGap, window.innerWidth - sideGap - panelWidth)
-          )
-          nextStyle.right = 'auto'
-        } else {
-          nextStyle.right = Math.min(
-            Math.max(sideGap, Math.floor(window.innerWidth - wrapRect.right)),
-            Math.max(sideGap, window.innerWidth - sideGap - panelWidth)
-          )
-          nextStyle.left = 'auto'
-        }
-
-        setDesktopPanelStyle(nextStyle)
-        return
-      }
-
-      const panelEl = panelRef.current
-      const wrapEl = ref.current
-      if (!panelEl || !wrapEl) return
-      // Measure the panel's layout box, not getBoundingClientRect(): this
-      // first runs on the opening frame of `dropdownIn`, whose translate +
-      // scale(0.97) would shift the box by ~6px and narrow it 3%. The next
-      // scroll event then measured the settled box and resized the panel
-      // mid-scroll — the hitch on a dropdown's first scroll. offsetTop/
-      // offsetWidth ignore transforms (the wrap is the offsetParent).
-      // Horizontal edges are taken from the CSS default position rather than
-      // the current one, so a flipped panel doesn't flip back on the next
-      // measure and oscillate.
-      const wrapRect = wrapEl.getBoundingClientRect()
-      const panelTop = wrapRect.top + panelEl.offsetTop
-      const panelBottom = panelTop + panelEl.offsetHeight
-      const panelWidth = panelEl.offsetWidth
-      const bottomGap = 16
-      const topGap = 16
-      const sideGap = 8
-      const availableBelow = Math.max(180, Math.floor(window.innerHeight - panelTop - bottomGap))
-      const availableAbove = Math.max(180, Math.floor(panelBottom - topGap))
-      const available = direction === 'up' ? availableAbove : availableBelow
-      const nextStyle = { maxHeight: `${Math.min(360, available)}px` }
-
-      if (align === 'left' && wrapRect.left + panelWidth > window.innerWidth - sideGap) {
-        nextStyle.left = 'auto'
-        nextStyle.right = '0'
-        nextStyle['--menu-origin-x'] = 'right'
-      } else if (align !== 'left' && wrapRect.right - panelWidth < sideGap) {
-        nextStyle.left = '0'
-        nextStyle.right = 'auto'
-        nextStyle['--menu-origin-x'] = 'left'
-      }
-
-      setDesktopPanelStyle(nextStyle)
-    }
-
-    // Capture-phase, so it also hears scrolls of the menu's own option list.
-    // Those never move the trigger or the panel, and re-measuring on them
-    // forced a layout and re-rendered every option on every scroll frame.
-    const onScroll = (e) => {
-      if (panelRef.current && e.target instanceof Node && panelRef.current.contains(e.target)) return
-      updateDesktopBounds()
-    }
-
-    updateDesktopBounds()
-    window.addEventListener('resize', updateDesktopBounds)
-    window.addEventListener('scroll', onScroll, true)
-
-    return () => {
-      window.removeEventListener('resize', updateDesktopBounds)
-      window.removeEventListener('scroll', onScroll, true)
-    }
-  }, [rendered, align, direction, portal, setDesktopPanelStyle])
-
-  // Attach touchstart as non-passive so preventDefault actually works,
-  // preventing the synthetic click that would otherwise activate elements beneath
-  useEffect(() => {
-    const el = backdropRef.current
-    if (!el) return
-    const handler = (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      closeMenu()
-    }
-    el.addEventListener('touchstart', handler, { passive: false })
-    return () => el.removeEventListener('touchstart', handler, { passive: false })
-  }, [rendered, closeMenu])
-
-  const toggleMenu = () => {
-    if (rendered && !closing) closeMenu()
-    else openMenu()
-  }
-  const open = rendered && !closing
-
-  useEffect(() => {
-    onOpenChange?.(open)
-  }, [open, onOpenChange])
-
-  const handleBackdropPointerDown = (e) => {
-    e.stopPropagation()
-    closeMenu()
-  }
-
-  const panelMarkup = rendered && (
-    <>
-      <button
-        ref={backdropRef}
-        type="button"
-        className={`${styles.responsiveMenuBackdrop} ${forceSheet ? styles.responsiveMenuBackdropForceSheet : ''} ${closing ? styles.responsiveMenuBackdropClosing : ''}`}
-        aria-label={`Close ${title}`}
-        onMouseDown={handleBackdropPointerDown}
-        onClick={e => { e.stopPropagation(); closeMenu() }}
-      />
-      <div
-        ref={panelRef}
-        className={`${styles.responsiveMenuPanel} ${align === 'left' ? styles.responsiveMenuPanelLeft : ''} ${direction === 'up' ? styles.responsiveMenuPanelUp : ''} ${forceSheet ? styles.responsiveMenuPanelForceSheet : ''} ${closing ? styles.responsiveMenuPanelClosing : ''} ${panelClassName}`}
-        style={desktopPanelStyle || undefined}
-        onClick={e => e.stopPropagation()}
-      >
-        <div className={styles.responsiveMenuHeader}>
-          <div className={styles.responsiveMenuHeaderTop}>
-            <span className={styles.responsiveMenuTitle}>{title}</span>
-            <button type="button" className={styles.responsiveMenuClose} onClick={closeMenu} aria-label={closeLabel}>
-              <CloseIcon size={14} />
-            </button>
-          </div>
-        </div>
-        <div className={styles.responsiveMenuBody}>
-          {typeof children === 'function' ? children({ close: closeMenu }) : children}
-        </div>
-      </div>
-    </>
-  )
-
-  return (
-    <div ref={ref} className={`${styles.responsiveMenuWrap} ${open ? styles.responsiveMenuWrapOpen : ''} ${wrapClassName}`}>
-      {trigger({ open, setOpen, toggle: toggleMenu, close: closeMenu })}
-      {portal ? (rendered && createPortal(panelMarkup, document.body)) : panelMarkup}
     </div>
   )
 }

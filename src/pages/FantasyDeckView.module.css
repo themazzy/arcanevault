@@ -30,8 +30,8 @@
   font: 400 .875rem/1.5 var(--font-sans);
 }
 .realm main { min-height: 80vh; padding-bottom: 64px; }
-.realm :where(button) { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
-.realm :where(button, a) { transition: background-color .18s, border-color .18s, color .18s, box-shadow .18s; }
+:where(.realm button) { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+:where(.realm button, .realm a) { transition: background-color .18s, border-color .18s, color .18s, box-shadow .18s; }
 .realm :where(button:disabled) { opacity: .6; cursor: default; }
 .realm :is(a, button, input):focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .wrap { width: min(calc(100% - var(--gutter) * 2), var(--max)); margin-inline: auto; }
@@ -43,7 +43,7 @@
   padding-top: env(safe-area-inset-top);
 }
 .masthead .wrap, .brand, .back, .actions, .byline, .byline > span, .kicker, .identity, .nav .wrap, .nav button,
-.primary, .outline, .artControls, .artControls button, .toolbar, .boards, .boards button, .choices, .choice, .views,
+.primary, .outline, .toolbar, .boards, .boards button, .choices, .choice, .views,
 .views button, .legend, .gallery h2 button, .matchCount {
   display: flex;
   align-items: center;
@@ -102,6 +102,7 @@
   transform: translateX(-16%);
   object-fit: cover;
   object-position: 50% 5%;
+  filter: blur(clamp(1.6px, .2vw, 3.2px));
   mask-image: linear-gradient(90deg, transparent, #000 27%, #000 85%, transparent 100%);
 }
 .shade {
@@ -158,29 +159,6 @@
 .byline a:hover { text-decoration: underline; }
 .byline svg { color: var(--gold); }
 .actions { margin-top: 30px; gap: 10px; flex-wrap: wrap; }
-.artControls {
-  position: absolute;
-  right: 0;
-  bottom: 24px;
-  max-width: 39%;
-  gap: 6px;
-  font: 500 .81rem var(--font-sans);
-  color: #f2e7d0;
-  text-shadow: 0 2px 6px black;
-}
-.artControls button {
-  justify-content: center;
-  min-width: 34px;
-  height: 34px;
-  background: #0a0d14b3;
-  border: 1px solid #ebd8af38;
-  border-radius: 50%;
-  backdrop-filter: blur(8px);
-}
-.artControls .caption { gap: 8px; min-width: 0; padding: 0 14px; border-radius: 22px; }
-.caption span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.caption svg { flex: none; color: var(--gold); }
-.artControls button:hover { color: var(--gold); border-color: #e8c78b99; background: #17171e; }
 .flourish {
   width: 100%; height: 1px; bottom: 0; left: 0; position: absolute;
   background: linear-gradient(90deg, #8b724644, #cfab69 50%, #8b724644);
@@ -248,11 +226,28 @@
 .choice span { color: var(--text-faint); }
 .choice b { font-weight: 500; }
 .choice svg:last-child { color: var(--text-faint); }
-.choice:hover, .choice[aria-expanded="true"] { border-color: var(--gold-dim); }
+.choice:hover { border-color: var(--gold-dim); }
+.choice[aria-expanded="true"] {
+  border-color: var(--gold-dim);
+  background: #211f1d;
+  color: var(--gold);
+}
+.choice[aria-expanded="true"] svg:last-child { transform: rotate(180deg); color: inherit; }
+.choices .choicePanel {
+  --font-display: var(--display);
+  --menu-top: #191c24;
+  --menu-shadow: #0009;
+  --menu-accent: var(--gold);
+}
+.choices .choice:focus-visible { outline-offset: -2px; }
 .views { padding: 3px; }
 .views button { width: 35px; height: 100%; justify-content: center; color: var(--text-faint); border-radius: 4px; }
 .views button:hover { color: var(--text); }
-.views button[aria-pressed="true"] { background: #edbe6e22; color: var(--gold); box-shadow: inset 0 0 0 1px #e8b8614d; }
+.views button[aria-pressed="true"] {
+  background: #edbe6e22;
+  color: var(--gold);
+  box-shadow: inset 0 0 0 1px #e8b8614d;
+}
 .matchCount { gap: 18px; color: var(--text-dim); padding: 0 0 16px; }
 .matchCount button { color: var(--gold); text-decoration: underline; }
 
@@ -372,7 +367,6 @@
   .choice span { display: none; }
   .art { width: 83%; transform: translateX(-24%); }
   .hero .wrap { padding-block: 35px; }
-  .artControls { bottom: 25px; }
   .command h2 i { display: none; }
   .command h2 button { gap: 5px; font-size: 1.2rem; }
   .command h2 button svg:last-child { margin-left: auto; }
@@ -391,9 +385,6 @@
   .hero::before { background-position: -180px 200px; opacity: .17; }
   .art { height: clamp(245px, 68vw, 370px); left: 0; transform: none; width: 100%; object-position: center 30%; mask-image: linear-gradient(#000 42%, transparent); }
   .shade { background: linear-gradient(0deg,#0c0e13 8%, #0c0e1399 53%, transparent 76%), linear-gradient(90deg,#090b112b,transparent); }
-  .artControls { top: 12px; bottom: auto; left: 0; right: 0; max-width: none; justify-content: space-between; }
-  .artControls button { height: 36px; min-width: 36px; }
-  .artControls .caption { position: absolute; top: clamp(68px, 24vw, 134px); left: 0; padding: 0; max-width: 100%; height: 34px; font-size: .79rem; border: 0; background: none; text-shadow: 0 1px 4px black; backdrop-filter: none; }
   .intro { width: 100%; }
   .intro h1 { font-size: clamp(2.1rem, 8.6vw, 3.25rem); margin-block: 13px 10px; }
   .kicker { font-size: .65rem; gap: 8px; letter-spacing: .12em; }

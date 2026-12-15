@@ -17,15 +17,14 @@ import { isOathbreaker } from '../lib/commandZone'
 import { lazyModal } from '../components/lazyModal'
 import DeckStats, { CAT_ORDER, getCardCategory, normalizeDeckBuilderCards } from '../components/DeckStats'
 import styles from './DeckView.module.css'
-import uiStyles from '../components/UI.module.css'
 import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { fetchDeckForView } from '../lib/deckViewData'
 import { getPrice, formatPrice, getScryfallKey } from '../lib/scryfall'
-import { Modal, ResponsiveMenu, SearchInput } from '../components/UI'
+import { Modal, DropdownMenu, SearchInput } from '../components/UI'
 import { CardBrowserContent } from '../components/CardBrowserViews'
 import CardImg from '../components/CardImg'
 import { CardDetail } from '../components/CardComponents'
-import { BuilderIcon, CheckIcon, ChevronDownIcon, GridViewIcon, SearchIcon, SortIcon, StacksViewIcon, TextViewIcon, TableViewIcon } from '../icons'
+import { BuilderIcon, ChevronDownIcon, GridViewIcon, SearchIcon, SortIcon, StacksViewIcon, TextViewIcon, TableViewIcon } from '../icons'
 import BRAND_MARK from '../icons/DeckLoom_logo.png'
 import Markdown, { extractHeadings } from '../lib/miniMarkdown.jsx'
 import { DeckLikeButton, DeckComments } from '../components/community/DeckSocial'
@@ -1162,12 +1161,14 @@ function DeckView({ id }) {
                 />
               </label>
               {/* Sort menu */}
-              <ResponsiveMenu
+              <DropdownMenu
+                options={SORT_OPTIONS} value={sortBy} onChange={setSortBy}
                 title="Sort"
                 trigger={({ open, toggle }) => (
                   <button
                     className={`${styles.controlBtn} ${open ? styles.controlBtnActive : ''}`}
                     onClick={toggle}
+                    aria-expanded={open}
                     aria-label={`Sort deck by ${SORT_OPTIONS.find(option => option.id === sortBy)?.label || 'Type'}`}
                   >
                     <SortIcon size={14} />
@@ -1175,28 +1176,15 @@ function DeckView({ id }) {
                     <ChevronDownIcon size={12} className={`${styles.controlChevron}${open ? ' ' + styles.controlChevronOpen : ''}`} />
                   </button>
                 )}
-              >
-                {({ close }) => (
-                  <div className={uiStyles.responsiveMenuList}>
-                    {SORT_OPTIONS.map(opt => (
-                      <button
-                        key={opt.id}
-                        className={`${uiStyles.responsiveMenuAction}${sortBy === opt.id ? ' ' + uiStyles.responsiveMenuActionActive : ''}`}
-                        onClick={() => { setSortBy(opt.id); close() }}
-                      >
-                        {opt.label}
-                        <span className={uiStyles.responsiveMenuCheck}>{sortBy === opt.id ? <CheckIcon size={12} /> : ''}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </ResponsiveMenu>
-              <ResponsiveMenu
+              />
+              <DropdownMenu
+                options={GROUP_OPTIONS} value={groupBy} onChange={setGroupBy}
                 title="Group"
                 trigger={({ open, toggle }) => (
                   <button
                     className={`${styles.controlBtn} ${open ? styles.controlBtnActive : ''}`}
                     onClick={toggle}
+                    aria-expanded={open}
                     aria-label={`Group deck by ${GROUP_OPTIONS.find(option => option.id === groupBy)?.label || 'None'}`}
                   >
                     <StacksViewIcon size={14} />
@@ -1204,28 +1192,15 @@ function DeckView({ id }) {
                     <ChevronDownIcon size={12} className={`${styles.controlChevron}${open ? ' ' + styles.controlChevronOpen : ''}`} />
                   </button>
                 )}
-              >
-                {({ close }) => (
-                  <div className={uiStyles.responsiveMenuList}>
-                    {GROUP_OPTIONS.map(opt => (
-                      <button
-                        key={opt.id}
-                        className={`${uiStyles.responsiveMenuAction}${groupBy === opt.id ? ' ' + uiStyles.responsiveMenuActionActive : ''}`}
-                        onClick={() => { setGroupBy(opt.id); close() }}
-                      >
-                        {opt.label}
-                        <span className={uiStyles.responsiveMenuCheck}>{groupBy === opt.id ? <CheckIcon size={12} /> : ''}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </ResponsiveMenu>
-              <ResponsiveMenu
+              />
+              <DropdownMenu
+                options={CARD_SIZE_OPTIONS} value={cardSize} onChange={setCardSize}
                 title="Card Size"
                 trigger={({ open, toggle }) => (
                   <button
                     className={`${styles.controlBtn} ${open ? styles.controlBtnActive : ''}`}
                     onClick={toggle}
+                    aria-expanded={open}
                     aria-label={`Card size ${CARD_SIZE_OPTIONS.find(option => option.id === cardSize)?.label || 'Medium'}`}
                   >
                     <GridViewIcon size={14} />
@@ -1233,22 +1208,7 @@ function DeckView({ id }) {
                     <ChevronDownIcon size={12} className={`${styles.controlChevron}${open ? ' ' + styles.controlChevronOpen : ''}`} />
                   </button>
                 )}
-              >
-                {({ close }) => (
-                  <div className={uiStyles.responsiveMenuList}>
-                    {CARD_SIZE_OPTIONS.map(opt => (
-                      <button
-                        key={opt.id}
-                        className={`${uiStyles.responsiveMenuAction}${cardSize === opt.id ? ' ' + uiStyles.responsiveMenuActionActive : ''}`}
-                        onClick={() => { setCardSize(opt.id); close() }}
-                      >
-                        {opt.label}
-                        <span className={uiStyles.responsiveMenuCheck}>{cardSize === opt.id ? <CheckIcon size={12} /> : ''}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </ResponsiveMenu>
+              />
               {/* View toggle — all 5 modes */}
               <div className={styles.viewToggles}>
                 {[

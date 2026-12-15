@@ -29,7 +29,7 @@ import {
 import styles from './DeckBuilder.module.css'
 import { useBottomBarClearance, MOBILE_TOOLBAR_HEIGHT, DECK_TOOLBAR_QUERY } from '../components/bottomBarClearance'
 import uiStyles from '../components/UI.module.css'
-import { Button, ConfirmModal, ResponsiveMenu, Select, Modal, SearchInput } from '../components/UI'
+import { DropdownPanel, Button, ConfirmModal, DropdownMenu, Select, Modal, SearchInput } from '../components/UI'
 import { SearchSyntaxHelp } from '../components/SearchSyntaxHelp'
 import { useToast } from '../components/ToastContext'
 import PromptDialog from '../components/PromptDialog'
@@ -200,6 +200,13 @@ import { DeckCard } from '../components/deckBuilder/DeckCard'
 import { CategoryPickerModal } from '../components/deckBuilder/CategoryPickerModal'
 
 import { FloatingPreview, WarningTooltip } from '../components/deckBuilder/FloatingPreview'
+
+const DECK_SORT_OPTIONS = [
+  ['type', 'Type'], ['color', 'Color'], ['name', 'Name A→Z'], ['name_desc', 'Name Z→A'],
+  ['cmc_asc', 'Mana Value ↑'], ['cmc_desc', 'Mana Value ↓'],
+  ['rarity_desc', 'Rarity ↓'], ['rarity_asc', 'Rarity ↑'],
+  ['price_desc', 'Price ↓'], ['price_asc', 'Price ↑'], ['set', 'Set'],
+]
 
 // ── Single card row in search results ─────────────────────────────────────────
 function DisplayPrintingMeta({ card, priceSource }) {
@@ -577,7 +584,7 @@ function DeckInlineFilterBar({
           <DeckColorFilterPips options={colorOptions} filters={filters} setFilters={setFilters} />
         </div>
       )}
-      <ResponsiveMenu
+      <DropdownMenu
         title="More Filters"
         wrapClassName={styles.columnMenuWrap}
         portal
@@ -607,7 +614,7 @@ function DeckInlineFilterBar({
             showClear={false}
           />
         )}
-      </ResponsiveMenu>
+      </DropdownMenu>
       {anythingActive && (
         <button
           type="button"
@@ -2431,12 +2438,7 @@ export default function DeckBuilderPage() {
       <section className={styles.mobileOrganizeSection}>
         <div className={styles.menuSectionLabel}>Sort</div>
         <div className={`${styles.mobileOrganizeGrid} ${styles.mobileOrganizeGridDense}`}>
-          {[
-            ['type', 'Type'], ['color', 'Color'], ['name', 'Name A→Z'], ['name_desc', 'Name Z→A'],
-            ['cmc_asc', 'Mana Value ↑'], ['cmc_desc', 'Mana Value ↓'],
-            ['rarity_desc', 'Rarity ↓'], ['rarity_asc', 'Rarity ↑'],
-            ['price_desc', 'Price ↓'], ['price_asc', 'Price ↑'], ['set', 'Set'],
-          ].map(([value, label]) => (
+          {DECK_SORT_OPTIONS.map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -5753,7 +5755,7 @@ export default function DeckBuilderPage() {
           <span className={styles.btnLabel}>{shareBusy ? 'Sharing...' : 'Share'}</span>
           <span className={styles.btnLabelMobile}>{shareBusy ? '...' : 'Share'}</span>
         </button>
-        <ResponsiveMenu
+        <DropdownMenu
           title="More"
           wrapClassName={styles.headerActionsMenu}
           align="right"
@@ -5766,7 +5768,7 @@ export default function DeckBuilderPage() {
           )}
         >
           {args => renderDeckActionsMenu({ ...args, includeQuickActions: false })}
-        </ResponsiveMenu>
+        </DropdownMenu>
       </div>
     </div>
   )
@@ -5866,7 +5868,6 @@ export default function DeckBuilderPage() {
               <span className={styles.formatLabel}>Format</span>
               <Select
                 className={styles.formatSelect}
-                panelClassName={styles.formatSelectPanel}
                 value={deckMeta.format || 'commander'}
                 onChange={e => handleFormatChange(e.target.value)}
                 title="Select format"
@@ -5879,7 +5880,6 @@ export default function DeckBuilderPage() {
               <span className={styles.formatLabel}>Visibility</span>
               <Select
                 className={styles.formatSelect}
-                panelClassName={styles.formatSelectPanel}
                 value={deckMeta.is_public ? 'public' : 'private'}
                 onChange={e => { setVisibility(e.target.value === 'public').catch(() => {}) }}
                 title="Deck visibility — public decks are viewable via the share link"
@@ -5973,7 +5973,7 @@ export default function DeckBuilderPage() {
                       placeholder="Search for a commander..."
                     />
                     {showCmdPicker && cmdResults.length > 0 && (
-                      <div className={styles.cmdDropdown}>
+                      <DropdownPanel className={styles.cmdDropdown}>
                         {cmdResults.map(c => (
                           <div key={c.id} className={styles.cmdResult} onMouseDown={() => pickCommander(c)}>
                             {getCardImageUri(c, 'small') && (
@@ -5985,7 +5985,7 @@ export default function DeckBuilderPage() {
                             </div>
                           </div>
                         ))}
-                      </div>
+                      </DropdownPanel>
                     )}
                   </div>
                 )}
@@ -6059,7 +6059,7 @@ export default function DeckBuilderPage() {
                     placeholder="Search for a companion..."
                   />
                   {compResults.length > 0 && (
-                    <div className={styles.cmdDropdown}>
+                    <DropdownPanel className={styles.cmdDropdown}>
                       {compResults.map(c => (
                         <div key={c.id} className={styles.cmdResult} onMouseDown={() => setCompanion(c)}>
                           {getCardImageUri(c, 'small') && (
@@ -6071,7 +6071,7 @@ export default function DeckBuilderPage() {
                           </div>
                         </div>
                       ))}
-                    </div>
+                    </DropdownPanel>
                   )}
                 </div>
               ) : (
@@ -6294,7 +6294,7 @@ export default function DeckBuilderPage() {
           {/* Deck actions gear — desktop only; pinned to the always-visible tab bar
               so it never scrolls out of view with the banner. */}
           <div className={`${styles.tabBarGear} ${styles.deskOnly}`}>
-            <ResponsiveMenu
+            <DropdownMenu
               title="More"
               align="right"
               portal
@@ -6306,7 +6306,7 @@ export default function DeckBuilderPage() {
               )}
             >
               {args => renderDeckActionsMenu({ ...args, includeQuickActions: true })}
-            </ResponsiveMenu>
+            </DropdownMenu>
           </div>
         </div>
 
@@ -6425,7 +6425,7 @@ export default function DeckBuilderPage() {
 
             {/* View / Sort / Group toolbar */}
             <div className={`${styles.deckToolbar}${deckCards.length === 0 ? ` ${styles.deckToolbarEmpty}` : ''}`}>
-                <ResponsiveMenu
+                <DropdownMenu
                   title="View Style"
                   wrapClassName={`${styles.columnMenuWrap} ${styles.deskOnly}`}
                   portal
@@ -6470,15 +6470,17 @@ export default function DeckBuilderPage() {
                       ))}
                     </div>
                   )}
-                </ResponsiveMenu>
-                <ResponsiveMenu
+                </DropdownMenu>
+                <DropdownMenu
                   title="Sort By"
+                  options={DECK_SORT_OPTIONS} value={deckSort} onChange={setDeckSort}
                   wrapClassName={`${styles.columnMenuWrap} ${styles.deskOnly}`}
                   portal
-                  trigger={({ toggle }) => (
+                  trigger={({ open, toggle }) => (
                     <button
                       className={`${styles.groupToggle} ${styles.groupToggleIcon}${deckSort ? ' '+styles.groupToggleActive : ''}`}
                       onClick={toggle}
+                      aria-expanded={open}
                       title="Sort cards"
                       aria-label="Sort cards"
                     >
@@ -6486,25 +6488,8 @@ export default function DeckBuilderPage() {
                       <span className={styles.toggleLabel}>Sort</span>
                     </button>
                   )}
-                >
-                  {({ close }) => (
-                    <div className={uiStyles.responsiveMenuList}>
-                      {[['type','Type'],['color','Color'],['name','Name A→Z'],['name_desc','Name Z→A'],['cmc_asc','Mana Value ↑'],['cmc_desc','Mana Value ↓'],['rarity_desc','Rarity ↓'],['rarity_asc','Rarity ↑'],['price_desc','Price ↓'],['price_asc','Price ↑'],['set','Set']].map(([s, label]) => (
-                        <button
-                          key={s}
-                          className={`${uiStyles.responsiveMenuAction}${deckSort === s ? ' ' + uiStyles.responsiveMenuActionActive : ''}`}
-                          onClick={() => { setDeckSort(s); close?.() }}
-                        >
-                          <span>{label}</span>
-                          <span className={uiStyles.responsiveMenuCheck} aria-hidden="true">
-                            {deckSort === s ? <CheckIcon size={11} /> : ''}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </ResponsiveMenu>
-                <ResponsiveMenu
+                />
+                <DropdownMenu
                   title="Group By"
                   wrapClassName={`${styles.columnMenuWrap} ${styles.deskOnly}`}
                   portal
@@ -6547,9 +6532,9 @@ export default function DeckBuilderPage() {
                       </button>
                     </div>
                   )}
-                </ResponsiveMenu>
+                </DropdownMenu>
                 {(deckView === 'list' || deckView === 'compact') && (
-                  <ResponsiveMenu
+                  <DropdownMenu
                     title="Visible Columns"
                     wrapClassName={`${styles.columnMenuWrap} ${styles.deskOnly}`}
                     portal
@@ -6592,7 +6577,7 @@ export default function DeckBuilderPage() {
                           ))}
                         </div>
                     )}
-                  </ResponsiveMenu>
+                  </DropdownMenu>
                 )}
 
                 {/* Desktop: filters sit in the toolbar, not behind a menu. */}
@@ -6629,7 +6614,7 @@ export default function DeckBuilderPage() {
                   <span className={styles.toggleLabel}>Add</span>
                 </button>
 
-                <ResponsiveMenu
+                <DropdownMenu
                   title="Filter Deck"
                   wrapClassName={`${styles.columnMenuWrap} ${styles.pillOnly} ${styles.mobileToolbarItem}`}
                   portal
@@ -6661,9 +6646,9 @@ export default function DeckBuilderPage() {
                       available={deckFilterPresence}
                     />
                   )}
-                </ResponsiveMenu>
+                </DropdownMenu>
 
-                <ResponsiveMenu
+                <DropdownMenu
                   title="More"
                   wrapClassName={`${styles.columnMenuWrap} ${styles.pillOnly} ${styles.mobileToolbarItem}`}
                   portal
@@ -6687,7 +6672,7 @@ export default function DeckBuilderPage() {
                     includeOrganize: true,
                     includeVisibility: true,
                   })}
-                </ResponsiveMenu>
+                </DropdownMenu>
             </div>
 
             {deckCards.length === 0 && (
@@ -7234,7 +7219,7 @@ export default function DeckBuilderPage() {
               onMouseDown={e => { e.stopPropagation(); closeContextMenu() }}
               onClick={e => { e.stopPropagation(); closeContextMenu() }}
             />
-            <div
+            <DropdownPanel
               className={`${uiStyles.responsiveMenuPanel} ${uiStyles.responsiveMenuPanelForceSheet}`}
               onMouseDown={e => e.stopPropagation()}
               onClick={e => e.stopPropagation()}
@@ -7264,10 +7249,10 @@ export default function DeckBuilderPage() {
                   builderSfMap={builderSfMap}
                 />
               </div>
-            </div>
+            </DropdownPanel>
           </>
         ) : (
-          <div
+          <DropdownPanel
             className={styles.cardContextMenu}
             style={{ left: contextMenu.x, top: contextMenu.y }}
             onMouseDown={e => e.stopPropagation()}
@@ -7288,7 +7273,7 @@ export default function DeckBuilderPage() {
               close={closeContextMenu}
               builderSfMap={builderSfMap}
             />
-          </div>
+          </DropdownPanel>
         ),
         document.body
       )}

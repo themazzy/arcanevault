@@ -204,8 +204,8 @@
 
 .newDeckMenuPanel {
   min-width: 0;
-  width: 100%;
-  max-width: none;
+  width: var(--dropdown-anchor-width, 100%);
+  max-width: calc(100vw - 16px);
 }
 
 .newDeckSelectChevron {
@@ -301,7 +301,7 @@
 
 .sortMenuWrap { position: relative; }
 
-/* ── Phone filters sheet (≤640px, matches ResponsiveMenu's sheet breakpoint) ── */
+/* ── Phone filters sheet (≤640px, matches DropdownMenu's sheet breakpoint) ── */
 /* display:contents keeps the inline groups participating in .filterBar's flex
    wrap on desktop/tablet; the phone rule below swaps them for the sheet. */
 .inlineFilters { display: contents; }

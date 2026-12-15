@@ -1,3 +1,4 @@
+import { DropdownPanel } from '../components/DropdownMenu'
 import { useState, useEffect, useRef, useCallback, useMemo, startTransition } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -799,7 +800,7 @@ function CardLookupSection() {
   }, [])
 
   const suggList = showSuggs && (
-    <ul className={styles.suggList} role="listbox">
+    <DropdownPanel as="ul" className={styles.suggList} role="listbox">
       {suggestions.map((c, i) => {
         const img = getCardImage(c, 'small')
         const hoverableProps = CAN_HOVER && !lastInputWasTouch && img
@@ -824,7 +825,7 @@ function CardLookupSection() {
           </li>
         )
       })}
-    </ul>
+    </DropdownPanel>
   )
 
   // Collapsed by default: a slim search bar. Expands into the full section

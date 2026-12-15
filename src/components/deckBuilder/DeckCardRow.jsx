@@ -1,4 +1,4 @@
-import { ResponsiveMenu } from '../UI'
+import { DropdownMenu } from '../UI'
 import { CloseIcon, SettingsIcon } from '../../icons'
 import { ManaCostInline, OwnershipBadge } from './primitives'
 import { BOARD_ORDER, BOARD_LABELS } from '../../lib/deckBuilderConstants'
@@ -20,7 +20,7 @@ const DECK_THUMB_W = 26
 
 // Body of the per-card "..." actions menu (commander toggle, board moves,
 // foil toggle, version change, category picker). Rendered inside a
-// ResponsiveMenu.
+// DropdownMenu.
 export function DeckCardActionsMenuBody({
   dc,
   isEDH,
@@ -124,7 +124,7 @@ export function DeckCardActionsMenuBody({
   )
 }
 
-// Trigger + ResponsiveMenu wrapper for DeckCardActionsMenuBody.
+// Trigger + DropdownMenu wrapper for DeckCardActionsMenuBody.
 export function EditMenu({
   dc,
   isEDH,
@@ -139,7 +139,7 @@ export function EditMenu({
   builderSfMap = {},
 }) {
   return (
-    <ResponsiveMenu
+    <DropdownMenu
       title="Card Actions"
       wrapClassName={styles.editMenuCell}
       portal
@@ -168,7 +168,7 @@ export function EditMenu({
           builderSfMap={builderSfMap}
         />
       )}
-    </ResponsiveMenu>
+    </DropdownMenu>
   )
 }
 

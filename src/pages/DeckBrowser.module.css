@@ -742,7 +742,7 @@
 .tableColPicker { display: flex; align-items: center; gap: 6px; padding: 4px 0 8px; }
 .tableColLabel { font-size: 0.68rem; color: var(--text-faint); font-family: var(--font-display); letter-spacing: var(--label-tracking); text-transform: uppercase; margin-right: 2px; }
 
-/* Column visibility menu (matches DeckBuilder's ResponsiveMenu pattern) */
+/* Column visibility menu (matches DeckBuilder's DropdownMenu pattern) */
 .columnMenuWrap { position: relative; }
 .columnMenuCheckbox { position: absolute; opacity: 0; pointer-events: none; }
 

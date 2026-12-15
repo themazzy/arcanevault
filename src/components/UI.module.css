@@ -363,9 +363,6 @@
   position: relative;
 }
 
-.selectPanel {
-  min-width: 180px;
-}
 
 .selectSearch {
   margin-bottom: 6px;
@@ -404,6 +401,9 @@
 }
 
 .selectLabel {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   min-width: 0;
 }
 
@@ -424,10 +424,6 @@
   opacity: 0.95;
 }
 
-.selectOptionDisabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 
 /* Progress */
 .progressWrap {
@@ -845,12 +841,6 @@
   max-width: min(280px, calc(100vw - 16px));
   max-height: min(72vh, 520px);
   padding: 8px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--popup-bg, var(--bg3)) 97%, transparent);
-  border: 1px solid color-mix(in srgb, var(--gold) 18%, var(--border) 82%);
-  box-shadow:
-    0 16px 40px color-mix(in srgb, var(--scrim-medium, rgba(0,0,0,0.55)) 78%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--text) 4%, transparent);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -899,14 +889,7 @@
     width: min(320px, calc(100vw - 16px));
     max-width: min(320px, calc(100vw - 16px));
     padding: 10px;
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--popup-bg, var(--bg3)) 96%, transparent);
-    border: 1px solid color-mix(in srgb, var(--gold) 24%, var(--border) 76%);
-    box-shadow:
-      0 18px 42px color-mix(in srgb, var(--scrim-medium, rgba(0,0,0,0.55)) 78%, transparent),
-      0 0 0 1px color-mix(in srgb, var(--text) 4%, transparent);
-    gap: 8px;
-    overflow: visible;
+    gap: 2px;
     z-index: 130;
   }
 
@@ -1062,13 +1045,6 @@
   }
 }
 
-[data-theme-mode="light"] .headerMenuPanel {
-  background: rgba(255,248,239,0.985);
-  border-color: rgba(116,82,24,0.24);
-  box-shadow:
-    0 16px 38px rgba(48,30,10,0.16),
-    0 0 0 1px rgba(116,82,24,0.06);
-}
 
 [data-theme-mode="light"] .headerMenuBtn {
   border-color: rgba(116,82,24,0.2);
@@ -1095,13 +1071,6 @@
     color: color-mix(in srgb, var(--gold) 86%, #2a1b05 14%);
   }
 
-  [data-theme-mode="light"] .headerMenuPanel {
-    background: rgba(255,248,239,0.985);
-    border-color: rgba(116,82,24,0.24);
-    box-shadow:
-      0 18px 42px rgba(48,30,10,0.18),
-      0 0 0 1px rgba(116,82,24,0.06);
-  }
 }
 
 /* Narrow phones: give header controls their own row so search fields and
@@ -1152,36 +1121,19 @@
   }
 }
 
-/* Responsive menu / mobile sheet */
-.responsiveMenuWrap {
-  position: relative;
-}
-
+/* Responsive menu and bottom sheet. Colors, rows and scrollbars are shared
+   with the anchored pickers in DropdownMenu.module.css. */
+.responsiveMenuWrap { position: relative; }
 .responsiveMenuWrapOpen {}
-
-.responsiveMenuBackdrop {
-  display: none;
-}
-
-.responsiveMenuBackdropClosing {
-  /* Keep pointer-events active during close animation so taps don't pass
-     through to elements beneath the fading backdrop. */
-}
-
+.responsiveMenuBackdrop, .responsiveMenuHeader { display: none; }
 .responsiveMenuPanel {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  min-width: 180px;
+  width: max-content;
+  min-width: 188px;
   max-width: min(320px, calc(100vw - 16px));
   max-height: 360px;
-  padding: 8px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--popup-bg, var(--bg3)) 97%, transparent);
-  border: 1px solid color-mix(in srgb, var(--gold) 18%, var(--border) 82%);
-  box-shadow:
-    0 16px 40px color-mix(in srgb, var(--scrim-medium, rgba(0,0,0,0.55)) 78%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--text) 4%, transparent);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1189,15 +1141,11 @@
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
-  /* Grow out of the trigger and shrink back into it. The panel sits under the
-     trigger's right edge by default; the Up/Left classes (in-place menus) and
-     ResponsiveMenu's computed style (portaled menus, which flip at runtime)
-     move the origin and the slide direction to match. */
   --menu-origin-x: right;
   --menu-origin-y: top;
   --menu-shift: -6px;
   transform-origin: var(--menu-origin-x) var(--menu-origin-y);
-  animation: dropdownIn 0.15s var(--ease-out);
+  animation: dropdownIn .15s var(--ease-out);
 }
 
 /* --menu-shift defaults to sliding down from above; a panel that opens upward
@@ -1205,25 +1153,6 @@
 @keyframes dropdownIn {
   from { opacity: 0; transform: translateY(var(--menu-shift, -6px)) scale(0.97); }
   to   { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-/* Menu rows arrive 30 ms apart as the panel opens, capped at the 6th row so a
-   long menu never waits more than 150 ms. Opacity only: rows must not move
-   while the panel itself is scaling out of its trigger. Off for filterable
-   lists (.responsiveMenuListNoStagger), where rows remount on each keystroke. */
-.responsiveMenuList > .responsiveMenuAction {
-  animation: menuRowIn 0.16s var(--ease-out) backwards;
-}
-.responsiveMenuList > .responsiveMenuAction:nth-child(2) { animation-delay: 30ms; }
-.responsiveMenuList > .responsiveMenuAction:nth-child(3) { animation-delay: 60ms; }
-.responsiveMenuList > .responsiveMenuAction:nth-child(4) { animation-delay: 90ms; }
-.responsiveMenuList > .responsiveMenuAction:nth-child(5) { animation-delay: 120ms; }
-.responsiveMenuList > .responsiveMenuAction:nth-child(n+6) { animation-delay: 150ms; }
-.responsiveMenuListNoStagger > .responsiveMenuAction { animation: none; }
-
-@keyframes menuRowIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
 }
 
 @keyframes dropdownOut {
@@ -1248,238 +1177,102 @@
   to   { opacity: 0; transform: translateY(18px); }
 }
 
-.responsiveMenuPanelUp {
-  top: auto;
-  bottom: calc(100% + 6px);
-  --menu-origin-y: bottom;
-  --menu-shift: 6px;
-}
-
-.responsiveMenuPanelLeft {
-  left: 0;
-  right: auto;
-  --menu-origin-x: left;
-}
-
 .responsiveMenuPanelClosing {
   animation: dropdownOut 0.12s var(--ease-in) forwards;
   pointer-events: none;
 }
 
-/* Force the mobile bottom-sheet style regardless of viewport width */
 .responsiveMenuBackdropForceSheet {
   display: block;
   position: fixed;
   inset: 0;
-  background: rgba(0,0,0,0.45);
-  backdrop-filter: blur(2px);
-  z-index: 139;
   border: none;
-  border-radius: 0;
   padding: 0;
-  animation: responsiveMenuBackdropIn 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  background: #0009;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 139;
+  touch-action: manipulation;
+  animation: responsiveMenuBackdropIn .22s var(--ease-out);
+}
+.responsiveMenuBackdropClosing {
+  animation: responsiveMenuBackdropOut .22s var(--ease-in) forwards;
 }
 
-.responsiveMenuPanelForceSheet {
-  position: fixed !important;
-  display: flex;
-  flex-direction: column;
-  left: 0 !important;
-  right: 0 !important;
-  bottom: 0 !important;
-  top: auto !important;
-  min-width: 0 !important;
-  max-width: none !important;
-  width: 100% !important;
-  max-height: min(72vh, 540px) !important;
-  padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px)) !important;
-  border-radius: 22px 22px 0 0 !important;
-  border-left: none !important;
-  border-right: none !important;
-  border-bottom: none !important;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--text) 3%, transparent), transparent),
-    color-mix(in srgb, var(--popup-bg, var(--bg3)) 94%, transparent) !important;
-  border-top: 1px solid color-mix(in srgb, var(--text) 12%, transparent) !important;
-  box-shadow: 0 -20px 56px color-mix(in srgb, var(--scrim-medium, rgba(0,0,0,0.55)) 88%, transparent) !important;
-  backdrop-filter: blur(14px) !important;
-  -webkit-backdrop-filter: blur(14px) !important;
-  gap: 10px !important;
-  overflow: hidden !important;
-  overscroll-behavior: contain !important;
-  z-index: 140 !important;
-  animation: responsiveMenuSheetIn 0.22s cubic-bezier(0.4, 0, 0.2, 1) !important;
+.responsiveMenuPanel.responsiveMenuPanelForceSheet {
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  max-height: min(72vh, 540px);
+  max-height: min(72dvh, 540px);
+  padding: 14px max(16px, env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left));
+  border-width: 1px 0 0;
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -12px 36px var(--menu-shadow);
+  gap: 10px;
+  animation: responsiveMenuSheetIn .22s var(--ease-out);
 }
-
 .responsiveMenuPanelForceSheet.responsiveMenuPanelClosing {
-  animation: responsiveMenuSheetOut 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards !important;
+  animation: responsiveMenuSheetOut .22s var(--ease-in) forwards;
 }
-
 .responsiveMenuPanelForceSheet .responsiveMenuHeader {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  display: block;
   flex-shrink: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--s-border);
 }
-
-.responsiveMenuPanelForceSheet .responsiveMenuClose {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid color-mix(in srgb, var(--gold) 34%, transparent);
-  background: color-mix(in srgb, var(--gold) 16%, transparent);
-  color: var(--gold);
-  border-radius: 10px;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
-}
-
-.responsiveMenuPanelForceSheet .responsiveMenuTitle {
-  font-size: 0.9rem;
-  letter-spacing: 0.07em;
-}
-
-.responsiveMenuPanelForceSheet .responsiveMenuBody {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-}
-
-.responsiveMenuPanelForceSheet .responsiveMenuList {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  gap: 10px;
-}
-
-.responsiveMenuPanelForceSheet .responsiveMenuAction {
-  padding: 12px 14px;
-  font-size: 0.84rem;
-  color: var(--text);
-  background: var(--s1);
-  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
-  border-radius: 12px;
-}
-
-.responsiveMenuPanelForceSheet .responsiveMenuAction:hover {
-  background: var(--s2);
-  border-color: color-mix(in srgb, var(--gold) 24%, transparent);
-  color: var(--gold);
-}
-
-.responsiveMenuPanelForceSheet .responsiveMenuActionActive {
-  border-color: color-mix(in srgb, var(--gold) 52%, transparent);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--gold) 22%, transparent), color-mix(in srgb, var(--gold) 10%, transparent)),
-    color-mix(in srgb, var(--s2) 90%, color-mix(in srgb, var(--gold) 12%, transparent));
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--text) 8%, transparent),
-    0 10px 24px color-mix(in srgb, var(--scrim-soft, rgba(0,0,0,0.35)) 52%, transparent);
-}
-
-.responsiveMenuPanelForceSheet .responsiveMenuActionActive .responsiveMenuCheck {
-  color: var(--gold);
-}
-
-.responsiveMenuHeader {
-  display: none;
-}
-
 .responsiveMenuHeaderTop {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
-
 .responsiveMenuTitle {
-  font-family: var(--font-display);
-  font-size: 0.8rem;
-  letter-spacing: 0.05em;
+  font: 600 .9rem/1.3 var(--font-display);
+  letter-spacing: .07em;
   text-transform: uppercase;
-  color: var(--gold);
+  color: var(--menu-accent);
+  overflow-wrap: anywhere;
 }
-
 .responsiveMenuClose {
-  display: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  color: var(--text-dim);
+  cursor: pointer;
 }
+.responsiveMenuPanelForceSheet .selectSearch {
+  min-height: 44px;
+  font-size: 1rem;
+}
+.responsiveMenuClose:hover { color: var(--gold); background: var(--s3); }
 
 .responsiveMenuBody {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden auto;
   overscroll-behavior: contain;
 }
-
-/* Small uppercase divider label for menus that group options into sections
-   (e.g. the card-browser More sheet: actions / view / group-by). */
-.responsiveMenuSectionLabel {
-  padding: 4px 4px 0;
-  font-family: var(--font-display);
-  font-size: var(--label-size-sm);
-  letter-spacing: var(--label-tracking);
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
-.responsiveMenuSectionLabel:not(:first-child) {
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--s-border);
-}
-
 .responsiveMenuList {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  /* A lane for the scrollbar. It used to be drawn over the right edge of the
-     rows (an overlay scrollbar on phones takes no space of its own). The list
-     reaches 6px into the panel's padding and pads itself back by the same
-     amount, so a list that doesn't scroll still sits centred. */
-  margin-right: -6px;
-  padding-right: 6px;
-  scrollbar-width: thin;
+  composes: list from './DropdownMenu.module.css';
+  position: relative;
+  /* Leave room for overlay scrollbars without shifting short lists. */
+  margin-right: -4px;
+  padding-right: 4px;
 }
-
-.responsiveMenuList::-webkit-scrollbar {
-  width: 4px;
-}
-
-.responsiveMenuList::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--text-faint) 36%, transparent);
-  border-radius: 999px;
-}
-
 .responsiveMenuAction {
+  composes: row from './DropdownMenu.module.css';
   width: 100%;
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  background: var(--s1);
-  border: 1px solid var(--s-border2);
-  border-radius: 8px;
-  padding: 9px 12px;
-  color: var(--text-dim);
-  font-size: 0.78rem;
-  font-family: var(--font-display);
-  letter-spacing: 0.03em;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 .responsiveMenuAction > span:first-child {
   display: inline-flex;
@@ -1487,308 +1280,28 @@
   gap: 8px;
   min-width: 0;
 }
-
-.responsiveMenuAction:hover {
-  background: color-mix(in srgb, var(--s2) 84%, var(--gold) 16%);
-  border-color: color-mix(in srgb, var(--gold) 26%, transparent);
-  color: var(--text);
-}
-
-.responsiveMenuActionActive {
-  background: rgba(201,168,76,0.14);
-  border-color: rgba(201,168,76,0.3);
-  color: var(--gold);
-}
-
-.responsiveMenuActionActive:hover {
-  background: rgba(201,168,76,0.14);
-  border-color: rgba(201,168,76,0.3);
-  color: var(--gold);
-}
-
-.responsiveMenuActionDanger {
-  color: #d08a8a;
-}
-
-.responsiveMenuActionDanger:hover {
-  background: rgba(196,96,96,0.08);
-  color: #f0a3a3;
-}
-
-.responsiveMenuMeta {
-  font-size: 0.68rem;
-  color: var(--text-faint);
-  flex-shrink: 0;
-}
-
-/* Uppercase section header between groups of menu rows (the "More" menu's
-   Organize/View/Sort headers) — the canonical menu section label. */
-.responsiveMenuSectionLabel {
-  padding: 3px 10px 2px;
-  color: var(--text-faint);
-  font-family: var(--font-display);
-  font-size: var(--label-size-sm);
-  letter-spacing: var(--label-tracking);
-  text-transform: uppercase;
-}
-
-/* Bare check glyph — no chip box (matches the Organize grid's selected
-   state). Fixed box is kept so rows don't resize when selection moves. */
+.responsiveMenuPanelForceSheet .responsiveMenuAction { min-height: 44px; font-size: .88rem; }
+.responsiveMenuActionActive { composes: active from './DropdownMenu.module.css'; }
+.responsiveMenuActionDanger { composes: danger from './DropdownMenu.module.css'; }
 .responsiveMenuCheck {
-  width: 22px;
-  height: 22px;
-  color: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  font-family: var(--font-display);
-  font-size: 0.78rem;
-  line-height: 1;
+  color: transparent;
 }
-
-.responsiveMenuActionActive .responsiveMenuCheck {
-  color: var(--gold);
+.responsiveMenuActionActive .responsiveMenuCheck { color: var(--menu-accent); }
+.responsiveMenuSectionLabel {
+  padding: 4px 10px 3px;
+  font: 500 var(--label-size-sm)/1.4 var(--font-display);
+  color: var(--text-faint);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
 }
-
-[data-theme-mode="light"] .responsiveMenuPanel {
-  background: rgba(255,248,239,0.985);
-  border-color: rgba(116,82,24,0.24);
-  box-shadow:
-    0 16px 38px rgba(48,30,10,0.16),
-    0 0 0 1px rgba(116,82,24,0.06);
-}
-
-[data-theme-mode="light"] .responsiveMenuAction {
-  background: rgba(255,250,243,0.84);
-  color: color-mix(in srgb, var(--text) 88%, #4a2d06 12%);
-  /* border stays on var(--s-border2), which is theme-aware */
-}
-
-[data-theme-mode="light"] .responsiveMenuAction:hover {
-  background: rgba(255,243,228,0.96);
-  border-color: rgba(116,82,24,0.22);
-  color: var(--text);
-}
-
-[data-theme-mode="light"] .responsiveMenuActionActive {
-  background: rgba(141,93,0,0.12);
-  border-color: rgba(141,93,0,0.28);
-  color: #6f4900;
-}
-
-[data-theme-mode="light"] .responsiveMenuActionActive:hover {
-  background: rgba(141,93,0,0.12);
-  border-color: rgba(141,93,0,0.28);
-  color: #6f4900;
-}
-
-
-@media (max-width: 640px) {
-  .responsiveMenuBackdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    border: none;
-    padding: 0;
-    margin: 0;
-    background: rgba(0,0,0,0.62);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-    z-index: 139;
-    cursor: pointer;
-    touch-action: manipulation;
-    pointer-events: all;
-    animation: responsiveMenuBackdropIn 0.22s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-
-  .responsiveMenuBackdropClosing {
-    pointer-events: all;
-    animation: responsiveMenuBackdropOut 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-  }
-
-  .responsiveMenuPanel,
-  .responsiveMenuPanelLeft,
-  .responsiveMenuPanelUp {
-    position: fixed;
-    display: flex;
-    flex-direction: column;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    top: auto;
-    min-width: 0;
-    max-width: none;
-    width: 100%;
-    max-height: min(72vh, 540px);
-    padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px));
-    border-radius: 22px 22px 0 0;
-    border-left: none;
-    border-right: none;
-    border-bottom: none;
-    background:
-      linear-gradient(180deg, color-mix(in srgb, var(--text) 3%, transparent), transparent),
-      color-mix(in srgb, var(--popup-bg, var(--bg3)) 94%, transparent);
-    border-top: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
-    box-shadow: 0 -20px 56px color-mix(in srgb, var(--scrim-medium, rgba(0,0,0,0.55)) 88%, transparent);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    gap: 10px;
-    overflow: hidden;
-    overscroll-behavior: contain;
-    z-index: 140;
-    animation: responsiveMenuSheetIn 0.22s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-
-  .responsiveMenuPanelClosing {
-    animation: responsiveMenuSheetOut 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-  }
-
-  .responsiveMenuHeader {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
-    flex-shrink: 0;
-  }
-
-  .responsiveMenuClose {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid color-mix(in srgb, var(--gold) 34%, transparent);
-    background: color-mix(in srgb, var(--gold) 16%, transparent);
-    color: var(--gold);
-    border-radius: 10px;
-    width: 38px;
-    height: 38px;
-    padding: 0;
-    cursor: pointer;
-    transition: border-color 0.15s, background 0.15s, color 0.15s;
-  }
-
-  .responsiveMenuClose:hover {
-    border-color: color-mix(in srgb, var(--gold) 48%, transparent);
-    background: color-mix(in srgb, var(--gold) 24%, transparent);
-  }
-
-  .responsiveMenuTitle {
-    font-size: 0.9rem;
-    letter-spacing: 0.07em;
-  }
-
-  .responsiveMenuBody {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overflow-x: hidden;
-    overscroll-behavior: contain;
-  }
-
-  .responsiveMenuList {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    gap: 10px;
-  }
-
-  .responsiveMenuList::-webkit-scrollbar {
-    width: 4px;
-  }
-
-  .responsiveMenuList::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--text-faint) 36%, transparent);
-    border-radius: 999px;
-  }
-
-  .responsiveMenuAction {
-    padding: 12px 14px;
-    font-size: 0.84rem;
-    color: var(--text);
-    background: var(--s1);
-    border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
-    border-radius: 12px;
-  }
-
-  .responsiveMenuAction:hover {
-    background: var(--s2);
-    border-color: color-mix(in srgb, var(--gold) 24%, transparent);
-    color: var(--gold);
-  }
-
-  .responsiveMenuActionActive {
-    border-color: color-mix(in srgb, var(--gold) 52%, transparent);
-    background:
-      linear-gradient(180deg, color-mix(in srgb, var(--gold) 22%, transparent), color-mix(in srgb, var(--gold) 10%, transparent)),
-      color-mix(in srgb, var(--s2) 90%, color-mix(in srgb, var(--gold) 12%, transparent));
-    box-shadow:
-      inset 0 1px 0 color-mix(in srgb, var(--text) 8%, transparent),
-      0 10px 24px color-mix(in srgb, var(--scrim-soft, rgba(0,0,0,0.35)) 52%, transparent);
-  }
-
-  .responsiveMenuActionActive:hover {
-    border-color: color-mix(in srgb, var(--gold) 52%, transparent);
-    background:
-      linear-gradient(180deg, color-mix(in srgb, var(--gold) 22%, transparent), color-mix(in srgb, var(--gold) 10%, transparent)),
-      color-mix(in srgb, var(--s2) 90%, color-mix(in srgb, var(--gold) 12%, transparent));
-    color: var(--gold);
-    box-shadow:
-      inset 0 1px 0 color-mix(in srgb, var(--text) 8%, transparent),
-      0 10px 24px color-mix(in srgb, var(--scrim-soft, rgba(0,0,0,0.35)) 52%, transparent);
-  }
-
-  .responsiveMenuActionActive .responsiveMenuCheck {
-    color: var(--gold);
-  }
-
-  [data-theme-mode="light"] .responsiveMenuClose {
-    border-color: color-mix(in srgb, var(--gold) 60%, transparent);
-    background: color-mix(in srgb, var(--gold) 22%, white 78%);
-    color: color-mix(in srgb, var(--gold) 86%, #2a1b05 14%);
-  }
-
-  [data-theme-mode="light"] .responsiveMenuClose:hover {
-    border-color: color-mix(in srgb, var(--gold) 78%, transparent);
-    background: color-mix(in srgb, var(--gold) 30%, white 70%);
-  }
-
-  [data-theme-mode="light"] .responsiveMenuActionActive {
-    border-color: color-mix(in srgb, var(--gold) 70%, transparent);
-    background:
-      linear-gradient(180deg, color-mix(in srgb, var(--gold) 24%, white 76%), color-mix(in srgb, var(--gold) 12%, white 88%)),
-      color-mix(in srgb, var(--s2) 82%, var(--gold) 18%);
-    color: var(--text);
-  }
-
-  [data-theme-mode="light"] .responsiveMenuActionActive:hover {
-    border-color: color-mix(in srgb, var(--gold) 70%, transparent);
-    background:
-      linear-gradient(180deg, color-mix(in srgb, var(--gold) 24%, white 76%), color-mix(in srgb, var(--gold) 12%, white 88%)),
-      color-mix(in srgb, var(--s2) 82%, var(--gold) 18%);
-    color: var(--text);
-  }
-
-  @keyframes responsiveMenuBackdropIn {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-
-  @keyframes responsiveMenuBackdropOut {
-    from { opacity: 1; }
-    to { opacity: 0; }
-  }
-
-  @keyframes responsiveMenuSheetIn {
-    from { opacity: 0; transform: translateY(18px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
-  @keyframes responsiveMenuSheetOut {
-    from { opacity: 1; transform: translateY(0); }
-    to { opacity: 0; transform: translateY(18px); }
-  }
+.responsiveMenuSectionLabel:not(:first-child) {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--s-border);
 }
 
 @media (max-width: 480px) {

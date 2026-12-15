@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import {
-  BuilderIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon,
+  BuilderIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon,
   CoinsIcon, CollectionIcon, CommentIcon, CopyIcon, CrownIcon, DecksIcon,
-  ExternalLinkIcon, FlameIcon, FoilIcon, GridViewIcon, ImageIcon, LightningIcon,
+  FlameIcon, FoilIcon, GridViewIcon, ImageIcon, LightningIcon,
   ListIcon, ListViewIcon, PlayerIcon, SearchIcon, ShareIcon, ShieldIcon,
   SortIcon, StacksViewIcon, StarIcon, StatsIcon, SwordIcon, TableViewIcon,
 } from '../icons'
 import BRAND_MARK from '../icons/DeckLoom_logo.png'
 import { DeckComments, DeckLikeButton } from '../components/community/DeckSocial'
-import { Modal, ResponsiveMenu, SearchInput } from '../components/UI'
+import { Modal, DropdownMenu, SearchInput } from '../components/UI'
 import CardImg from '../components/CardImg'
 import DeckBracketPill from '../components/DeckBracketPill'
 import OfficialBadge from '../components/OfficialBadge'
@@ -19,7 +19,6 @@ import GuestCta from '../components/GuestCta'
 import { getDeckCoverArt, toArtCropImg } from '../lib/deckArt'
 import { formatPrice, getPrice, getScryfallKey, scryfallImageUrlFromId } from '../lib/scryfall'
 import { getPublicAppUrl } from '../lib/publicUrl'
-import ui from '../components/UI.module.css'
 import styles from './FantasyDeckView.module.css'
 
 const VIEWS = [
@@ -66,36 +65,28 @@ function TopBar({ user, onBack, builderId, onCopy, copying, copyDone, onTune }) 
   )
 }
 
-// Keep the selected illustration local to this visitor. Use only mainboard
-// printings and keep the order stable as price and rules data arrive.
-function ArtBanner({ cards, meta, onDetail, children }) {
+function firstCardArt(cards) {
+  for (const card of cards) {
+    const url = card.art_crop_uri || toArtCropImg(card.image_uri) || scryfallImageUrlFromId(card.scryfall_id, 'art_crop')
+    if (url) return url
+  }
+  return null
+}
+
+function ArtBanner({ cards, meta, children }) {
   const main = cards.filter(c => !c.board || c.board === 'main')
   const commanders = main.filter(c => c.is_commander)
   const names = new Set([meta.commanderName, ...(meta.commanders || []).map(c => c.name)].filter(Boolean))
   const featured = commanders.length ? commanders : main.filter(c => names.has(c.name))
-  const candidates = [...featured, ...main.filter(c => !featured.includes(c))]
-  const art = candidates.map(card => ({
-    card,
-    url: card.art_crop_uri || toArtCropImg(card.image_uri) || scryfallImageUrlFromId(card.scryfall_id, 'art_crop'),
-  })).filter(item => item.url)
-  const cover = getDeckCoverArt(meta)
-  if (cover) {
-    const coverIndex = art.findIndex(item => item.url.split('?')[0] === cover.split('?')[0])
-    art.unshift(coverIndex < 0 ? { url: cover } : art.splice(coverIndex, 1)[0])
-  }
-  const [index, setIndex] = useState(0)
+  const art = getDeckCoverArt(meta) || firstCardArt(featured) || firstCardArt(main)
   const [failed, setFailed] = useState(null)
-  const current = art[index] || art[0]
-  const card = current?.card
   const colors = new Set((featured.length ? featured : main).flatMap(c => c.color_identity || []))
   const identity = ['W', 'U', 'B', 'R', 'G'].filter(color => colors.has(color))
-  const move = by => setIndex(i => (i + by + art.length) % art.length)
 
   return (
     <div className={styles.hero}>
-      {current && failed !== current.url && (
-        <img key={current.url} className={styles.art} src={current.url} alt="" fetchPriority="high"
-          onError={() => setFailed(current.url)} />
+      {art && failed !== art && (
+        <img className={styles.art} src={art} alt="" fetchPriority="high" onError={() => setFailed(art)} />
       )}
       <div className={styles.shade} />
       <div className={styles.wrap}>
@@ -108,18 +99,6 @@ function ArtBanner({ cards, meta, onDetail, children }) {
             </span>
           ))}
         </div>
-        {current && (card || art.length > 1) && (
-          <div className={styles.artControls}>
-            {art.length > 1 && <button onClick={() => move(-1)} aria-label="Previous illustration"><ChevronLeftIcon size={14} /></button>}
-            {card ? (
-              <button className={styles.caption} onClick={() => onDetail(card)} title={card.name}>
-                {featured.includes(card) && <CrownIcon />}
-                <span>{card.name.split(' // ')[0]}</span><ExternalLinkIcon size={12} />
-              </button>
-            ) : <span>Deck cover</span>}
-            {art.length > 1 && <button onClick={() => move(1)} aria-label="Next illustration"><ChevronRightIcon size={14} /></button>}
-          </div>
-        )}
       </div>
       <span className={styles.flourish} aria-hidden="true"><i /></span>
     </div>
@@ -158,23 +137,11 @@ function OptionMenu({ label, Icon, selection }) {
   const { value, change, options } = selection
   const selected = options.find(o => o.id === value)?.label
   return (
-    <ResponsiveMenu title={label} trigger={({ open, toggle }) => (
+    <DropdownMenu title={label} options={options} value={value} onChange={change} panelClassName={styles.choicePanel} trigger={({ open, toggle }) => (
       <button className={styles.choice} aria-expanded={open} aria-label={`${label}: ${selected}`} onClick={toggle}>
         <Icon size={15} /><span>{label}</span><b>{selected}</b><ChevronDownIcon size={11} />
       </button>
-    )}>
-      {({ close }) => (
-        <div className={ui.responsiveMenuList}>
-          {options.map(o => (
-            <button key={o.id} aria-pressed={value === o.id}
-              className={`${ui.responsiveMenuAction} ${value === o.id ? ui.responsiveMenuActionActive : ''}`}
-              onClick={() => { change(o.id); close() }}>{o.label}
-              {value === o.id && <CheckIcon size={13} />}
-            </button>
-          ))}
-        </div>
-      )}
-    </ResponsiveMenu>
+    )} />
   )
 }
 
@@ -303,7 +270,7 @@ function Gallery({ groups, groupOrder, collapsedGroups, toggleGroup, sfMap, pric
 }
 
 export default function FantasyDeckView(props) {
-  const { deck, user, loading, error, cards, creator, meta, format, officialLabel, totalCards, value, onDetail,
+  const { deck, user, loading, error, cards, creator, meta, format, officialLabel, totalCards, value,
     renderBoard, section, view, primer, combos, stats, buildDecklist, search, setSearch } = props
   const [tab, setTab] = useState('deck')
   const [dialog, setDialog] = useState(null)
@@ -325,7 +292,7 @@ export default function FantasyDeckView(props) {
     <div className={styles.realm}>
       <TopBar {...props} />
       <main>
-        <ArtBanner cards={cards} meta={meta} onDetail={onDetail}>
+        <ArtBanner cards={cards} meta={meta}>
           {identity => <>
             <div className={styles.kicker}>
               {identity}{format?.id === 'commander' ? 'Commander' : format?.label || 'Deck'}

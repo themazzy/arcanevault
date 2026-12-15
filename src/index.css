@@ -97,8 +97,8 @@
      the px. Prefer intrinsic layout (auto-fit/minmax) over a breakpoint at all.
        380px  smallest phones
        480px  phone
-       640px  MENU -> BOTTOM SHEET. Load-bearing: ResponsiveMenu hardcodes
-              `innerWidth <= 640` in UI.jsx — CSS that assumes another width
+       640px  MENU -> BOTTOM SHEET. Load-bearing: DropdownMenu hardcodes
+              `innerWidth <= 640` in DropdownMenu.jsx — CSS that assumes another width
               disagrees with the JS for a band of screens.
        900px  deck-builder mobile layout (pairs with min-width: 901px)
       1100px  wide desktop
@@ -110,7 +110,7 @@
   --z-chrome:   100;   /* sticky headers, page chrome, floating toolbars */
   --z-dropdown: 140;   /* inline (non-portaled) menu panels */
   --z-modal:    200;   /* modal overlay */
-  --z-popover:  750;   /* portaled ResponsiveMenu — must clear the modal */
+  --z-popover:  750;   /* portaled DropdownMenu — must clear the modal */
   --z-toast:   5000;   /* toast stack */
   --z-preview: 9999;   /* floating card hover preview */
 

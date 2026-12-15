@@ -1,10 +1,10 @@
-import { ResponsiveMenu } from '../UI'
+import { DropdownMenu } from '../UI'
 import { ChevronDownIcon, MenuIcon } from '../../icons'
 import { formatPrice } from '../../lib/scryfall'
 import styles from '../../pages/DeckBuilder.module.css'
 import uiStyles from '../UI.module.css'
 
-// Inline ResponsiveMenu rendered to the right of a category group header.
+// Inline DropdownMenu rendered to the right of a category group header.
 // Provides reorder (up/down or left/right) plus rename/delete for user-
 // created categories. Renders nothing for non-category groupings.
 function CategoryControls({
@@ -24,7 +24,7 @@ function CategoryControls({
   const prevDir = isStacksView ? 'left' : 'up'
   const nextDir = isStacksView ? 'right' : 'down'
   return (
-    <ResponsiveMenu
+    <DropdownMenu
       title="Category"
       wrapClassName={styles.categoryMenuWrap}
       portal
@@ -59,7 +59,7 @@ function CategoryControls({
           )}
         </div>
       )}
-    </ResponsiveMenu>
+    </DropdownMenu>
   )
 }
 

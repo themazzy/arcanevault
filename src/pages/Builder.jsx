@@ -5,7 +5,7 @@ import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
 import { withNewDeckVisibility } from '../lib/newDeckVisibility'
-import { Button, ConfirmModal, Modal, EmptyState, SectionHeader, ResponsiveMenu, SearchInput } from '../components/UI'
+import { Button, ConfirmModal, Modal, EmptyState, SectionHeader, DropdownMenu, SearchInput } from '../components/UI'
 import { parseDeckMeta, serializeDeckMeta, FORMATS } from '../lib/deckBuilderApi'
 import DeckBracketPill from '../components/DeckBracketPill'
 import { unlinkPairedDeck, patchDeckMeta, setLinkedDeckVisibility, renameFolder, setDeckBracketState } from '../lib/deckSync'
@@ -299,7 +299,7 @@ function DeckTile({
 // `portal` is required — .card sets overflow: hidden (DESIGN.md §6).
 function DeckTileMenu({ deck, isCollection, isPublic, busy, onDelete, onRename, onDuplicate, onToggleVisibility }) {
   return (
-    <ResponsiveMenu
+    <DropdownMenu
       title={deck.name}
       portal
       wrapClassName={styles.tileMenuWrap}
@@ -339,7 +339,7 @@ function DeckTileMenu({ deck, isCollection, isPublic, busy, onDelete, onRename, 
           </button>
         </div>
       )}
-    </ResponsiveMenu>
+    </DropdownMenu>
   )
 }
 
@@ -457,8 +457,9 @@ function PillMenu({ label, title, options, value, onChange, active }) {
   const current = options.find(([v]) => v === value)
   const isActive = active != null ? active : value !== options[0]?.[0]
   return (
-    <ResponsiveMenu
+    <DropdownMenu
       title={title || label}
+      options={options} value={value} onChange={onChange}
       wrapClassName={styles.sortMenuWrap}
       trigger={({ toggle, open }) => (
         <button className={`${styles.filterPill}${isActive ? ' ' + styles.filterPillActive : ''}`}
@@ -466,22 +467,7 @@ function PillMenu({ label, title, options, value, onChange, active }) {
           {label ? `${label}: ` : ''}{current?.[1] ?? value} <ChevronDownIcon size={10} />
         </button>
       )}
-    >
-      {({ close }) => (
-        <div className={uiStyles.responsiveMenuList}>
-          {options.map(([v, optLabel]) => (
-            <button key={v}
-              className={`${uiStyles.responsiveMenuAction} ${value === v ? uiStyles.responsiveMenuActionActive : ''}`}
-              onClick={() => { onChange(v); close() }}>
-              <span>{optLabel}</span>
-              <span className={uiStyles.responsiveMenuCheck} aria-hidden="true">
-                {value === v ? <CheckIcon size={11} /> : ''}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-    </ResponsiveMenu>
+    />
   )
 }
 
@@ -491,7 +477,7 @@ function PillMenu({ label, title, options, value, onChange, active }) {
 function TagsMenu({ tags, selected, onToggle, tagMode, onCycleTagMode }) {
   return (
     <div className={styles.filterGroup}>
-      <ResponsiveMenu
+      <DropdownMenu
         title="Tags"
         wrapClassName={styles.sortMenuWrap}
         trigger={({ toggle, open }) => (
@@ -515,7 +501,7 @@ function TagsMenu({ tags, selected, onToggle, tagMode, onCycleTagMode }) {
             ))}
           </div>
         )}
-      </ResponsiveMenu>
+      </DropdownMenu>
       {onCycleTagMode && selected.length > 1 && (
         <button className={styles.modeCycleBtn} onClick={onCycleTagMode}
           title="How the selected tags match a deck">
@@ -579,10 +565,10 @@ function SortControl({ sortBy, sortDir, onChangeSort, onToggleDir }) {
 }
 
 // Phone-only "Filters" pill + bottom sheet. The inline pill groups are hidden
-// ≤640px (ResponsiveMenu's sheet breakpoint) and re-rendered inside the sheet.
+// ≤640px (DropdownMenu's sheet breakpoint) and re-rendered inside the sheet.
 function FiltersSheet({ count, children }) {
   return (
-    <ResponsiveMenu
+    <DropdownMenu
       title="Filters"
       wrapClassName={styles.filtersTriggerWrap}
       trigger={({ toggle }) => (
@@ -593,7 +579,7 @@ function FiltersSheet({ count, children }) {
       )}
     >
       {() => <div className={styles.filtersMenuBody}>{children}</div>}
-    </ResponsiveMenu>
+    </DropdownMenu>
   )
 }
 
@@ -1711,8 +1697,9 @@ export default function BuilderPage() {
             />
 
             {newMode !== 'guided' ? (
-              <ResponsiveMenu
+              <DropdownMenu
                 title="Select Format"
+                options={FORMATS} value={newFormat} onChange={setNewFormat}
                 align="left"
                 wrapClassName={styles.newDeckSelectWrap}
                 panelClassName={styles.newDeckMenuPanel}
@@ -1730,25 +1717,7 @@ export default function BuilderPage() {
                     </span>
                   </button>
                 )}
-              >
-                {({ close }) => (
-                  <div className={uiStyles.responsiveMenuList}>
-                    {FORMATS.map(f => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        className={`${uiStyles.responsiveMenuAction} ${f.id === newFormat ? uiStyles.responsiveMenuActionActive : ''}`}
-                        onClick={() => { setNewFormat(f.id); close() }}
-                      >
-                        <span>{f.label}</span>
-                        <span className={uiStyles.responsiveMenuCheck} aria-hidden="true">
-                          {f.id === newFormat ? <CheckIcon size={11} /> : ''}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </ResponsiveMenu>
+              />
             ) : (
               <GuidedCommanderPicker
                 userId={user.id}

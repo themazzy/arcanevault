@@ -1,3 +1,4 @@
+import { DropdownPanel } from '../DropdownMenu'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { clearNotifications, deleteNotification, getMyNotifications, getUnreadNotificationCount, markAllNotificationsRead } from '../../lib/community'
@@ -150,7 +151,7 @@ export default function NotificationBell() {
       </button>
 
       {open && (
-        <div className={styles.dropdown}>
+        <DropdownPanel className={styles.dropdown}>
           <div className={styles.head}>Notifications</div>
           {notes === null ? (
             <div className={styles.empty}>Loading…</div>
@@ -243,7 +244,7 @@ export default function NotificationBell() {
               </button>
             </div>
           )}
-        </div>
+        </DropdownPanel>
       )}
     </div>
   )

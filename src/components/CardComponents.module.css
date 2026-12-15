@@ -1044,39 +1044,16 @@
 .setTagClearAll:hover { color: var(--text-dim); }
 
 .setDropList {
+  composes: list from './DropdownMenu.module.css';
   position: absolute;
-  top: calc(100% + 3px);
+  top: calc(100% + 4px);
   left: 0;
   right: 0;
-  background: var(--bg3, #14111f);
-  border: 1px solid var(--border-hi);
-  border-radius: 4px;
-  max-height: 220px;
-  overflow-y: auto;
+  max-height: min(220px, 40dvh);
   z-index: 100;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.5);
 }
-.setDropList::-webkit-scrollbar { width: 4px; }
-.setDropList::-webkit-scrollbar-thumb { background: var(--s5); border-radius: 2px; }
-
-@media (max-width: 430px) {
-  .setDropList {
-    max-height: min(220px, 40vh);
-  }
-}
-
-.setDropItem {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  cursor: pointer;
-  transition: background 0.12s;
-  border-bottom: 1px solid var(--s-border0);
-}
-.setDropItem:last-child { border-bottom: none; }
-.setDropItem:hover { background: var(--s2); }
-.setDropItemActive { background: rgba(201,168,76,0.08); }
+.setDropItem { composes: row from './DropdownMenu.module.css'; }
+.setDropItemActive { composes: active from './DropdownMenu.module.css'; }
 
 .setDropCode {
   font-family: monospace;
@@ -1966,7 +1943,7 @@ a.priceDetailBlock:focus {
 
 /* inlineActionBtn / inlineTextBtn replaced by uiStyles.btn sm / ghost */
 
-/* Move folder ResponsiveMenu */
+/* Move folder DropdownMenu */
 .moveFolderPanel {
   width: 280px !important;
 }
@@ -2107,7 +2084,7 @@ a.priceDetailBlock:focus {
   margin-top: 14px;
 }
 
-/* Printing image grid inside ResponsiveMenu */
+/* Printing image grid inside DropdownMenu */
 .printingImgGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
@@ -2119,8 +2096,6 @@ a.priceDetailBlock:focus {
   width: 100%;
   box-sizing: border-box;
 }
-.printingImgGrid::-webkit-scrollbar { width: 4px; }
-.printingImgGrid::-webkit-scrollbar-thumb { background: var(--s5); border-radius: 2px; }
 
 @media (min-width: 641px) {
   .printingsMenuPanel {
@@ -2148,8 +2123,8 @@ a.priceDetailBlock:focus {
   text-align: left;
   transition: border-color 0.12s, background 0.12s;
 }
-.printingCard:hover { border-color: rgba(201,168,76,0.35); background: var(--s1); }
-.printingCardActive { border-color: rgba(201,168,76,0.6) !important; background: rgba(201,168,76,0.06) !important; }
+.printingCard:hover { border-color: var(--menu-edge); background: var(--s3); }
+.printingCardActive { composes: active from './DropdownMenu.module.css'; }
 
 .printingCardImgWrap {
   width: 100%;

@@ -183,10 +183,6 @@
   color: var(--text);
 }
 
-/* Format / Visibility dropdown panel — option text in the same light-gold tone */
-.formatSelectPanel button {
-  color: var(--text);
-}
 
 /* Visible inline on desktop; the 900px rule hides it inside the mobile pill. */
 .toggleLabel {
@@ -339,30 +335,15 @@
 .cmdInput:focus { border-color: var(--gold); }
 
 .cmdDropdown {
+  composes: list from '../components/DropdownMenu.module.css';
   position: absolute;
-  top: 100%;
+  top: calc(100% + 4px);
   left: 0;
   right: 0;
-  background: var(--bg-card, #1a1a1a);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
   z-index: 200;
-  max-height: 260px;
-  overflow-y: auto;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  max-height: min(260px, 45dvh);
 }
-
-.cmdResult {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  cursor: pointer;
-  border-bottom: 1px solid var(--s-border);
-  transition: background 0.1s;
-}
-
-.cmdResult:hover { background: var(--s3); }
+.cmdResult { composes: row from '../components/DropdownMenu.module.css'; }
 
 .cmdResultImg {
   width: 32px;
@@ -2322,13 +2303,8 @@
   width: 240px;
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);
-  padding: 8px;
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--popup-bg, var(--bg3)) 97%, transparent);
-  border: 1px solid color-mix(in srgb, var(--gold) 18%, var(--border) 82%);
-  box-shadow:
-    0 16px 40px color-mix(in srgb, var(--scrim-medium, rgba(0,0,0,0.55)) 78%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--text) 4%, transparent);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
@@ -3478,7 +3454,7 @@
    - Header is part of the deck scroller on mobile, so it leaves naturally
    - Inline description+tags hidden; opened via Deck Actions → modal
    - Toolbar becomes a floating glass-pill action bar pinned to bottom
-   - Bottom-sheet menus open via portaled ResponsiveMenu (escape pill stack)
+   - Bottom-sheet menus open via portaled DropdownMenu (escape pill stack)
    ────────────────────────────────────────────────────────────────────── */
 @media (max-width: 900px) {
   /* Containment + floating-bar clearance for .right/.deckList are merged into
@@ -4220,22 +4196,9 @@
   }
 
   .mobileOrganizeOption {
-    min-width: 0;
     min-height: 44px;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
     gap: 7px;
     padding: 8px 10px;
-    border: 1px solid var(--s-border2);
-    border-radius: var(--radius-md);
-    background: var(--s1);
-    color: var(--text-dim);
-    font-family: var(--font-display);
-    font-size: 0.68rem;
-    line-height: 1.2;
-    text-align: left;
-    cursor: pointer;
   }
 
   .mobileOrganizeOption > span {
@@ -4247,20 +4210,10 @@
     flex: 0 0 auto;
   }
 
-  .mobileOrganizeOption:hover,
-  .mobileOrganizeOption:focus-visible {
-    background: var(--s2);
-    border-color: var(--border-hi);
-    color: var(--text);
-    outline: none;
-  }
-
-  .mobileOrganizeOptionActive {
-    background: color-mix(in srgb, var(--gold) 14%, var(--s1));
-    border-color: color-mix(in srgb, var(--gold) 44%, var(--s-border2));
-    color: var(--gold);
-  }
 }
+
+.mobileOrganizeOption { composes: row from '../components/DropdownMenu.module.css'; }
+.mobileOrganizeOptionActive { composes: active from '../components/DropdownMenu.module.css'; }
 
 /* Compact spacing inside the pill on the smallest devices */
 @media (max-width: 380px) {

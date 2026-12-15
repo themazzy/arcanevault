@@ -29,7 +29,7 @@ import { describePushStatus, describeRunnerStatus } from '../lib/phoneNotificati
 import { deleteLocalFoldersAndPlacements, getDbStats } from '../lib/db'
 import { pruneUnplacedCards } from '../lib/collectionOwnership'
 import { downloadCollectionBackup, restoreCollectionBackup, validateBackupFile, summarizeBackup } from '../lib/backup'
-import { Button, SectionHeader, Select as UISelect, SearchInput } from '../components/UI'
+import { DropdownPanel, Button, SectionHeader, Select as UISelect, SearchInput } from '../components/UI'
 import {
   PAYMENTS_ENABLED,
   SUPPORT_COMING_SOON_TITLE,
@@ -411,7 +411,7 @@ function ArchiveThemeControls({ settings, set }) {
             {searching && <div className={styles.archiveSearchState}>Searching...</div>}
             {!searching && error && <div className={styles.archiveSearchState}>{error}</div>}
             {!!results.length && (
-              <div className={styles.archiveResults}>
+              <DropdownPanel className={styles.archiveResults}>
                 {results.map(card => (
                   <button
                     key={card.id}
@@ -424,7 +424,7 @@ function ArchiveThemeControls({ settings, set }) {
                     <span>{card.name}</span>
                   </button>
                 ))}
-              </div>
+              </DropdownPanel>
             )}
           </div>
 

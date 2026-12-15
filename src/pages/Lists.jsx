@@ -11,7 +11,7 @@ import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
 import { useToast } from '../components/ToastContext'
-import { EmptyState, LibraryEmptyState, SectionHeader, Modal, ConfirmModal, ResponsiveHeaderActions, ResponsiveMenu, Button, SearchInput, Select } from '../components/UI'
+import { EmptyState, LibraryEmptyState, SectionHeader, Modal, ConfirmModal, ResponsiveHeaderActions, DropdownMenu, Button, SearchInput, Select } from '../components/UI'
 import { BrowserSkeleton, TileGridSkeleton, ValueSkeleton } from '../components/Skeletons'
 import { CardDetail, FilterBar, BulkActionBar, EMPTY_FILTERS } from '../components/CardComponents'
 import { useLongPress } from '../hooks/useLongPress'
@@ -76,13 +76,14 @@ function sortFolders(folders, meta, sort) {
 function SortDropdown({ value, onChange, options, compact = false }) {
   const current = options.find(([v]) => v === value)
   return (
-    <ResponsiveMenu
+    <DropdownMenu
       title="Sort Lists"
+      options={options} value={value} onChange={onChange}
       align="left"
       wrapClassName={styles.sortDropdown}
       portal
       trigger={({ open, toggle }) => (
-        <button className={styles.sortDropdownBtn} onClick={toggle}>
+        <button className={styles.sortDropdownBtn} onClick={toggle} aria-expanded={open}>
           <SortIcon size={14} />
           <span>{compact ? 'Sort' : (current?.[1] || value)}</span>
           <span className={styles.sortArrowWrap} aria-hidden="true">
@@ -94,20 +95,7 @@ function SortDropdown({ value, onChange, options, compact = false }) {
           </span>
         </button>
       )}
-    >
-      {({ close }) => (
-        <div className={uiStyles.responsiveMenuList}>
-          {options.map(([v, l]) => (
-            <button key={v}
-              className={`${uiStyles.responsiveMenuAction} ${v === value ? uiStyles.responsiveMenuActionActive : ''}`}
-              onClick={() => { onChange(v); close() }}>
-              <span>{l}</span>
-              <span className={uiStyles.responsiveMenuCheck} aria-hidden="true">{v === value ? <CheckIcon size={12} /> : null}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </ResponsiveMenu>
+    />
   )
 }
 
@@ -640,7 +628,7 @@ function ListBrowser({ folder = null, folders = [], title = '', onBack, onDelete
             {isAllView ? (
               <Button variant="secondary" size="sm" onClick={() => setShowExport(true)}><ExportIcon size={12} /> Export</Button>
             ) : (
-              <ResponsiveMenu
+              <DropdownMenu
                 title="Wishlist actions"
                 portal
                 trigger={({ toggle }) => (
@@ -665,7 +653,7 @@ function ListBrowser({ folder = null, folders = [], title = '', onBack, onDelete
                     )}
                   </div>
                 )}
-              </ResponsiveMenu>
+              </DropdownMenu>
             )}
           </div>
         </div>
@@ -943,7 +931,7 @@ function FolderCard({ folder, meta, priceSource, pricesPending, onClick, onDelet
       )}
 
       {selectMode ? null : (
-        <ResponsiveMenu
+        <DropdownMenu
           title="Options"
           wrapClassName={styles.cogMenuWrap}
           onOpenChange={setMenuOpen}
@@ -990,7 +978,7 @@ function FolderCard({ folder, meta, priceSource, pricesPending, onClick, onDelet
               </button>
             </div>
           )}
-        </ResponsiveMenu>
+        </DropdownMenu>
       )}
 
       {renaming ? (
@@ -1046,7 +1034,7 @@ function GroupSection({ group, folders, folderMeta, priceSource, pricesPending, 
           <span className={styles.groupName}>{group.name}</span>
         )}
         <span className={styles.groupCount}>{folders.length}</span>
-        <ResponsiveMenu
+        <DropdownMenu
           title="Group Actions"
           wrapClassName={styles.groupCogWrap}
           trigger={({ toggle }) => (
@@ -1073,7 +1061,7 @@ function GroupSection({ group, folders, folderMeta, priceSource, pricesPending, 
               </button>
             </div>
           )}
-        </ResponsiveMenu>
+        </DropdownMenu>
       </div>
       {!collapsed && (
         <div className={styles.groupGrid}>
@@ -1601,7 +1589,7 @@ export default function ListsPage() {
                 <div className={styles.desktopOnlyAction}>
                   <SortDropdown value={sort} onChange={handleSortChange} options={SORT_OPTIONS} compact />
                 </div>
-                <ResponsiveMenu
+                <DropdownMenu
                   title="Wishlist Actions"
                   portal
                   trigger={({ toggle }) => (
@@ -1626,7 +1614,7 @@ export default function ListsPage() {
                       </button>
                     </div>
                   )}
-                </ResponsiveMenu>
+                </DropdownMenu>
                 </>
               )}
             </div>

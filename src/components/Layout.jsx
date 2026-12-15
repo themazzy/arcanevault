@@ -1,3 +1,4 @@
+import { DropdownPanel } from './DropdownMenu'
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
@@ -296,7 +297,7 @@ export default function Layout({ children }) {
                     My Collection
                     <ChevronDownIcon size={10} className={styles.navMenuCaret} />
                   </NavLink>
-                  <div className={styles.navSubmenu} role="menu">
+                  <DropdownPanel className={styles.navSubmenu} role="menu">
                     {COLLECTION_NAV.map(t => (
                       <NavLink
                         key={t.to}
@@ -310,7 +311,7 @@ export default function Layout({ children }) {
                         {t.label}
                       </NavLink>
                     ))}
-                  </div>
+                  </DropdownPanel>
                 </div>
                 <NavLink
                   to="/builder"
@@ -371,7 +372,7 @@ export default function Layout({ children }) {
                     </span>
                     <ChevronDownIcon size={10} className={styles.navMenuCaret} />
                   </NavLink>
-                  <div className={`${styles.navSubmenu} ${styles.accountSubmenu}`} role="menu">
+                  <DropdownPanel className={`${styles.navSubmenu} ${styles.accountSubmenu}`} role="menu">
                   <NavLink
                     to={profilePath}
                     role="menuitem"
@@ -458,7 +459,7 @@ export default function Layout({ children }) {
                     <CloseIcon size={14} />
                     Sign out
                   </button>
-                  </div>
+                  </DropdownPanel>
                 </div>
               </div>
 

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Badge, Button, ResponsiveMenu } from './UI'
+import { Badge, Button, DropdownMenu } from './UI'
 import { getPrice, formatPrice, getScryfallKey, getImageUri, scryfallImageAtSize } from '../lib/scryfall'
 import CardImg from './CardImg'
 import { useLongPress } from '../hooks/useLongPress'
@@ -492,7 +492,7 @@ function TableView({ cards, sfMap, priceSource, groups, groupOrder, groupBy, onS
   return (
     <>
       <div className={styles.tableColPicker}>
-        <ResponsiveMenu
+        <DropdownMenu
           title="Visible Columns"
           align="left"
           wrapClassName={styles.columnMenuWrap}
@@ -511,7 +511,7 @@ function TableView({ cards, sfMap, priceSource, groups, groupOrder, groupBy, onS
               ))}
             </div>
           )}
-        </ResponsiveMenu>
+        </DropdownMenu>
       </div>
       <div className={styles.tableWrap}>
         <table className={styles.table}>
@@ -1037,30 +1037,16 @@ export function CardBrowserViewControls({
             )
           )}
           {setSort && (
-            <ResponsiveMenu
+            <DropdownMenu
               title="Sort Cards"
+              options={BROWSER_SORT_OPTIONS} value={sort} onChange={setSort}
               portal
-              trigger={({ toggle }) => (
-                <Button variant="ghost" size="sm" onClick={toggle} title={`Sort: ${sortLabel}`} aria-label="Sort cards">
+              trigger={({ open, toggle }) => (
+                <Button variant="ghost" size="sm" onClick={toggle} aria-expanded={open} title={`Sort: ${sortLabel}`} aria-label="Sort cards">
                   <SortIcon size={14} /> <span>Sort</span>
                 </Button>
               )}
-            >
-              {({ close }) => (
-                <div className={uiStyles.responsiveMenuList}>
-                  {BROWSER_SORT_OPTIONS.map(([value, label]) => (
-                    <button
-                      key={value}
-                      className={`${uiStyles.responsiveMenuAction} ${sort === value ? uiStyles.responsiveMenuActionActive : ''}`}
-                      onClick={() => { setSort(value); close() }}
-                    >
-                      <span>{label}</span>
-                      <span className={uiStyles.responsiveMenuCheck} aria-hidden="true">{sort === value ? <CheckIcon size={12} /> : ''}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </ResponsiveMenu>
+            />
           )}
           {onToggleFilters && (
             <Button
@@ -1073,7 +1059,7 @@ export function CardBrowserViewControls({
               <FilterIcon size={14} /> <span>Filters</span>
             </Button>
           )}
-          <ResponsiveMenu
+          <DropdownMenu
             title="View & Actions"
             portal
             trigger={({ toggle }) => (
@@ -1128,7 +1114,7 @@ export function CardBrowserViewControls({
                 ))}
               </div>
             )}
-          </ResponsiveMenu>
+          </DropdownMenu>
         </div>
       )}
     </>
