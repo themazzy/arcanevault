@@ -568,6 +568,28 @@ export function DiceIcon(p) {
   )
 }
 
+export function CrownIcon(p) {
+  return (
+    <Icon {...p}>
+      <g stroke={p.color ?? 'currentColor'} strokeWidth="1.2" strokeLinejoin="round" strokeLinecap="round">
+        <path d="M3 11 1.5 4l4 3L8 2l2.5 5 4-3-1.5 7zM3.5 13.5h9" />
+      </g>
+    </Icon>
+  )
+}
+
+export function CoinsIcon(p) {
+  return (
+    <Icon {...p}>
+      <g stroke={p.color ?? 'currentColor'} strokeWidth="1.15">
+        <ellipse cx="6" cy="4" rx="4.6" ry="2" />
+        <path d="M1.4 4v5c0 1.1 2 2 4.6 2m4.6-7v1.5M1.4 6.5c0 1.1 2 2 4.6 2" />
+        <circle cx="10.8" cy="10.5" r="3.8" />
+      </g>
+    </Icon>
+  )
+}
+
 export function CommanderIcon(p) {
   return (
     <Icon {...p}>

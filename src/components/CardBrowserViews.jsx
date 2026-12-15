@@ -1137,6 +1137,7 @@ export function CardBrowserViewControls({
 
 export function CardBrowserContent({
   cards,
+  renderGroups,
   sfMap,
   priceSource,
   viewMode,
@@ -1181,6 +1182,11 @@ export function CardBrowserContent({
       else next.add(group)
       return next
     })
+  }
+
+  // Alternate presentations can share the same grouping and detail navigation.
+  if (renderGroups) {
+    return renderGroups({ groups, groupOrder: resolvedGroupOrder, collapsedGroups, toggleGroup })
   }
 
   if (effectiveViewMode === 'stacks') {

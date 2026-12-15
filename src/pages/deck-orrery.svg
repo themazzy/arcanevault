@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-320 -320 640 640" fill="none" stroke="#f8cd7b">
+  <defs>
+    <g id="point">
+      <path d="M0-309 6-274 0-252 -6-274Z" />
+      <path d="M0-282 3-274 0-266 -3-274Z" fill="#f8cd7b" />
+      <path d="M-19-273 0-293 19-273 0-254Z" stroke-width=".6" />
+    </g>
+    <g id="quarter">
+      <use href="#point"/>
+      <use href="#point" transform="rotate(45)"/>
+      <path d="M-44-287Q0-240 44-287L101-243 172-232" stroke-width=".6"/>
+      <path d="M-44-287Q0-240 44-287L101-243 172-232" stroke-width=".6" transform="rotate(45)"/>
+      <circle r="3" cx="101" cy="-243" fill="#f8cd7b"/>
+      <circle r="3" cx="101" cy="-243" fill="#f8cd7b" transform="rotate(45)"/>
+    </g>
+  </defs>
+  <circle r="291" stroke-width=".6"/>
+  <circle r="274"/>
+  <circle r="267" stroke-width="8" stroke-dasharray=".8 6.19"/>
+  <circle r="259"/>
+  <circle r="228" stroke-width=".6"/>
+  <circle r="222" stroke-dasharray="1 9"/>
+  <path d="M0-259 183 183 -259 0 183-183 0 259 -183-183 259 0 -183 183Z" stroke-width=".55"/>
+  <use href="#quarter"/>
+  <use href="#quarter" transform="rotate(90)"/>
+  <use href="#quarter" transform="rotate(180)"/>
+  <use href="#quarter" transform="rotate(270)"/>
+</svg>
