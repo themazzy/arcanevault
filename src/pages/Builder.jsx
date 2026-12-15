@@ -13,6 +13,8 @@ import uiStyles from '../components/UI.module.css'
 import { useLongPress } from '../hooks/useLongPress'
 import { useGuidedDeckName } from '../hooks/useGuidedDeckName'
 import { useToast } from '../components/ToastContext'
+import OfficialBadge from '../components/OfficialBadge'
+import { useOfficialAccounts } from '../lib/officialAccounts'
 import {
   CheckIcon, CloseIcon, DeleteIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon,
   FilterIcon, LightningIcon, ImportIcon, DeckIcon, BuilderDeckIcon, SettingsIcon, EditIcon, CopyIcon,
@@ -348,7 +350,7 @@ function DeckTileMenu({ deck, isCollection, isPublic, busy, onDelete, onRename, 
 
 const COMMUNITY_COLOR_ORDER = ['W', 'U', 'B', 'R', 'G', 'C']
 
-export function CommunityDeckTile({ deck, meta, fmt, isOwn, creatorNick, navigate }) {
+export function CommunityDeckTile({ deck, meta, fmt, isOwn, creatorNick, officialLabel = null, navigate }) {
   // Prefer colors aggregated from actual deck cards; fall back to stored commander identity
   const rawColors = deck.deck_color_identity
   const colors = rawColors && rawColors.length > 0
@@ -373,6 +375,7 @@ export function CommunityDeckTile({ deck, meta, fmt, isOwn, creatorNick, navigat
         commanderNames,
         deck.card_count != null && `${deck.card_count} cards`,
         creatorNick && !isOwn && `by ${creatorNick}`,
+        officialLabel && `official ${officialLabel} deck`,
       ].filter(Boolean).join(', ')}
       onClick={() => navigate(href)}
       onKeyDown={e => {
@@ -399,6 +402,7 @@ export function CommunityDeckTile({ deck, meta, fmt, isOwn, creatorNick, navigat
               </span>
             )}
             {isOwn && <span className={styles.collectionBadge}>Yours</span>}
+            <OfficialBadge label={officialLabel} />
           </div>
           {creatorNick && !isOwn && (
             <div className={styles.creatorNick}>
@@ -705,6 +709,7 @@ export default function BuilderPage() {
   const [pageTab, setPageTab]               = useState(() => getBuilderIndexIntent(location.search).pageTab)
   const [communityDecks, setCommunityDecks] = useState([])
   const [communityNicks, setCommunityNicks] = useState({})
+  const officialAccounts = useOfficialAccounts()
   const [communityLoading, setCommunityLoading] = useState(false)
   const [communityLoaded,  setCommunityLoaded]  = useState(false)
   const [communitySearch,  setCommunitySearch]  = useState('')
@@ -1571,6 +1576,7 @@ export default function BuilderPage() {
                     fmt={fmt}
                     isOwn={isOwn}
                     creatorNick={communityNicks[deck.user_id] || null}
+                    officialLabel={officialAccounts.get(deck.user_id) || null}
                     navigate={navigate}
                   />
                 )
@@ -1606,6 +1612,7 @@ export default function BuilderPage() {
                     fmt={fmt}
                     isOwn={isOwn}
                     creatorNick={communityNicks[deck.user_id] || null}
+                    officialLabel={officialAccounts.get(deck.user_id) || null}
                     navigate={navigate}
                   />
                 )

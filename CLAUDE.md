@@ -475,7 +475,33 @@ code ships with the web deploy, and on Android a dispatch to an event the runner
 never resolves and blocks the thread every plugin call shares. Runner changes therefore need a new
 APK to reach a phone.
 
-### Age declaration
+### Official account and Commander precons
+
+`public.official_accounts` lists accounts run by Deckloom itself; each gets the **Deckloom badge**
+(`components/OfficialBadge.jsx`, fed by `useOfficialAccounts()` in `src/lib/officialAccounts.js`) on
+community deck tiles, `/d/<id>` and its profile. Rows are added only from the SQL Editor or
+service_role — clients can read the list (signed out too) and nothing else, the same trust model as
+`premium`. Never derive "official" from a nickname: anyone can pick one.
+
+The first official account publishes **every released Commander precon** from MTGJSON
+(`scripts/sync-precons.mjs`, pure helpers in `scripts/lib/precon-core.mjs`, run by the manual
+*Sync Commander Precons* workflow — dry run by default). Rules it keeps:
+
+- **Exact printing and finish.** Each card is the precon's own `scryfallId` → `card_prints` row,
+  foil as sold (etched is stored as foil: `deck_cards` has one finish flag). A missing print is
+  fetched from Scryfall through `shouldInsertPrint`/`buildPrintRow`; a deck that still has an
+  unresolved printing is **skipped whole**, never loaded with a substitute.
+- **Release date, not load date.** `created_at` and `deck_modified_at` are the release date (the
+  `deck_cards` insert trigger stamps now(), so the loader writes it back afterwards). Precons whose
+  release date is still ahead wait for a later run.
+- **Idempotent.** A loaded deck's meta carries `precon.file`; a re-run only adds new files and never
+  edits or deletes. Reissues with the same name (Commander Anthology) get the set name as a suffix.
+- Planechase planes / Archenemy schemes and tokens are not stored (not deck cards, and
+  `card_prints` excludes those layouts). Every precon is tagged `Precon`, so the community tag
+  filter can find them.
+- Measured 2026-12-15: 206 Commander precons (2011-06 → 2026-11), all 100 cards, ~18k card lines.
+
+
 
 `MINIMUM_AGE = 16` (`src/lib/ageGate.js`). **GDPR Art 8 sets 16 as the consent age unless the
 user's own member state lowered it** — the range in force is 13-16 across the EU (Bulgaria 14,
