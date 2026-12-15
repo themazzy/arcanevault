@@ -31,6 +31,7 @@ import {
 } from '../lib/deckIndexFilters'
 import { duplicateBuilderDeck } from '../lib/deckDuplicate'
 import { fetchDeckCards, fetchDeckAllocations } from '../lib/deckData'
+import { mainBoardCards } from '../lib/deckBuilderHelpers'
 import { normalizeDeckBuilderCards } from '../components/DeckStats'
 import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { clearNewDeckIntent, getBuilderIndexIntent } from '../lib/builderRoute'
@@ -799,12 +800,14 @@ export default function BuilderPage() {
         try {
           // A linked collection deck is estimated from its builder half, the
           // same list DeckBuilder estimates, so the pair agrees.
+          // Main board only, as DeckBuilder estimates it: a maybeboard Elspeth
+          // Tirel or sideboard Game Changer is not in the deck.
           const linkedBuilderId = deck.type === 'deck' ? deck.__meta.linked_builder_id : null
           const cardList = linkedBuilderId
-            ? await fetchDeckCards(linkedBuilderId)
+            ? mainBoardCards(await fetchDeckCards(linkedBuilderId))
             : deck.type === 'deck'
               ? await fetchDeckAllocations(deck.id)
-              : await fetchDeckCards(deck.id)
+              : mainBoardCards(await fetchDeckCards(deck.id))
           const sfMap = cardList.length ? await loadCardMapWithSharedPrices(cardList, { requireOracle: true }) : {}
           const normalized = normalizeDeckBuilderCards(cardList, sfMap)
           const { bracket } = analyzeBracket({ cards: normalized, gameChangerNames })

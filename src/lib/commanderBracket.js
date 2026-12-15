@@ -167,8 +167,14 @@ const MLD_PATTERNS = [
   /(?:each (?:player|opponent)|target opponent)[^.\n]*(?:sacrifices?|destroys?)[^.\n]*\blands\b/i,
 ]
 
+// An "except" clause names what an effect spares, so a land named there is
+// the opposite of land denial: Elspeth Tirel's "Destroy all other permanents
+// except for lands and tokens" read as "destroy all … lands" and flagged a
+// mono-white tokens deck as Bracket 5. Cut the clause before matching.
+const EXCEPT_CLAUSE_RE = /\bexcept\b[^.\n]*/gi
+
 export function isMassLandDenial(oracleText) {
-  const text = oracleText || ''
+  const text = (oracleText || '').replace(EXCEPT_CLAUSE_RE, '')
   return MLD_PATTERNS.some(re => re.test(text))
 }
 

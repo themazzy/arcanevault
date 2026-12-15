@@ -74,6 +74,11 @@ describe('isMassLandDenial', () => {
     expect(isMassLandDenial(ORACLE.keldonArsonist)).toBe(false)
     expect(isMassLandDenial(ORACLE.lotusField)).toBe(false)
   })
+  it('does not flag lands an effect spares with "except"', () => {
+    // Elspeth Tirel's -5 put a mono-white tokens deck at Bracket 5.
+    expect(isMassLandDenial('+2: You gain 1 life for each creature you control.\n−2: Create three 1/1 white Soldier creature tokens.\n−5: Destroy all other permanents except for lands and tokens.')).toBe(false)
+    expect(isMassLandDenial('Destroy all lands except for Forests.')).toBe(true)
+  })
 })
 
 describe('isExtraTurn', () => {
