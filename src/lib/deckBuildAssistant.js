@@ -1669,9 +1669,10 @@ export function combineTemplateDeltas(...deltaMaps) {
 export const LAND_FLOOR = 33
 
 // Returns a new template with the (fixed-role) deltas applied. Counts clamp at
-// 0 and min never exceeds ideal; the Lands ideal never drops below LAND_FLOOR.
-// Synergy stays 'remainder'.
-export function applyTemplateAdjustments(template, deltas = {}) {
+// 0 and min never exceeds ideal; the Lands ideal never drops below the floor
+// (LAND_FLOOR for a 100-card deck; 60-card formats pass their own, see
+// assistantFormat.js). Synergy stays 'remainder'.
+export function applyTemplateAdjustments(template, deltas = {}, { landFloor = LAND_FLOOR } = {}) {
   if (!deltas || !Object.keys(deltas).length) return template
   const out = {}
   for (const role of Object.keys(template)) {
@@ -1679,7 +1680,7 @@ export function applyTemplateAdjustments(template, deltas = {}) {
     const d = deltas[role]
     if (!spec || spec === 'remainder' || !d) { out[role] = spec; continue }
     let ideal = Math.max(0, (spec.ideal ?? 0) + d)
-    if (role === ROLE_LANDS) ideal = Math.max(LAND_FLOOR, ideal)
+    if (role === ROLE_LANDS) ideal = Math.max(Math.min(landFloor, spec.ideal ?? landFloor), ideal)
     const min = Math.min(ideal, Math.max(0, (spec.min ?? 0) + d))
     out[role] = { min, ideal }
   }
@@ -1688,14 +1689,15 @@ export function applyTemplateAdjustments(template, deltas = {}) {
 
 // Sum of fixed (non-remainder) ideal counts — used to compute the Synergy
 // remainder target so role ideals always add up to the deck size.
-function remainderTarget(template, deckSize) {
+function remainderTarget(template, deckSize, commandSlots = 1) {
   let fixed = 0
   for (const role of Object.keys(template)) {
     const spec = template[role]
     if (spec && spec !== 'remainder') fixed += spec.ideal
   }
-  // -1 for the commander itself, which occupies a slot but no role quota.
-  return Math.max(0, deckSize - 1 - fixed)
+  // The command zone (commander, partner, or Oathbreaker + Signature Spell)
+  // occupies slots but no role quota.
+  return Math.max(0, deckSize - commandSlots - fixed)
 }
 
 // ── Derived role template ─────────────────────────────────────────────────────
@@ -1807,6 +1809,13 @@ export function analyzeBuildPlan({
   template = COMMANDER_TEMPLATE,
   deckSize = COMMANDER_DECK_SIZE,
   rulebreakers = null,
+  // Format context (assistantFormat.js). The defaults are Commander's, so a
+  // caller that passes nothing gets exactly the old behaviour.
+  formatId = 'commander',
+  formatLabel = 'Commander',
+  commandSlots = 1,
+  requireLegalityKey = false,
+  legalityByName = null,
 } = {}) {
   const commanderColorIdentity = Array.isArray(commander?.color_identity)
     ? commander.color_identity
@@ -1842,18 +1851,25 @@ export function analyzeBuildPlan({
     // rather show an owned card than hide it on a cold cache.
     // type_line and cmc are carried so Rulebreaker exemptions can be evaluated
     // ("Angel cards", "creature cards with mana value 7 or greater", …).
+    // A legality map carrying this format's key wins; legalityByName (the
+    // name RPC, loaded for non-Commander formats) fills the gaps.
+    const legalities = [sfCard?.legalities, card?.legalities, legalityByName?.get(lowerName)]
+      .find(l => l && l[formatId] != null) || sfCard?.legalities || card?.legalities || {}
+    // Outside Commander, an unknown status is not "legal": the cold-cache
+    // fallback would offer Commander-only cards to an Oathbreaker or Brawl deck.
+    if (requireLegalityKey && legalities[formatId] == null) continue
     const legalityCard = {
       name,
       type_line: sfCard?.type_line || card?.type_line || '',
       cmc: sfCard?.cmc ?? card?.cmc ?? 0,
       card_faces: sfCard?.card_faces || card?.card_faces || null,
       color_identity: sfCard?.color_identity || card?.color_identity || [],
-      legalities: sfCard?.legalities || card?.legalities || {},
+      legalities,
     }
     const warnings = getCardLegalityWarnings({
       card: legalityCard,
-      formatId: 'commander',
-      formatLabel: 'Commander',
+      formatId,
+      formatLabel,
       isEDH: true,
       commanderColorIdentity,
       rulebreakers,
@@ -1881,7 +1897,7 @@ export function analyzeBuildPlan({
   }
 
   // ── Per-role gap math ───────────────────────────────────────────────────────
-  const synergyTarget = remainderTarget(template, deckSize)
+  const synergyTarget = remainderTarget(template, deckSize, commandSlots)
   const roles = ROLE_ORDER.map(role => {
     const spec = template[role]
     const target = spec === 'remainder' ? synergyTarget : (spec?.ideal ?? 0)
@@ -1902,6 +1918,8 @@ export function analyzeBuildPlan({
     commanderColorIdentity,
     totalOwnedLegal,
     deckSize,
+    commandSlots,
+    formatId,
     roles,
   }
 }
@@ -1968,7 +1986,10 @@ export function backfillWinconUpgrades(upgradesByRole, ownedWinCount = 0) {
 // Exported + overridable so the A/B harness can measure what raising it buys.
 export const UPGRADE_META_LIMIT = 250
 
-export async function enrichPlanWithEdhrec(plan, fetchEdhrec, fetchCardMeta, { metaLimit = UPGRADE_META_LIMIT } = {}) {
+// `isLegal(meta)`: optional format gate for not-owned suggestions, given the
+// resolved metadata (undefined when the name wasn't resolved). Oathbreaker and
+// the Brawl formats pass one, because EDHREC's pages list Commander cards.
+export async function enrichPlanWithEdhrec(plan, fetchEdhrec, fetchCardMeta, { metaLimit = UPGRADE_META_LIMIT, isLegal = null } = {}) {
   if (!plan?.commander?.name || typeof fetchEdhrec !== 'function') return plan
 
   let data
@@ -2030,6 +2051,7 @@ export async function enrichPlanWithEdhrec(plan, fetchEdhrec, fetchCardMeta, { m
   for (const [key, { cv, header }] of byName) {
     if (ownedNames.has(key)) continue
     const meta = metaByName.get(key)
+    if (isLegal && !isLegal(meta)) continue
     const role = meta
       ? granularToCoarse(getCardCategoryFromCard(
           { type_line: meta.type_line || cv.type, oracle_text: meta.oracle_text || '' },
@@ -2122,7 +2144,7 @@ export async function enrichPlanWithEdhrec(plan, fetchEdhrec, fetchCardMeta, { m
         cmc: meta?.cmc ?? cv.cmc ?? 0,
       }
   })
-  const budget = (plan.deckSize || COMMANDER_DECK_SIZE) - 1
+  const budget = (plan.deckSize || COMMANDER_DECK_SIZE) - (plan.commandSlots || 1)
   const engineTargets = deriveEnablerTargets(pageCards, budget)
   // Type floors need only the type line, so they cover the whole page rather
   // than just the slice whose oracle text we could resolve.

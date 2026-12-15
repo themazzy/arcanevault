@@ -58,6 +58,15 @@ export function resolveBracketBadge(bracket) {
 // dependency graph; deckBuilderApi.test.js asserts the two stay in sync.
 export const EDH_FORMAT_IDS = new Set(['commander', 'oathbreaker', 'brawl', 'standardbrawl'])
 
+// Brackets are defined for Commander only. DeckLoom still estimates the other
+// command-zone formats on the same scale, and every place the number shows for
+// them says it is an unofficial estimate. A missing format means Commander.
+export const UNOFFICIAL_BRACKET_NOTE = 'Unofficial estimate: Commander Brackets are defined for Commander only.'
+export function isUnofficialBracketFormat(formatId) {
+  const id = formatId || 'commander'
+  return id !== 'commander' && EDH_FORMAT_IDS.has(id)
+}
+
 // Bracket badge for deck tiles/headers that only carry a format id and the
 // persisted bracket number. Missing format defaults to commander (same rule
 // as the Builder index). Non-EDH formats never show a badge, even when a
@@ -79,14 +88,20 @@ export function deckBracketSummary(meta, rulesId = BRACKET_RULES_ID) {
   if (m.bracketRules !== rulesId) return null
   const badge = deckBracketBadge(m.format, Number(m.bracket))
   if (!badge) return null
-  return { ...badge, bracket: Number(m.bracket), declared: m.bracketManual === true }
+  return {
+    ...badge,
+    bracket: Number(m.bracket),
+    declared: m.bracketManual === true,
+    unofficial: isUnofficialBracketFormat(m.format),
+  }
 }
 
 // Tooltip/aria text for a summary: label, then who set it.
 export function deckBracketTitle(summary) {
   if (!summary) return ''
   const source = summary.declared ? 'Set by the deck owner' : 'Estimated by DeckLoom'
-  return `Bracket ${summary.bracket} · ${summary.label} (${source}). ${summary.desc}`
+  const note = summary.unofficial ? ` ${UNOFFICIAL_BRACKET_NOTE}` : ''
+  return `Bracket ${summary.bracket} · ${summary.label} (${source}). ${summary.desc}${note}`
 }
 
 // ── Stored bracket state (deck_bracket_state) ───────────────────────────────

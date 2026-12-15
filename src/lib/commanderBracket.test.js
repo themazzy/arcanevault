@@ -17,6 +17,7 @@ import {
   BRACKET_RULES_ID,
   deckBracketSummary,
   deckBracketTitle,
+  isUnofficialBracketFormat,
 } from './commanderBracket'
 
 afterEach(() => {
@@ -312,6 +313,18 @@ describe('deckBracketBadge', () => {
 
 describe('deckBracketSummary', () => {
   const R = BRACKET_RULES_ID
+
+  it('marks Oathbreaker and both Brawl formats as unofficial estimates', () => {
+    expect(isUnofficialBracketFormat('commander')).toBe(false)
+    expect(isUnofficialBracketFormat(undefined)).toBe(false)
+    expect(isUnofficialBracketFormat('modern')).toBe(false)
+    for (const format of ['oathbreaker', 'brawl', 'standardbrawl']) {
+      const summary = deckBracketSummary({ format, bracket: 3, bracketRules: R })
+      expect(summary.unofficial).toBe(true)
+      expect(deckBracketTitle(summary)).toMatch(/Unofficial estimate/)
+    }
+    expect(deckBracketSummary({ format: 'commander', bracket: 3, bracketRules: R }).unofficial).toBe(false)
+  })
 
   it('shows only a number stamped with the current rules', () => {
     expect(deckBracketSummary({ format: 'commander', bracket: 4, bracketRules: R })).toMatchObject({ bracket: 4, label: 'High-Power', declared: false })

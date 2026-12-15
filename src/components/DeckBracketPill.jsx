@@ -4,7 +4,8 @@ import { deckBracketSummary, deckBracketTitle } from '../lib/commanderBracket'
 // mirror, and shows nothing for a deck not yet checked under the current
 // rules (an older number meant something else; see deckBracketSummary).
 // `prefix` is the text before the number ("B" on tiles, "Bracket " on wider
-// rows); `showLabel` adds " · High-Power".
+// rows); `showLabel` adds " · High-Power". Oathbreaker and both Brawl formats
+// add " · Unofficial": brackets are only defined for Commander.
 export default function DeckBracketPill({ meta, className, prefix = 'B', showLabel = true, tinted = true }) {
   const summary = deckBracketSummary(meta)
   if (!summary) return null
@@ -16,7 +17,7 @@ export default function DeckBracketPill({ meta, className, prefix = 'B', showLab
       title={title}
       aria-label={title}
     >
-      {prefix}{summary.bracket}{showLabel ? ` · ${summary.label}` : ''}
+      {prefix}{summary.bracket}{showLabel ? ` · ${summary.label}` : ''}{summary.unofficial ? ' · Unofficial' : ''}
     </span>
   )
 }
