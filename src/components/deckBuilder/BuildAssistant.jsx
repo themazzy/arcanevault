@@ -848,18 +848,21 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         // on this browser, so the IDB collection read below may be empty or
         // stale. Refresh it first; a failure stops here rather than tuning
         // against a collection we couldn't read.
+        // The pool is then built from the fetched snapshot itself, not the
+        // cache, so nothing another device has since deleted can linger in it.
+        let snapshot = null
         if (tuneOnly) {
-          try { await refreshLocalCollection(userId) }
+          try { snapshot = await refreshLocalCollection(userId) }
           catch (err) { throw new Error(`Couldn't load your collection: ${err?.message || err}`) }
           if (cancelled) return
         }
         const [owned, prints, cache, edhrec, gcNames, folders] = await Promise.all([
-          getLocalCards(userId),
+          snapshot ? snapshot.cards : getLocalCards(userId),
           getLocalCardPrints().catch(() => []),
           getInstantCache().catch(() => null),
           fetchEdhrecCommander(commander.name, fmt.edhrecFormat, { partnerName: commander.partnerName || '' }).catch(() => null),
           fetchGameChangerNames().catch(() => null),
-          getLocalFolders(userId).catch(() => null),
+          snapshot ? snapshot.folders : getLocalFolders(userId).catch(() => null),
         ])
         // The instant cache is keyed by `${set}-${collector}` (getScryfallKey),
         // but the engine looks cards up by scryfall_id. Build a scryfall_id →
@@ -905,7 +908,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         if (folders) {
           const binderFolderIds = folders.filter(f => f?.type === 'binder').map(f => f.id)
           const binderRows = binderFolderIds.length
-            ? await getAllLocalFolderCards(binderFolderIds).catch(() => null)
+            ? (snapshot ? snapshot.folderCards : await getAllLocalFolderCards(binderFolderIds).catch(() => null))
             : []
           if (binderRows) {
             const availableIds = binderPlacedCardIds(folders, binderRows)

@@ -97,7 +97,15 @@ vi.mock('./db', () => ({
   deleteAllCards: vi.fn(async (userId) => {
     idbState.cards = idbState.cards.filter(c => c.user_id !== userId)
   }),
-  mergeFolders: vi.fn(async (folders) => { idbState.folders = folders }),
+  mergeFolders: vi.fn(async (folders) => {
+    for (const folder of folders) {
+      const i = idbState.folders.findIndex(f => f.id === folder.id)
+      if (i >= 0) idbState.folders[i] = { ...idbState.folders[i], ...folder }
+      else idbState.folders.push(folder)
+    }
+  }),
+  getLocalFolders: vi.fn(async (userId) => idbState.folders.filter(f => f.user_id === userId)),
+  deleteFolder: vi.fn(async (id) => { idbState.folders = idbState.folders.filter(f => f.id !== id) }),
   replaceLocalFolderCards: vi.fn(async (ids, rows) => { idbState.folderCards = { ids, rows } }),
   replaceDeckAllocations: vi.fn(async (ids, rows) => { idbState.deckAllocations = { ids, rows } }),
 }))
@@ -456,12 +464,28 @@ describe('refreshLocalCollection', () => {
     sbState.folder_cards = [{ id: 'fc1', folder_id: 'b1', card_id: 'c1', qty: 1 }]
     sbState.deck_allocations = [{ id: 'da1', deck_id: 'd1', card_id: 'c1', qty: 1, user_id: USER }]
 
-    await refreshLocalCollection(USER)
+    const snapshot = await refreshLocalCollection(USER)
 
+    expect(snapshot.cards.map(c => c.id)).toEqual(['c1'])
+    expect(snapshot.folderCards).toEqual(sbState.folder_cards)
     expect(idbState.cards.map(c => c.id)).toEqual(['c1'])
     // The folder projection has no user_id; the IDB index needs one.
     expect(idbState.folders.map(f => [f.id, f.user_id])).toEqual([['b1', USER], ['d1', USER]])
     expect(idbState.folderCards).toEqual({ ids: ['b1'], rows: sbState.folder_cards })
     expect(idbState.deckAllocations).toEqual({ ids: ['d1'], rows: sbState.deck_allocations })
+  })
+
+  it('drops cached folders the server no longer has, but keeps group containers', async () => {
+    idbState.folders = [
+      { id: 'gone', user_id: USER, name: 'Deleted elsewhere', type: 'binder', description: '{}' },
+      { id: 'grp', user_id: USER, name: 'Group', type: 'binder', description: '{"isGroup":true}' },
+      { id: 'b1', user_id: USER, name: 'Binder', type: 'binder', description: '{}' },
+    ]
+    sbState.folders = [{ id: 'b1', user_id: USER, name: 'Binder', type: 'binder', description: '{}' }]
+
+    const snapshot = await refreshLocalCollection(USER)
+
+    expect(idbState.folders.map(f => f.id).sort()).toEqual(['b1', 'grp'])
+    expect(snapshot.folders.map(f => f.id)).toEqual(['b1'])
   })
 })
