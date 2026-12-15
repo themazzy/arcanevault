@@ -11,14 +11,20 @@
 -- filter, so nothing listed today disappears.
 --
 -- The function body is the one 20261215001000_bracket_filters_current_rules
--- put in production, plus the one emptiness predicate. Same signature, so a
--- plain replace keeps its grants.
+-- (PR #4) put in production, plus the one emptiness predicate. Production
+-- already has this 11-argument signature, so there it is a plain replace. On a
+-- replay where #4's migration is not in the history yet, the 10-argument
+-- version from 20260903103000 still exists and would become an ambiguous
+-- overload for PostgREST, so drop it first, exactly as #4 does. A no-op in
+-- production.
 
 alter table public.user_settings
   add column if not exists new_decks_public boolean not null default false;
 
 comment on column public.user_settings.new_decks_public is
   'New and copied decks start public (is_public in the folder description). Off by default; existing decks are never changed.';
+
+drop function if exists public.get_community_decks(text, text, text[], text, int, text[], text, int, int, int);
 
 create or replace function public.get_community_decks(
   p_search      text    default null,
