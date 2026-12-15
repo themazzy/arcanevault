@@ -29,7 +29,7 @@
 //     Recommander data is not evidence (plan §6.5, step 2).
 
 import { BRACKET_LIMITS } from './commanderBracketRules'
-import { breachesBracketTarget, EMPTY_BRACKET_TOTALS } from './deckBuildAssistant'
+import { breachesBracketTarget, EMPTY_BRACKET_TOTALS, fitsSpendLimit } from './deckBuildAssistant'
 import { ROLE_LANDS, ROLE_SYNERGY, ROLE_WINCON } from './buildRoles'
 
 export const TUNE_GOALS = Object.freeze({
@@ -300,6 +300,9 @@ const isPlainCandidate = c => !hasAnyFact(c.facts) && !c.tutor && !c.fastMana
  * @param {Set}    [args.rejected]   lowercased incoming names the owner rejected
  * @param {string} [args.fillerBasic] basic land used when a move down finds no replacement
  * @param {Array}  [args.deckColors] the commander's colours, for fixing
+ * @param {number} [args.spendLimit] most to spend on incoming cards you don't own; null = no limit.
+ *                                   Hard: an unowned card with no price never fits it.
+ * @param {Function} [args.priceOf]  (candidate) => price of one copy, null/undefined when unknown
  */
 export function planDeckTuning({
   goal,
@@ -316,10 +319,12 @@ export function planDeckTuning({
   rejected = new Set(),
   fillerBasic = null,
   deckColors = [],
+  spendLimit = null,
+  priceOf = () => null,
 } = {}) {
   const limitBracket = tuneLimitBracket(goal, current, target)
   const before = tuneTotals(rows)
-  const base = { goal, current, target, limitBracket, before, swaps: [], stuck: [], skipped: [] }
+  const base = { goal, current, target, limitBracket, before, swaps: [], stuck: [], skipped: [], overBudget: false, spent: 0 }
   if (!BRACKET_LIMITS[limitBracket]) return { ...base, status: 'invalid', message: 'Pick a bracket.' }
   if ((goal === TUNE_GOALS.DOWN && !(target < current)) || (goal === TUNE_GOALS.UP && !(target > current))) {
     return { ...base, status: 'invalid', message: 'Pick a bracket on that side of the current one.' }
@@ -333,6 +338,8 @@ export function planDeckTuning({
   // A move down to 1–3 or any stay at 1–3 may not build a new two-card combo.
   const blockCompleters = !lim.twoCardCombos
   let totals = before
+  // Out-of-pocket so far (base.spent): only incoming cards you don't own cost anything.
+  const costOf = c => (c.owned ? 0 : priceOf(c))
 
   // `preCounted`: the row's facts are already out of the running totals (a
   // move down removes every blocker before choosing replacements).
@@ -345,7 +352,9 @@ export function planDeckTuning({
     if (noFacts && hasAnyFact(c.facts)) return false
     // Bracket fit against the list with this row's card already gone.
     const t = preCounted ? totals : withoutFacts(totals, forRow.facts)
-    return !breachesBracketTarget(limitBracket, t, c.facts)
+    if (breachesBracketTarget(limitBracket, t, c.facts)) return false
+    if (!fitsSpendLimit(spendLimit, base.spent, costOf(c))) { base.overBudget = true; return false }
+    return true
   }
 
   const poolFor = (row, roleOverride = null) => {
@@ -359,6 +368,7 @@ export function planDeckTuning({
 
   const take = (row, cand, reason, extra = {}) => {
     used.add(keyOfName(cand.name))
+    if (!extra.filler) base.spent += costOf(cand) || 0
     totals = withFacts(extra.preCounted ? totals : withoutFacts(totals, row.facts), cand.facts)
     base.swaps.push({
       key: `${row.id}#${base.swaps.filter(s => s.id === row.id).length}`,
@@ -412,7 +422,7 @@ export function planDeckTuning({
     const message = stuck.length
       ? `Kept cards still break Bracket ${target}: ${stuck.map(s => `${s.name} (${s.reason})`).join('; ')}. Unkeep one to continue.`
       : base.skipped.length
-        ? `No replacement found for ${base.skipped.map(s => s.name).join(', ')} within these limits.`
+        ? `No replacement found for ${base.skipped.map(s => s.name).join(', ')} within these limits${base.overBudget ? ', including your spending limit' : ''}.`
         : base.swaps.length > limit
           ? `Bracket ${target} needs ${base.swaps.length} swaps; your limit is ${limit}. Raise the limit to see a complete move.`
           : null
@@ -499,7 +509,10 @@ export function planDeckTuning({
 }
 
 function finish(base, totals, emptyMessage) {
-  if (!base.swaps.length) return { ...base, status: 'none', message: emptyMessage, after: totals }
+  if (!base.swaps.length) {
+    const held = base.overBudget ? ' Your spending limit held back cards that would otherwise fit.' : ''
+    return { ...base, status: 'none', message: emptyMessage + held, after: totals }
+  }
   return { ...base, status: 'ready', message: null, after: totals }
 }
 

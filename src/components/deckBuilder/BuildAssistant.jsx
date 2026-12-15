@@ -4,7 +4,8 @@ import { Modal, ConfirmModal, Button, ProgressBar, DropdownMenu, useModalKeys } 
 import uiStyles from '../UI.module.css'
 import { CheckIcon, DeleteIcon, WarningIcon, ChevronDownIcon, LightningIcon, ExternalLinkIcon, CloseIcon } from '../../icons'
 import { useCardSearch } from '../../hooks/useCardSearch'
-import { getLocalCards, getLocalCardPrints, getLocalFolders, getAllLocalFolderCards } from '../../lib/db'
+import { getLocalCards, getLocalCardPrints, getLocalFolders, getAllLocalFolderCards, getDeckAllocations } from '../../lib/db'
+import { pruneSkippedBinders, readSkippedBinders, writeSkippedBinders } from '../../lib/assistantBinders'
 import { refreshLocalCollection } from '../../lib/collectionFetchers'
 import { getInstantCache, getScryfallKey, getPrice, formatPrice } from '../../lib/scryfall'
 import CardImg from '../CardImg'
@@ -33,6 +34,8 @@ import TuneDeckPanel from './TuneDeckPanel'
 import {
   analyzeBuildPlan,
   binderPlacedCardIds,
+  binderStockByName,
+  fitsSpendLimit,
   buildBuyList,
   buyListText,
   tcgplayerMassEntryUrl,
@@ -87,7 +90,7 @@ import {
   ROLE_LANDS,
   recRank,
 } from '../../lib/deckBuildAssistant'
-import { cardNameMatchKeys, countDeckCards } from '../../lib/deckBuilderHelpers'
+import { cardNameMatchKeys, countDeckCards, isGroupFolder } from '../../lib/deckBuilderHelpers'
 import { toAutomaticDeckPrintingRequest, toAutomaticDeckPrintingRequests } from '../../lib/deckPrintingResolution'
 import { isOfflineError } from '../../lib/networkUtils'
 import { runComboPass as comboPassCore, runEnginePass as enginePassCore } from '../../lib/buildAssistantPasses'
@@ -245,6 +248,9 @@ async function loadOwnedLegalities(ownedCards, sfById, commanderIdentity) {
 // which is in the active price_source's native currency — the same source
 // formatPrice() uses below, so threshold and card price always share units.
 const BUDGET_CHIPS = [null, 1, 5, 20]
+// Total spending limits for one Auto Build run or Tune proposal. 0 = only
+// cards you have free in your binders.
+const TOTAL_BUDGET_CHIPS = [null, 0, 10, 25, 50, 100, 250]
 
 // Suggestion source options (shown only when recommander returns picks).
 const SUGGESTION_SOURCES = [
@@ -500,8 +506,8 @@ function CardTile({ name, img, imgPending, pips, inclusion, tag, price, finish, 
         ? (
           <div
             className={styles.tileOwnedNote}
-            title={ownershipNote === 'In another deck'
-              ? 'You own this card, but every copy is allocated to another deck'
+            title={ownershipNote === 'Owned elsewhere'
+              ? 'You own this card, but every copy is in another deck or a binder you skip'
               : 'An available copy is in one of your binders'}
           >
             {ownershipNote}
@@ -557,10 +563,11 @@ function CardTile({ name, img, imgPending, pips, inclusion, tag, price, finish, 
 // it renders as a positioned panel on desktop and a bottom sheet on touch. The
 // trigger shows a small uppercase label + the current value; `portal` keeps the
 // panel from being clipped by the modal's overflow.
-function ControlMenu({ label, valueLabel, title, hint, disabled, busy, children }) {
+function ControlMenu({ label, valueLabel, title, hint, disabled, busy, onOpenChange, children }) {
   return (
     <DropdownMenu
       title={title || label}
+      onOpenChange={onOpenChange}
       align="left"
       portal
       wrapClassName={styles.ctrlWrap}
@@ -635,7 +642,7 @@ function MenuOption({ active, onClick, children, desc }) {
 // needs — enabler targets, type floors, top-end allowance, the draw sub-curve
 // share — is derived per commander from that commander's EDHREC page, so the
 // settings that used to be knobs tune themselves and stay hidden.
-export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, declaredBracket = null, initialTune = false, tuneOnly = false, ownerLabel = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onSaveTunedCopy, onApplyTune, onClose }) {
+export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, declaredBracket = null, initialTune = false, tuneOnly = false, ownerLabel = null, linkedDeckId = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onSaveTunedCopy, onApplyTune, onClose }) {
   // Unknown ids fall back to Commander; DeckBuilder only opens the assistant
   // for the command-zone formats assistantFormat knows.
   const fmt = useMemo(() => assistantFormat(formatId) || assistantFormat('commander'), [formatId])
@@ -677,6 +684,18 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   const [targetBracket, setTargetBracket] = useState(null) // null = no target; 1-4
   const [showBracketReasons, setShowBracketReasons] = useState(false) // inline "why" disclosure
   const [maxPrice, setMaxPrice] = useState(null) // budget filter ceiling, null = off
+  // Total spending limit for one Auto Build run or one Tune proposal: the most
+  // the cards it adds that aren't free in your binders may cost together.
+  // null = off; 0 = build only from what you have free. Hard, like maxPrice.
+  const [totalBudget, setTotalBudget] = useState(null)
+  // Binders left out of the owned pool, remembered per device (assistantBinders.js).
+  const [skipBinderIds, setSkipBinderIds] = useState(() => readSkippedBinders(userId))
+  // The pool reloads from the choice once the binder menu closes, so ticking
+  // three binders costs one reload rather than three.
+  const [appliedSkipKey, setAppliedSkipKey] = useState(() => [...skipBinderIds].sort().join(','))
+  const [binderFolders, setBinderFolders] = useState([]) // [{ id, name }] for the binder menu
+  // Copies per name (binderStockByName): free in usable binders vs owned elsewhere.
+  const [binderStock, setBinderStock] = useState(null)
   const [curveTarget, setCurveTarget] = useState(null) // target avg CMC (EDHREC data → archetype fallback)
   const [suggestionSource, setSuggestionSource] = useState('both') // 'both' | 'edhrec' | 'recommander'
   // Which pool auto-fill builds from. Declared up here with the rest of the
@@ -904,14 +923,18 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         // Names removed here (owned, but no free binder copy) are remembered so
         // suggestion tiles can carry an "In another deck" note instead of
         // silently presenting the card as unowned.
+        // Binders the player chose to skip count like another deck: owned,
+        // but not free to build with.
         let elsewhereKeys = new Set()
+        let binderRows = null
+        const skipIds = pruneSkippedBinders(skipBinderIds, folders || [])
         if (folders) {
           const binderFolderIds = folders.filter(f => f?.type === 'binder').map(f => f.id)
-          const binderRows = binderFolderIds.length
+          binderRows = binderFolderIds.length
             ? (snapshot ? snapshot.folderCards : await getAllLocalFolderCards(binderFolderIds).catch(() => null))
             : []
           if (binderRows) {
-            const availableIds = binderPlacedCardIds(folders, binderRows)
+            const availableIds = binderPlacedCardIds(folders, binderRows, skipIds)
             const excluded = ownedNorm.filter(c => !availableIds.has(c.id))
             ownedNorm = ownedNorm.filter(c => availableIds.has(c.id))
             elsewhereKeys = new Set(excluded.flatMap(c => cardNameMatchKeys(c?.name)))
@@ -919,6 +942,20 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
             for (const c of ownedNorm) for (const k of cardNameMatchKeys(c?.name)) elsewhereKeys.delete(k)
           }
         }
+        // Per-copy stock for the summary's free / elsewhere / to-buy counts.
+        // The deck's own allocations (a collection deck's, or a builder deck's
+        // linked collection half) already hold its cards, so they count as
+        // free here.
+        const linkedAllocations = linkedDeckId && !tuneOnly
+          ? await getDeckAllocations(linkedDeckId).catch(() => [])
+          : []
+        const stock = binderStockByName({
+          owned: owned || [],
+          folders,
+          folderCards: binderRows,
+          skipIds,
+          extraFree: linkedAllocations,
+        })
         // Oracle text for the cards already in the deck, up front (one fast
         // Supabase query). deck_cards_view carries no oracle text, so without
         // this every existing deck card classifies as Synergy until the much
@@ -993,6 +1030,11 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         setGameChangers(gcNames || null)
         setOwnedNameSet(new Set((ownedNorm || []).flatMap(c => cardNameMatchKeys(c?.name))))
         setInOtherDeckNames(elsewhereKeys)
+        setBinderStock(stock)
+        setBinderFolders((folders || [])
+          .filter(f => f?.type === 'binder' && !isGroupFolder(f))
+          .map(f => ({ id: f.id, name: f.name || 'Binder' }))
+          .sort((a, b) => a.name.localeCompare(b.name)))
         // Show the EDHREC plan immediately — it's the reliable base. The deck-aware
         // Recommander picks layer on asynchronously, so a slow/down recommender
         // never blocks the initial render; if it returns nothing, EDHREC stands.
@@ -1015,12 +1057,13 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
       }
     })()
     return () => { cancelled = true }
-    // Re-run only when the commander identity changes — not on every deck edit.
+    // Re-run only when the commander identity changes — not on every deck edit
+    // — or when the skipped binders change, which reshapes the owned pool.
     // Rulebreaker exemptions widen the legal candidate pool, so a change to
     // them (including the player picking Tolabow's color) counts as an identity
     // change; `rulebreakers` is memoized upstream so this stays stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, commander?.name, commander?.partnerName, (commander?.color_identity || []).join(''), rulebreakers, fmt, tuneOnly])
+  }, [userId, commander?.name, commander?.partnerName, (commander?.color_identity || []).join(''), rulebreakers, fmt, tuneOnly, appliedSkipKey, linkedDeckId])
 
   function onSelectTheme(slug) {
     if (slug === selectedTheme) return
@@ -1424,6 +1467,32 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     return memo.totals
   }, [bracketTotals, factsOf])
 
+  // What one copy of a card costs against the total budget: nothing when you
+  // have it free in a usable binder, else its cheapest English printing
+  // (undefined/null while unknown, which fitsSpendLimit refuses under a limit).
+  // A copy owned only in another deck or a skipped binder costs its price: the
+  // budget is a promise about what you won't have to buy or take apart.
+  const spendCostOf = useCallback(name => {
+    if (cardNameMatchKeys(name).some(k => ownedNameSet.has(k))) return 0
+    return cheapestOf(name)
+  }, [ownedNameSet, cheapestOf])
+  // Running out-of-pocket total over a planAutoFill run's picks, kept the same
+  // incremental way as totalsWithPicks.
+  const pickSpendRef = useRef({ picks: null, counted: 0, spent: 0, costOf: null })
+  const spentWithPicks = useCallback(picks => {
+    if (!picks?.length) return 0
+    const memo = pickSpendRef.current
+    if (memo.picks !== picks || memo.costOf !== spendCostOf || memo.counted > picks.length) {
+      memo.picks = picks
+      memo.costOf = spendCostOf
+      memo.counted = 0
+      memo.spent = 0
+    }
+    for (let i = memo.counted; i < picks.length; i++) memo.spent += spendCostOf(picks[i]?.cand?.name) || 0
+    memo.counted = picks.length
+    return memo.spent
+  }, [spendCostOf])
+
   const overTarget = targetBracket != null && deckBracket && deckBracket.bracket > targetBracket
 
   // Combos you're close to completing (1-2 missing pieces), owned-missing first.
@@ -1698,10 +1767,14 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     // A post-fill pass passes its own running totals (info.bracketTotals),
     // since the fill's rows are already in the deck by then.
     if (targetBracket != null && breachesBracketTarget(targetBracket, info?.bracketTotals ?? totalsWithPicks(info?.picks), factsOf(cand))) return true
+    // The total budget, as a running total like the bracket caps: this run's
+    // picks so far plus the candidate. A post-fill pass passes its own
+    // (info.spent), since the fill's rows are in the deck by then.
+    if (totalBudget != null && !fitsSpendLimit(totalBudget, info?.spent ?? spentWithPicks(info?.picks), spendCostOf(cand.name))) return true
     if (expExclude && expExclude(cand, info)) return true
     return false
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addedNames, deckNames, passesBudget, targetBracket, totalsWithPicks, factsOf, expExclude])
+  }, [addedNames, deckNames, passesBudget, targetBracket, totalsWithPicks, factsOf, expExclude, totalBudget, spentWithPicks, spendCostOf])
 
   // ── Cut to 100 ──────────────────────────────────────────────────────────────
   // The best card for each role that is available and NOT in the deck — the
@@ -1908,6 +1981,9 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     return total
   }, [cheapestOf])
   const tunePriceLabel = useCallback(entry => priceLabelFor(entry?.name), [priceLabelFor])
+  // One copy's price for the spending limit; planDeckTuning only asks about
+  // cards you don't have free.
+  const tuneCandidatePrice = useCallback(entry => cheapestOf(entry?.name), [cheapestOf])
   const tuneFormatCost = useCallback(v => formatPrice(v, price_source), [price_source])
   // Spellbook check of the finished list, without touching the live combo
   // state (fetchCombos would overwrite the deck's own result with the
@@ -2003,7 +2079,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   // same reason planAutoFill draws from the deep pool.
   const budgetPoolNames = useMemo(() => {
     const names = new Set()
-    if (maxPrice == null || !plan) return names
+    if ((maxPrice == null && totalBudget == null) || !plan) return names
     for (const role of plan.roles || []) {
       for (const c of role.ownedCandidates || []) if (c?.name) names.add(c.name)
       for (const u of upgradesFor(role)) if (u?.name) names.add(u.name)
@@ -2017,7 +2093,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     // which is the right way to be wrong about a limit the user set.
     for (const c of almostCombos) for (const m of c.missing || []) if (m?.name) names.add(m.name)
     return names
-  }, [maxPrice, plan, upgradesFor, landCandidates, almostCombos])
+  }, [maxPrice, totalBudget, plan, upgradesFor, landCandidates, almostCombos])
 
   // Names in that pool with no price resolved yet (and no failed lookup to stop
   // retrying on). Non-zero = the gate would currently reject cards purely for
@@ -2130,6 +2206,19 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   // happens post-fill in runComboPass, which cuts filler to make room.
   const autoFillSelected = autoFillSource === 'recommended' ? autoFillPicksRec : autoFillPicksOwned
 
+  // What the selected build would spend on cards you don't have free, before
+  // the post-fill passes (which only ever stay inside the same limit).
+  const autoFillSpend = useMemo(() => {
+    let total = 0
+    let unpriced = 0
+    for (const p of autoFillSelected) {
+      const cost = spendCostOf(p.cand?.name)
+      if (cost == null) unpriced++
+      else total += cost
+    }
+    return { total, unpriced }
+  }, [autoFillSelected, spendCostOf])
+
   // Either source having something to add is what makes Auto-fill actionable —
   // the dialog lets the user switch between them, so an empty owned pool alone
   // is not a dead end. `autoFillDeckShort` separates "nothing left to add" from
@@ -2186,15 +2275,19 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         roles: plan.roles || [],
         owned: autoFillSource === 'owned',
         upgradesFor,
-        isOverBudget: cand => !passesBudget(cand.name, cand.sfCard),
+        isOverBudget: cand => !passesBudget(cand.name, cand.sfCard)
+          || (totalBudget != null && !fitsSpendLimit(totalBudget, 0, spendCostOf(cand.name))),
         isOverBracket: cand => targetBracket != null
           && breachesBracketTarget(targetBracket, bracketTotals, factsOf(cand)),
-        budgetLabel: maxPrice != null ? `≤ ${formatPrice(maxPrice, price_source)}` : null,
+        budgetPhrase: [
+          maxPrice != null && `your ≤ ${formatPrice(maxPrice, price_source)} per-card budget`,
+          totalBudget != null && (totalBudget === 0 ? 'your nothing-to-buy limit' : `your ≤ ${formatPrice(totalBudget, price_source)} total budget`),
+        ].filter(Boolean).join(' or ') || null,
         bracketLabel: targetBracket != null ? `Bracket ${targetBracket}` : null,
       }),
     }
   }, [plan, autoFillProjection, autoFillSource, upgradesFor,
-      passesBudget, targetBracket, bracketTotals, factsOf, maxPrice, price_source])
+      passesBudget, targetBracket, bracketTotals, factsOf, maxPrice, price_source, totalBudget, spendCostOf])
 
   // A deck row that plays as a land (sfMap metadata first, row's own type_line
   // as fallback) — used by the combo and engine passes' land accounting.
@@ -2260,6 +2353,19 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     return totals
   }
 
+  // What this run has spent so far against the total budget: every row the
+  // populated deck holds that the deck didn't. Cuts a pass makes later are not
+  // credited back, so the limit can only be undershot.
+  function populatedSpend(populated) {
+    let spent = 0
+    const deckIds = new Set((deckCards || []).map(d => d?.id))
+    for (const row of populated || []) {
+      if (deckIds.has(row?.id)) continue
+      spent += (spendCostOf(row?.name) || 0) * (row?.qty || 1)
+    }
+    return spent
+  }
+
   async function runComboPass(populated, fillIds) {
     const pass = await comboPassCore({
       populated,
@@ -2274,10 +2380,22 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
       landTarget: landsTarget,
       isLandRow,
       fetchCombos: combos.fetchCombos,
-      passesBudget: name => passesBudget(name, null),
+      passesBudget: name => passesBudget(name, null) && (totalBudget == null || spendCostOf(name) != null),
       // The fill's own rows already spend allowances; a combo's missing pieces
-      // must fit what is left, all of them together.
+      // must fit what is left, all of them together. The total budget is
+      // checked the same way: the fill, the pieces already accepted, then these.
       fitsBracket: (newNames, acceptedNames) => {
+        if (totalBudget != null) {
+          let spent = populatedSpend(populated)
+          for (const name of acceptedNames) spent += spendCostOf(name) || 0
+          let extra = 0
+          for (const name of newNames) {
+            const cost = spendCostOf(name)
+            if (cost == null) return false
+            extra += cost
+          }
+          if (!fitsSpendLimit(totalBudget, spent, extra)) return false
+        }
         if (targetBracket == null) return true
         let totals = populatedBracketTotals(populated)
         for (const name of acceptedNames) totals = addBracketFacts(totals, factsOf(candidateByName(name) || { name }))
@@ -2328,6 +2446,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     }
     const ranked = [...pool].sort((a, b) => rankOf(b) - rankOf(a))
     let engineTotals = null
+    let engineSpent = null
     // Coverage recomputed from the POPULATED deck, not the engineCoverage memo.
     // That memo is keyed on the deckCards prop, which still holds the pre-fill
     // deck when this runs — so the pass believed the deck was empty, saw the
@@ -2373,8 +2492,12 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
       passesBudget: name => {
         const cand = ranked.find(c => (c.name || '').toLowerCase() === String(name).toLowerCase()) || { name }
         if (!engineTotals) engineTotals = populatedBracketTotals(populated)
-        const ok = !autoFillExclude(cand, { role: ROLE_SYNERGY, picks: [], bracketTotals: engineTotals })
-        if (ok) engineTotals = addBracketFacts(engineTotals, factsOf(cand))
+        if (engineSpent == null) engineSpent = populatedSpend(populated)
+        const ok = !autoFillExclude(cand, { role: ROLE_SYNERGY, picks: [], bracketTotals: engineTotals, spent: engineSpent })
+        if (ok) {
+          engineTotals = addBracketFacts(engineTotals, factsOf(cand))
+          engineSpent += spendCostOf(cand.name) || 0
+        }
         return ok
       },
       analyzeCutFn: runCutAnalysis,
@@ -2543,6 +2666,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
       combosCompleted, comboAdded, cutCount, engineAdded,
       comboDropped, comboCheck,
       skippedNames,
+      spent: totalBudget != null ? populatedSpend(effectiveRows) : null,
     })
     setStepIndex(steps.length - 1)
   }
@@ -2644,12 +2768,17 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   const canUndo = typeof onUndoAutoFill === 'function' && (autoFillResult?.addedCardIds?.length > 0 || autoFillResult?.basics > 0)
 
   // ── Buy the gap ─────────────────────────────────────────────────────────────
-  // Deck cards not available in the binders, split into "to buy" and "owned in
-  // another deck". Prices come from the same cheapest-English cache the tiles
-  // use (resolved for these names by the effect below when the summary opens).
+  // Every deck copy, counted as free in your binders, owned elsewhere (another
+  // deck or a skipped binder) or missing. Prices come from the same
+  // cheapest-English cache the tiles use (resolved for these names by the
+  // effect below when the summary opens).
   const buyGap = useMemo(
-    () => buildBuyList(deckCards, ownedNameSet, inOtherDeckNames),
-    [deckCards, ownedNameSet, inOtherDeckNames],
+    () => buildBuyList(deckCards, binderStock),
+    [deckCards, binderStock],
+  )
+  const basicsMissing = useMemo(
+    () => buyGap.basics.reduce((n, r) => n + r.missing, 0),
+    [buyGap],
   )
   const buyGapPrice = useMemo(() => {
     let total = 0
@@ -3020,6 +3149,58 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     </ControlMenu>
   )
 
+  const renderTotalBudgetMenu = () => (
+    <ControlMenu
+      label="Spend"
+      title="Total budget"
+      hint="The most the cards a build or tune adds may cost together, counting only cards you don’t have free in your binders. Basic lands aren’t counted. A hard limit: an unpriced card is left out"
+      valueLabel={totalBudget == null ? 'Any' : totalBudget === 0 ? 'Nothing' : `≤ ${formatPrice(totalBudget, price_source)}`}
+    >
+      {close => (
+        <>
+          {TOTAL_BUDGET_CHIPS.map(b => (
+            <MenuOption key={b ?? 'any'} active={totalBudget === b} onClick={() => { setTotalBudget(b); close() }}
+              desc={b === 0 ? 'Only cards free in your binders' : undefined}>
+              {b == null ? 'Any (no limit)' : b === 0 ? 'Nothing to buy' : `≤ ${formatPrice(b, price_source)} in total`}
+            </MenuOption>
+          ))}
+        </>
+      )}
+    </ControlMenu>
+  )
+
+  const toggleSkipBinder = id => {
+    setSkipBinderIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      writeSkippedBinders(userId, next)
+      return next
+    })
+  }
+  const skippedLiveCount = binderFolders.filter(b => skipBinderIds.has(b.id)).length
+  const renderBinderMenu = () => (
+    <ControlMenu
+      label="Binders"
+      title="Binders to build from"
+      hint="Untick a binder (a trade binder, cards set aside to sell) to keep its cards out of building. Remembered on this device"
+      valueLabel={!binderFolders.length ? 'None' : skippedLiveCount === 0 ? 'All' : `${binderFolders.length - skippedLiveCount} of ${binderFolders.length}`}
+      disabled={!binderFolders.length}
+      busy={loading}
+      onOpenChange={open => { if (!open) setAppliedSkipKey([...skipBinderIds].sort().join(',')) }}
+    >
+      {() => (
+        <>
+          {binderFolders.map(b => (
+            <MenuOption key={b.id} active={!skipBinderIds.has(b.id)} onClick={() => toggleSkipBinder(b.id)}>
+              {b.name}
+            </MenuOption>
+          ))}
+        </>
+      )}
+    </ControlMenu>
+  )
+
   if (!hasCommander) {
     return (
       <Modal onClose={onClose} className={styles.modal}>
@@ -3073,6 +3254,10 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
               estimateFor={tuneEstimateFor}
               priceLabelFor={tunePriceLabel}
               costOf={tuneCostOf}
+              spendLimit={totalBudget}
+              candidatePrice={tuneCandidatePrice}
+              pricing={budgetPricing}
+              extraControls={<>{renderTotalBudgetMenu()}{renderBinderMenu()}</>}
               formatCost={tuneFormatCost}
               verifyCombos={verifyTuneCombos}
               onSave={handleTuneSave}
@@ -3196,6 +3381,8 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
             {renderThemeMenu()}
             {renderBracketMenu()}
             {renderBudgetMenu()}
+            {renderTotalBudgetMenu()}
+            {renderBinderMenu()}
 
             {/* Suggestion source — only when recommander returned picks */}
             {hasRecommender && (
@@ -3420,7 +3607,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
                 />
                 <span
                   className={styles.sectionHeadLabel}
-                  title="Only binder copies are offered — cards allocated to other decks show under suggestions with an 'In another deck' note"
+                  title="Only binder copies are offered — cards in other decks or skipped binders show under suggestions with an 'Owned elsewhere' note"
                 >
                   From your binders · {onLands ? landCandidates.length : roleData.ownedCandidates.length}
                   {onLands && <span className={styles.sectionHint}> · nonbasic, needed colors first</span>}
@@ -3585,7 +3772,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
                               tag={!owned && cand.source === 'recommander' ? 'rec' : undefined}
                               flag={flag}
                               overTarget={targetBracket != null && flag && flag.level > targetBracket}
-                              ownershipNote={owned ? 'In your binders' : (inAnotherDeck ? 'In another deck' : null)}
+                              ownershipNote={owned ? 'In your binders' : (inAnotherDeck ? 'Owned elsewhere' : null)}
                               reserveNoteLine
                               added={isAdded(cand.name)}
                               wished={isWishlisted(cand.name)}
@@ -3754,19 +3941,25 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
                 </label>
               )}
 
-              {/* Buy the gap — deck cards not available in the binders */}
+              {/* Buy the gap — every deck copy, counted per copy */}
               <div className={styles.sectionLabel}>
-                Missing from your binders
-                {(buyGap.toBuy.length + buyGap.elsewhere.length) > 0 && (
+                Cards in your binders
+                {buyGap.totals.need > 0 && (
                   <span className={styles.sectionHint}>
-                    {' '}· {buyGap.toBuy.length + buyGap.elsewhere.length} cards
-                    {buyGapPrice.total > 0 && ` · ~${formatPrice(buyGapPrice.total, price_source)} to buy`}
+                    {' '}· {buyGap.totals.free} free · {buyGap.totals.elsewhere} in other decks or skipped binders · {buyGap.totals.missing} to buy
+                    {buyGapPrice.total > 0 && ` · ~${formatPrice(buyGapPrice.total, price_source)}`}
                     {buyGapPrice.unpriced > 0 && ` (${buyGapPrice.unpriced} unpriced)`}
                   </span>
                 )}
               </div>
+              {basicsMissing > 0 && (
+                <div className={styles.emptySmall}>
+                  Basic lands: {buyGap.basics.map(r => `${r.name} ${r.free + r.elsewhere}/${r.need}`).join(' · ')} owned.
+                  {' '}The other {basicsMissing} aren’t in the buy list below.
+                </div>
+              )}
               {buyGap.toBuy.length === 0 && buyGap.elsewhere.length === 0 ? (
-                <div className={styles.emptySmall}>Every nonbasic card is available in your binders.</div>
+                <div className={styles.emptySmall}>Every nonbasic card is free in your binders.</div>
               ) : (
                 <>
                   {buyGap.toBuy.length > 0 && (
@@ -3774,7 +3967,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
                       <button className={`${styles.themeChip}${copiedGap ? ` ${uiStyles.btnConfirmed}` : ''}`} onClick={handleCopyBuyList}>
                         {copiedGap
                           ? <span className={`${uiStyles.btnSwap} ${uiStyles.btnSwapIn}`}>Copied!</span>
-                          : `Copy buy list (${buyGap.toBuy.length})`}
+                          : `Copy buy list (${buyGap.toBuy.reduce((n, m) => n + m.qty, 0)})`}
                       </button>
                       <a
                         className={`${styles.themeChip} ${styles.chipLink}`}
@@ -3788,11 +3981,14 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
                     </div>
                   )}
                   <div className={styles.gapList}>
-                    {[...buyGap.toBuy, ...buyGap.elsewhere].map(m => {
+                    {[
+                      ...buyGap.toBuy.map(m => ({ ...m, elsewhere: false })),
+                      ...buyGap.elsewhere.map(m => ({ ...m, elsewhere: true })),
+                    ].map(m => {
                       const v = cheapestOf(m.name)
                       const sid = deckRowsForName(m.name)[0]?.scryfall_id || null
                       return (
-                        <div key={m.name} className={styles.gapRow}>
+                        <div key={`${m.name}|${m.elsewhere}`} className={styles.gapRow}>
                           <span className={styles.gapQty}>{m.qty}×</span>
                           <span
                             className={styles.gapName}
@@ -3814,9 +4010,9 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
                           {m.elsewhere && (
                             <span
                               className={styles.gapElsewhere}
-                              title="You own this card — every copy is allocated to another deck"
+                              title="You own these copies, but they're in another deck or a binder you skip"
                             >
-                              in another deck
+                              owned elsewhere
                             </span>
                           )}
                           <span className={styles.gapPrice}>
@@ -4064,6 +4260,10 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
             estimateFor={tuneEstimateFor}
             priceLabelFor={tunePriceLabel}
             costOf={tuneCostOf}
+            spendLimit={totalBudget}
+            candidatePrice={tuneCandidatePrice}
+            pricing={budgetPricing}
+            extraControls={<>{renderTotalBudgetMenu()}{renderBinderMenu()}</>}
             formatCost={tuneFormatCost}
             verifyCombos={verifyTuneCombos}
             onSave={handleTuneSave}
@@ -4154,6 +4354,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
                       {renderThemeMenu()}
                       {renderBracketMenu()}
                       {renderBudgetMenu()}
+                      {renderTotalBudgetMenu()}
                     </div>
                   </div>
                   <label className={`${styles.afOption}${autoFillSource === 'owned' ? ' ' + styles.afOptionActive : ''}`}>
@@ -4205,6 +4406,15 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
                       : 'Your budget and bracket filters apply. '}
                     Basic lands will top up the rest of the deck, then you will be able to review your new deck.
                   </div>
+                  {(totalBudget != null || autoFillSpend.total > 0) && (
+                    <div className={styles.afNote}>
+                      {totalBudget === 0
+                        ? 'Nothing to buy: only cards free in your binders are added.'
+                        : totalBudget != null
+                        ? `Cards not free in your binders will cost about ${formatPrice(autoFillSpend.total, price_source)} of your ${formatPrice(totalBudget, price_source)} limit. The limit is hard: a card that would go over it, or has no price, is left out. Basic lands aren’t counted.`
+                        : `Cards not free in your binders will cost about ${formatPrice(autoFillSpend.total, price_source)}${autoFillSpend.unpriced ? ` (${autoFillSpend.unpriced} without a price)` : ''}.`}
+                    </div>
+                  )}
                   {budgetPricing && (
                     <div className={styles.afNote}>
                       Checking prices for {budgetUnpricedCount} more card{budgetUnpricedCount === 1 ? '' : 's'} so the
@@ -4243,6 +4453,13 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
                       Completed {autoFillResult.combosCompleted} combo{autoFillResult.combosCompleted === 1 ? '' : 's'}
                       {autoFillResult.comboAdded > 0 && ` — added ${autoFillResult.comboAdded} missing piece${autoFillResult.comboAdded === 1 ? '' : 's'}`}
                       {autoFillResult.cutCount > 0 && `, cut ${autoFillResult.cutCount} just-filled card${autoFillResult.cutCount === 1 ? '' : 's'} to make room`}.
+                    </div>
+                  )}
+                  {autoFillResult.spent != null && (
+                    <div className={styles.afResultDetail}>
+                      {totalBudget === 0
+                        ? 'Every card added was free in your binders, as your nothing-to-buy limit asked.'
+                        : `Spent about ${formatPrice(autoFillResult.spent, price_source)} of your ${formatPrice(totalBudget ?? 0, price_source)} limit on cards not free in your binders.`}
                     </div>
                   )}
                   {autoFillResult.engineAdded > 0 && (

@@ -192,6 +192,41 @@ describe('planDeckTuning — stronger and move up', () => {
   })
 })
 
+describe('planDeckTuning — spending limit', () => {
+  const prices = new Map([['Pricey Draw', 30], ['Cheap Draw', 4], ['Cheap Ramp', 5], ['Unpriced Ramp', null]])
+  const priceOf = c => prices.get(c.name)
+
+  it('keeps the total of unowned incoming cards within the limit, owned cards free', () => {
+    const rows = [row('Weak Draw', 'Draw', 20), row('Weak Ramp', 'Ramp', 30), row('Weak Draw 2', 'Draw', 22)]
+    const pools = {
+      Draw: [cand('Pricey Draw', 'Draw', 90, NO, { owned: false }), cand('Cheap Draw', 'Draw', 80, NO, { owned: false }), cand('Owned Draw', 'Draw', 70)],
+      Ramp: [cand('Cheap Ramp', 'Ramp', 85, NO, { owned: false })],
+    }
+    const p = planDeckTuning({ goal: TUNE_GOALS.STRONGER, current: 3, rows, pools, spendLimit: 8, priceOf })
+    expect(p.swaps.map(s => s.in.name).sort()).toEqual(['Cheap Draw', 'Owned Draw'])
+    expect(p.spent).toBe(4)
+    expect(p.overBudget).toBe(true)
+  })
+
+  it('a zero limit takes only owned cards, and refuses unpriced ones', () => {
+    const rows = [row('Weak Ramp', 'Ramp', 30)]
+    const pools = { Ramp: [cand('Unpriced Ramp', 'Ramp', 90, NO, { owned: false }), cand('Cheap Ramp', 'Ramp', 85, NO, { owned: false })] }
+    const p = planDeckTuning({ goal: TUNE_GOALS.STRONGER, current: 3, rows, pools, spendLimit: 0, priceOf })
+    expect(p.status).toBe('none')
+    expect(p.message).toMatch(/spending limit/)
+    const open = planDeckTuning({ goal: TUNE_GOALS.STRONGER, current: 3, rows, pools, priceOf })
+    expect(open.swaps[0].in.name).toBe('Unpriced Ramp')
+  })
+
+  it('a move down falls back to a free basic when the replacement is over the limit', () => {
+    const rows = [row('Ancient Tomb', 'Lands', null, PFM, { hasData: false })]
+    const pools = { Lands: [cand('Pricey Land', 'Lands', null, NO, { owned: false })] }
+    const p = planDeckTuning({ goal: TUNE_GOALS.DOWN, current: 4, target: 3, rows, pools, fillerBasic: 'Wastes', spendLimit: 0, priceOf: () => 12 })
+    expect(p.swaps.map(s => s.in.name)).toEqual(['Wastes'])
+    expect(p.spent).toBe(0)
+  })
+})
+
 describe('planDeckTuning — softer', () => {
   it('replaces explosive cards with plain ones, combo pieces first, one per pair', () => {
     const rows = [

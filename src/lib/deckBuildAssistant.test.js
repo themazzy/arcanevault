@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   binderPlacedCardIds,
+  binderStockByName,
+  fitsSpendLimit,
   buildBuyList,
   buyListText,
   tcgplayerMassEntryUrl,
@@ -109,6 +111,57 @@ function role(plan, name) {
 }
 
 // ── Binder availability ───────────────────────────────────────────────────────
+describe('binderStockByName', () => {
+  const folders = [
+    { id: 'b1', type: 'binder' },
+    { id: 'trade', type: 'binder' },
+    { id: 'd1', type: 'deck' },
+  ]
+  const owned = [
+    { id: 'c1', name: 'Sol Ring', qty: 3 },
+    { id: 'c2', name: 'Delver of Secrets // Insectile Aberration', qty: 1 },
+  ]
+  const folderCards = [
+    { folder_id: 'b1', card_id: 'c1', qty: 1 },
+    { folder_id: 'trade', card_id: 'c1', qty: 1 },
+    { folder_id: 'b1', card_id: 'c2', qty: 1 },
+  ]
+
+  it('counts binder copies as free and the rest as owned elsewhere', () => {
+    const stock = binderStockByName({ owned, folders, folderCards })
+    expect(stock.get('sol ring')).toEqual({ free: 2, other: 1 })
+    expect(stock.get('delver of secrets')).toEqual({ free: 1, other: 0 })
+  })
+
+  it('moves copies in a skipped binder to elsewhere', () => {
+    const stock = binderStockByName({ owned, folders, folderCards, skipIds: new Set(['trade']) })
+    expect(stock.get('sol ring')).toEqual({ free: 1, other: 2 })
+  })
+
+  it('counts the linked deck’s own allocations as free', () => {
+    const stock = binderStockByName({ owned, folders, folderCards, skipIds: new Set(['trade']), extraFree: [{ card_id: 'c1', qty: 1 }] })
+    expect(stock.get('sol ring')).toEqual({ free: 2, other: 1 })
+  })
+
+  it('treats every copy as free when the folder read failed', () => {
+    expect(binderStockByName({ owned, folders: null, folderCards }).get('sol ring')).toEqual({ free: 3, other: 0 })
+  })
+})
+
+describe('fitsSpendLimit', () => {
+  it('is open with no limit and closed to unpriced cards under one', () => {
+    expect(fitsSpendLimit(null, 100, null)).toBe(true)
+    expect(fitsSpendLimit(10, 0, null)).toBe(false)
+    expect(fitsSpendLimit(10, 0, undefined)).toBe(false)
+  })
+  it('admits a card while the running total stays within the limit', () => {
+    expect(fitsSpendLimit(10, 6, 4)).toBe(true)
+    expect(fitsSpendLimit(10, 6, 4.01)).toBe(false)
+    expect(fitsSpendLimit(0, 0, 0)).toBe(true)
+    expect(fitsSpendLimit(0, 0, 0.1)).toBe(false)
+  })
+})
+
 describe('binderPlacedCardIds', () => {
   const folders = [
     { id: 'b1', type: 'binder', description: '' },
@@ -146,6 +199,14 @@ describe('binderPlacedCardIds', () => {
   it('handles null/absent inputs', () => {
     expect(binderPlacedCardIds(null, null).size).toBe(0)
     expect(binderPlacedCardIds(folders, null).size).toBe(0)
+  })
+  it('leaves out skipped binders', () => {
+    const ids = binderPlacedCardIds(
+      [{ id: 'b1', type: 'binder' }, { id: 'b2', type: 'binder' }],
+      [{ folder_id: 'b1', card_id: 'c1' }, { folder_id: 'b2', card_id: 'c2' }],
+      new Set(['b2']),
+    )
+    expect([...ids]).toEqual(['c1'])
   })
 })
 
@@ -501,35 +562,46 @@ describe('karstenColorRequirements', () => {
 
 // ── Buy the gap ───────────────────────────────────────────────────────────────
 describe('buildBuyList / buyListText / tcgplayerMassEntryUrl', () => {
-  const available = new Set(['sol ring'])
-  const elsewhere = new Set(['rhystic study'])
+  const stockOf = entries => new Map(entries.map(([k, free, other]) => [k, { free, other }]))
 
-  it('splits missing deck cards into to-buy and owned-elsewhere, skipping basics and available cards', () => {
-    const { toBuy, elsewhere: inDecks } = buildBuyList([
-      { name: 'Sol Ring', qty: 1 },        // available in binders
+  it('splits deck copies into free, owned elsewhere and missing', () => {
+    const { toBuy, elsewhere: inDecks, totals } = buildBuyList([
+      { name: 'Sol Ring', qty: 1 },        // free in a binder
       { name: 'Rhystic Study', qty: 1 },   // owned, but in another deck
       { name: 'Smothering Tithe', qty: 1 },// not owned
-      { name: 'Forest', qty: 12 },         // basic — never listed
-    ], available, elsewhere)
-    expect(toBuy.map(m => m.name)).toEqual(['Smothering Tithe'])
-    expect(inDecks.map(m => m.name)).toEqual(['Rhystic Study'])
+    ], stockOf([['sol ring', 1, 0], ['rhystic study', 0, 1]]))
+    expect(toBuy).toEqual([{ name: 'Smothering Tithe', qty: 1 }])
+    expect(inDecks).toEqual([{ name: 'Rhystic Study', qty: 1 }])
+    expect(totals).toEqual({ need: 3, free: 1, elsewhere: 1, missing: 1 })
   })
 
-  it('merges multiple printings of one name and sums qty', () => {
-    const { toBuy } = buildBuyList([
-      { name: 'Shock', qty: 2 },
-      { name: 'Shock', qty: 1 },
-    ], new Set(), new Set())
-    expect(toBuy).toEqual([{ name: 'Shock', qty: 3, elsewhere: false }])
+  it('counts per copy: three needed with one free and one elsewhere leaves one to buy', () => {
+    const { rows, toBuy, elsewhere } = buildBuyList([
+      { name: 'Relentless Rats', qty: 2 },
+      { name: 'Relentless Rats', qty: 1 },
+    ], stockOf([['relentless rats', 1, 1]]))
+    expect(rows).toEqual([{ name: 'Relentless Rats', need: 3, free: 1, elsewhere: 1, missing: 1, basic: false }])
+    expect(toBuy).toEqual([{ name: 'Relentless Rats', qty: 1 }])
+    expect(elsewhere).toEqual([{ name: 'Relentless Rats', qty: 1 }])
+  })
+
+  it('counts basics but keeps them off the buy list', () => {
+    const { toBuy, basics, totals } = buildBuyList([{ name: 'Forest', qty: 12 }], stockOf([['forest', 4, 0]]))
+    expect(toBuy).toEqual([])
+    expect(basics).toEqual([{ name: 'Forest', need: 12, free: 4, elsewhere: 0, missing: 8, basic: true }])
+    expect(totals.missing).toBe(8)
   })
 
   it('matches availability by front face for DFCs', () => {
     const { toBuy } = buildBuyList(
       [{ name: 'Henrika Domnathi // Henrika, Infernal Seer', qty: 1 }],
-      new Set(['henrika domnathi']),
-      new Set(),
+      stockOf([['henrika domnathi', 1, 0]]),
     )
     expect(toBuy).toHaveLength(0)
+  })
+
+  it('treats a missing stock map as nothing owned', () => {
+    expect(buildBuyList([{ name: 'Sol Ring', qty: 1 }], null).toBuy).toEqual([{ name: 'Sol Ring', qty: 1 }])
   })
 
   it('renders the plain-text list and the mass-entry URL (front faces only)', () => {
@@ -1356,6 +1428,16 @@ describe('describeAutoFillShortfall', () => {
     })
     expect(res.filtered).toBe(2)
     expect(res.cause).toBe('2 candidates are ruled out by your ≤ €5 per-card budget — widening it will find more.')
+  })
+
+  it('uses the whole budget phrase when one is given (total budget)', () => {
+    const res = describeAutoFillShortfall({
+      roles: [role('Ramp', [], ['Mana Crypt'])],
+      upgradesFor,
+      isOverBudget: () => true,
+      budgetPhrase: 'your ≤ €25 total budget',
+    })
+    expect(res.cause).toBe('1 candidate is ruled out by your ≤ €25 total budget — widening it will find more.')
   })
 
   it('names both gates when both rejected something', () => {
