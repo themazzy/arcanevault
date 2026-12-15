@@ -88,7 +88,7 @@ vi.mock('./db', () => ({
   }),
 }))
 
-import { computeIdsToDelete, syncOwnedCards, fetchCollectionCards, loadOwnedCardsByIds } from './collectionFetchers'
+import { computeIdsToDelete, isIncompleteCachedCard, syncOwnedCards, fetchCollectionCards, loadOwnedCardsByIds } from './collectionFetchers'
 
 const USER = 'user-1'
 
@@ -381,5 +381,45 @@ describe('loadOwnedCardsByIds', () => {
     expect(await loadOwnedCardsByIds(USER, [])).toEqual([])
     expect(await loadOwnedCardsByIds(USER, null)).toEqual([])
     expect(requestLog).toHaveLength(0)
+  })
+})
+
+describe('incomplete cached card repair', () => {
+  it('treats a row as incomplete only when a full-row column is missing, not null', () => {
+    expect(isIncompleteCachedCard({ id: 'a', condition: null, language: null, purchase_price: null })).toBe(false)
+    expect(isIncompleteCachedCard({ id: 'a', qty: 1 })).toBe(true)
+  })
+
+  it('refetches incomplete rows in full without moving the cursor', async () => {
+    const cursor = '2026-03-01T00:00:00Z'
+    idbState.meta.set(`cards_synced_at:${USER}`, cursor)
+    idbState.cards = [
+      // Written by an old placement snapshot: no condition/language/purchase_price.
+      { id: 'c1', user_id: USER, name: 'Sol Ring', qty: 1 },
+      { id: 'c2', user_id: USER, name: 'Forest', qty: 1, condition: 'near_mint', language: 'en', purchase_price: 0.1 },
+    ]
+    sbState.ownedCardsView = [
+      { id: 'c1', user_id: USER, name: 'Sol Ring', qty: 1, condition: 'lightly_played', language: 'de', purchase_price: 2, updated_at: '2026-01-01T00:00:00Z' },
+      { id: 'c2', user_id: USER, name: 'Forest', qty: 1, condition: 'near_mint', language: 'en', purchase_price: 0.1, updated_at: '2026-01-01T00:00:00Z' },
+    ]
+    sbState.cardsTable = [{ id: 'c1', user_id: USER }, { id: 'c2', user_id: USER }]
+
+    const result = await syncOwnedCards(USER)
+
+    const byId = Object.fromEntries(result.map(c => [c.id, c]))
+    expect(byId.c1).toMatchObject({ condition: 'lightly_played', language: 'de', purchase_price: 2 })
+    expect(idbState.meta.get(`cards_synced_at:${USER}`)).toBe(cursor)
+  })
+
+  it('sends no repair request when every cached row is complete', async () => {
+    idbState.meta.set(`cards_synced_at:${USER}`, '2026-03-01T00:00:00Z')
+    idbState.cards = [{ id: 'c1', user_id: USER, name: 'Forest', qty: 1, condition: null, language: 'en', purchase_price: 0 }]
+    sbState.ownedCardsView = [{ id: 'c1', user_id: USER, name: 'Forest', qty: 1, condition: null, language: 'en', purchase_price: 0, updated_at: '2026-01-01T00:00:00Z' }]
+    sbState.cardsTable = [{ id: 'c1', user_id: USER }]
+
+    await syncOwnedCards(USER)
+
+    // Only the incremental read touches the view; no repair round trip.
+    expect(requestLog.filter(r => r.table === 'owned_cards_view' && r.kind === 'rows')).toHaveLength(1)
   })
 })

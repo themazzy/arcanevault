@@ -22,6 +22,7 @@ import {
 } from './cardSearch'
 import { selectPreferredDeckPrinting } from './deckPrintingResolution'
 import { TYPE_GROUPS, classifyCardType } from './cardTypeGroup'
+import { createKeyedLookupCache } from './keyedLookupCache'
 
 const SF = 'https://api.scryfall.com'
 const EDHREC = 'https://json.edhrec.com'
@@ -509,6 +510,21 @@ export async function fetchRecommendationMetadataByNames(names) {
   // would throw away good rows they can use.
   if (!cards.length && failed) throw lastError
   return cards
+}
+
+// Same data as fetchRecommendationMetadataByNames, through a session cache keyed
+// by the exact requested name (the RPC matches case-sensitively). A deck edit
+// then asks the database only for names it has not seen, and concurrent callers
+// share one request per name. Oracle data changes weekly at most, so 6 hours.
+const recommendationMetadataCache = createKeyedLookupCache({
+  fetchMany: names => fetchRecommendationMetadataByNames(names),
+  keyOfRow: card => card?.requested_name || card?.name || null,
+})
+
+export function fetchRecommendationMetadataCached(names) {
+  return recommendationMetadataCache.lookup(
+    (names || []).map(name => String(name || '').trim()).filter(Boolean),
+  )
 }
 
 export async function fetchCardsByScryfallIds(ids) {

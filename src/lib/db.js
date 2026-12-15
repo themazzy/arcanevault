@@ -334,6 +334,25 @@ export async function putCards(cards) {
   ])
 }
 
+// Merge partial card projections into rows the cache already holds. A
+// placement read selects ~15 of owned_cards_view's columns; a whole-record put
+// would drop condition, language, purchase_price and the rest from the cached
+// row, and the cursor sync never rewrites a row whose updated_at is unchanged.
+// Ids the cache doesn't hold are skipped: a partial row must not become the
+// only copy, and syncOwnedCards fetches new cards in full anyway.
+export async function mergeCardsIfPresent(cards) {
+  if (!cards?.length) return
+  const db = await getDb()
+  const tx = db.transaction('cards', 'readwrite')
+  const writes = cards.map(async card => {
+    if (card?.id == null) return
+    const existing = await tx.store.get(card.id)
+    if (!existing) return
+    await tx.store.put({ ...existing, ...card })
+  })
+  await Promise.all([...writes, tx.done])
+}
+
 export async function deleteCard(id) {
   const db = await getDb()
   await db.delete('cards', id)
@@ -364,6 +383,21 @@ export async function putFolders(folders) {
     ...folders.map(f => tx.store.put(f)),
     tx.done,
   ])
+}
+
+// Same as mergeCardsIfPresent, but a folder the cache lacks is inserted:
+// every folders read selects the same handful of columns, so a missing row is
+// no worse off than one written by the regular folder sync.
+export async function mergeFolders(folders) {
+  if (!folders?.length) return
+  const db = await getDb()
+  const tx = db.transaction('folders', 'readwrite')
+  const writes = folders.map(async folder => {
+    if (folder?.id == null) return
+    const existing = await tx.store.get(folder.id)
+    await tx.store.put(existing ? { ...existing, ...folder } : folder)
+  })
+  await Promise.all([...writes, tx.done])
 }
 
 export async function deleteFolder(id) {

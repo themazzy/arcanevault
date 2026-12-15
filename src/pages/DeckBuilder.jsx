@@ -11,6 +11,7 @@ import {
   parseDeckMeta, serializeDeckMeta, getCardImageUri,
   fetchCardsByNames, fetchCardsByScryfallIds, getDeckBuilderCardMeta,
   fetchRecommendationMetadataByNames,
+  fetchRecommendationMetadataCached,
   fetchEdhrecCommander,
 } from '../lib/deckBuilderApi'
 import {
@@ -1242,7 +1243,9 @@ export default function DeckBuilderPage() {
     if (!deckNameSignature) { setDeckLegalitiesByName({}); setRpcCopyLimitsByName({}); return }
     let cancelled = false
     const names = deckNameSignature.split('|').filter(Boolean)
-    fetchRecommendationMetadataByNames(names)
+    // Cached per name: an edit asks the database only for names it hasn't
+    // seen this session, not the whole deck again.
+    fetchRecommendationMetadataCached(names)
       .then(cards => {
         if (cancelled) return
         const legMap = {}
@@ -3847,7 +3850,9 @@ export default function DeckBuilderPage() {
   // has completed, so the Build Assistant's bar moves inside a bulk add instead
   // of sitting still through the longest phase of the run. Optional: every
   // other caller passes nothing and is unaffected.
-  async function addCardsToDeckBulk(items, { onProgress = null } = {}) {
+  // ownedLookup: an Auto Build run's createOwnedPrintingCandidateSession, so
+  // its passes share one read of the user's placements instead of one each.
+  async function addCardsToDeckBulk(items, { onProgress = null, ownedLookup = null } = {}) {
     const step = n => { try { onProgress?.(n, ADD_UNITS) } catch { /* never let the bar break the run */ } }
     const list = toAutomaticDeckPrintingRequests(items)
     if (!list.length) return { added: 0, skipped: 0, skippedNames: [], rows: [] }
@@ -3914,7 +3919,9 @@ export default function DeckBuilderPage() {
     const resolvedByName = new Map()
     if (canonicalList.length) {
       const names = [...new Set(canonicalList.map(item => item.name).filter(Boolean))]
-      const ownedByName = await fetchRemoteOwnedPrintingCandidates(user.id, names)
+      const ownedByName = typeof ownedLookup === 'function'
+        ? await ownedLookup(names)
+        : await fetchRemoteOwnedPrintingCandidates(user.id, names)
       step(2)
       // The cheapest-to-buy printing, keyed the same way the loop below reads
       // it. One row per name now, so there is no alias index to rebuild — the

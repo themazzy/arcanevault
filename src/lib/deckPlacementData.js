@@ -6,10 +6,10 @@ import {
   getLocalFolders,
   deleteDeckAllocationsByCardIds,
   deleteFolderCardsByCardIds,
-  putCards,
+  mergeCardsIfPresent,
+  mergeFolders,
   putDeckAllocations,
   putFolderCards,
-  putFolders,
   replaceDeckAllocations,
   replaceLocalFolderCards,
 } from './db'
@@ -198,9 +198,14 @@ async function fetchDeckRows(userId, cardIds) {
 export async function refreshRemotePlacementSnapshot(userId, opts = {}) {
   if (!userId) return buildSnapshot({ userId })
 
+  // opts.folders reuses a folder list read earlier in the same run (an Auto
+  // Build pass); folders don't change while the run adds builder cards.
+  const reuseFolders = Array.isArray(opts.folders)
   const [cards, { data: folders, error: foldersErr }] = await Promise.all([
     fetchCards(userId, opts),
-    sb.from('folders').select('id,user_id,name,type,description').eq('user_id', userId),
+    reuseFolders
+      ? Promise.resolve({ data: opts.folders, error: null })
+      : sb.from('folders').select('id,user_id,name,type,description').eq('user_id', userId),
   ])
   if (foldersErr) throw foldersErr
 
@@ -212,8 +217,9 @@ export async function refreshRemotePlacementSnapshot(userId, opts = {}) {
     hasCardFilters && !cardIds.length ? Promise.resolve([]) : fetchDeckRows(userId, cardIds.length ? cardIds : null),
   ])
 
-  putFolders(folders || []).catch(() => {})
-  putCards(cards || []).catch(() => {})
+  // Merge, never replace: these are partial projections of the cached rows.
+  if (!reuseFolders) mergeFolders(folders || []).catch(() => {})
+  mergeCardsIfPresent(cards || []).catch(() => {})
   if (cardIds.length) {
     deleteFolderCardsByCardIds(cardIds)
       .then(() => putFolderCards(folderRows))
@@ -235,12 +241,13 @@ export async function refreshRemotePlacementSnapshot(userId, opts = {}) {
   })
 }
 
-export async function fetchRemoteOwnedPrintingCandidates(userId, names) {
+export async function fetchRemoteOwnedPrintingCandidates(userId, names, opts = {}) {
   const requestedNames = unique((names || []).map(name => String(name || '').trim()).filter(Boolean))
   const result = new Map(requestedNames.map(name => [normalizeName(name), []]))
   if (!userId || !requestedNames.length) return result
 
-  const snapshot = await refreshRemotePlacementSnapshot(userId, { names: requestedNames })
+  const snapshot = await refreshRemotePlacementSnapshot(userId, { names: requestedNames, folders: opts.folders })
+  opts.onFolders?.(snapshot.folders)
   for (const card of snapshot.cards || []) {
     const key = normalizeName(card.name)
     if (!result.has(key)) continue
@@ -251,6 +258,28 @@ export async function fetchRemoteOwnedPrintingCandidates(userId, names) {
     })
   }
   return result
+}
+
+// One Auto Build run calls the bulk add once per pass (fill, engine, combo),
+// and each call used to read owned rows, every folder and both placement tables
+// again. A run adds builder cards only, so what the user owns and where it sits
+// can't change under it: a session answers each name once and reads the folder
+// list once. Create one per run and drop it when the run ends.
+export function createOwnedPrintingCandidateSession(userId) {
+  const byName = new Map()
+  let folders = null
+  return async function lookup(names) {
+    const requestedNames = unique((names || []).map(name => String(name || '').trim()).filter(Boolean))
+    const missing = requestedNames.filter(name => !byName.has(normalizeName(name)))
+    if (missing.length) {
+      const fetched = await fetchRemoteOwnedPrintingCandidates(userId, missing, {
+        folders: folders || undefined,
+        onFolders: list => { if (!folders && Array.isArray(list)) folders = list },
+      })
+      for (const [key, candidates] of fetched) byName.set(key, candidates)
+    }
+    return new Map(requestedNames.map(name => [normalizeName(name), byName.get(normalizeName(name)) || []]))
+  }
 }
 
 export function buildDeckAllocationViewRows(snapshot, deckId) {
