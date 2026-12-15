@@ -22,7 +22,7 @@ import { BuilderIcon, CheckIcon, ChevronDownIcon, GridViewIcon, SearchIcon, Sort
 import BRAND_MARK from '../icons/DeckLoom_logo.png'
 import Markdown, { extractHeadings } from '../lib/miniMarkdown.jsx'
 import { DeckLikeButton, DeckComments } from '../components/community/DeckSocial'
-import { resolveBracketChoice, EDH_FORMAT_IDS, BRACKET_RULES_ID } from '../lib/commanderBracket'
+import { resolveBracketChoice, EDH_FORMAT_IDS, BRACKET_RULES_ID, analyzeBracket, getGameChangerNames, bracketEstimateNeedsWrite } from '../lib/commanderBracket'
 import DeckBracketPill from '../components/DeckBracketPill'
 import { setDeckBracketState, fetchDeckBracketStates } from '../lib/deckSync'
 import { logDeckChange } from '../lib/deckHistory'
@@ -532,6 +532,18 @@ export default function DeckViewPage() {
   // manual pick is a legacy marker: the owner sees it for review, nobody else.
   const bracketChoice = resolveBracketChoice(isOwner ? bracketState ?? null : null, deckMeta)
   const bracketLegacy = isOwner ? bracketChoice.legacy : null
+  const statsCards = useMemo(
+    () => normalizeDeckBuilderCards(cards.filter(card => normalizeBoard(card.board) === 'main'), sfMap),
+    [cards, sfMap],
+  )
+  // Computed here rather than inside DeckStats so the owner's choice can save
+  // the estimate it was shown. A linked collection deck is estimated from its
+  // builder half (the deck index does that), never from these allocations.
+  const bracketAnalysis = useMemo(
+    () => (isBracketFormat && statsCards.length ? analyzeBracket({ cards: statsCards, gameChangerNames: getGameChangerNames() }) : null),
+    [isBracketFormat, statsCards],
+  )
+  const estimatesFromThisList = !(deck?.type === 'deck' && deckMeta?.linked_builder_id)
 
   // Owner picks a bracket (n) or returns to Auto (null) from Stats. Saved the
   // same way as in the builder, so both halves of a linked pair follow.
@@ -541,6 +553,13 @@ export default function DeckViewPage() {
     setBracketSaving(true)
     setBracketState(prev => ({ ...(prev || {}), declared: n, legacy_reviewed_at: prev?.legacy_reviewed_at ?? (prev?.legacy_bracket != null ? new Date().toISOString() : null) }))
     try {
+      // A deck nobody has estimated under the current rules yet has no stored
+      // estimate, and Auto mirrors the stored estimate: save the one the owner
+      // is looking at first, or "Keep the estimate" would leave no bracket.
+      if (bracketAnalysis && estimatesFromThisList
+        && bracketEstimateNeedsWrite(previousState ?? null, deckMeta, bracketAnalysis.bracket)) {
+        await setDeckBracketState(id, 'estimate', bracketAnalysis.bracket, BRACKET_RULES_ID)
+      }
       const result = await setDeckBracketState(id, n == null ? 'auto' : 'declare', n, BRACKET_RULES_ID)
       if (result?.state) setBracketState(result.state)
       if (result?.deck_meta) setDeckMeta(result.deck_meta)
@@ -552,7 +571,7 @@ export default function DeckViewPage() {
     } finally {
       setBracketSaving(false)
     }
-  }, [isOwner, bracketSaving, bracketState, id, user?.id, showToast])
+  }, [isOwner, bracketSaving, bracketState, bracketAnalysis, estimatesFromThisList, deckMeta, id, user?.id, showToast])
   const totalCards = useMemo(() => cards.filter(c => normalizeBoard(c.board) === 'main').reduce((s, c) => s + c.qty, 0), [cards])
   const allCardsTotal = useMemo(() => cards.reduce((s, c) => s + c.qty, 0), [cards])
   const attractionCount = useMemo(() => cards.filter(c => normalizeBoard(c.board) === 'attraction').reduce((s, c) => s + c.qty, 0), [cards])
@@ -1151,8 +1170,9 @@ export default function DeckViewPage() {
             <div>
               <div className={styles.sectionLabel}>Stats</div>
               <DeckStats
-                cards={normalizeDeckBuilderCards(cards.filter(card => normalizeBoard(card.board) === 'main'), sfMap)}
+                cards={statsCards}
                 showBracket={isBracketFormat}
+                bracketAnalysis={bracketAnalysis}
                 bracketOverride={bracketChoice.declared}
                 bracketLegacy={bracketLegacy}
                 onBracketOverride={isOwner && bracketState !== undefined ? handleBracketChoice : undefined}
