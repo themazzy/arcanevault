@@ -189,16 +189,77 @@ export function pickCheapestEnglish(candidates, langById) {
 // organisational containers and never hold cards. Returns the Set of cards.id
 // values with at least one binder placement; callers pre-filter
 // analyzeBuildPlan's ownedCards with it.
-export function binderPlacedCardIds(folders, folderCards) {
-  const binderIds = new Set()
-  for (const f of folders || []) {
-    if (f?.type === 'binder' && f.id && !isGroupFolder(f)) binderIds.add(f.id)
-  }
+//
+// `skipIds` are binders the player chose to keep out of building (a trade
+// binder, cards set aside to sell); copies there count as owned elsewhere.
+export function binderPlacedCardIds(folders, folderCards, skipIds = null) {
+  const binderIds = usableBinderIds(folders, skipIds)
   const out = new Set()
   for (const fc of folderCards || []) {
     if (fc?.card_id && binderIds.has(fc.folder_id) && (fc.qty ?? 1) > 0) out.add(fc.card_id)
   }
   return out
+}
+
+function usableBinderIds(folders, skipIds) {
+  const ids = new Set()
+  for (const f of folders || []) {
+    if (f?.type === 'binder' && f.id && !isGroupFolder(f) && !skipIds?.has?.(f.id)) ids.add(f.id)
+  }
+  return ids
+}
+
+// Copies per card name, split into `free` (placed in a usable binder, so a
+// build may take them) and `other` (owned, but allocated to a collection deck
+// or sitting in a skipped binder). Counted per copy from the placement
+// quantities, never per name, so three needed basics with one free copy read
+// as one free and two missing.
+//
+// `extraFree` are placements that count as free for THIS deck only: the
+// allocations of its own linked collection deck, which already hold the cards.
+// With no folder data (a failed local read) every owned copy is free, the same
+// fallback the owned pool uses.
+// Returns Map<nameKey, { free, other }>, each name under every match key
+// (cardNameMatchKeys), so a double-faced card is found by its front face too.
+export function binderStockByName({ owned = [], folders = null, folderCards = null, skipIds = null, extraFree = [] } = {}) {
+  const known = !!folders && !!folderCards
+  const binderIds = usableBinderIds(folders, skipIds)
+  const freeById = new Map()
+  if (known) {
+    for (const fc of folderCards) {
+      if (!fc?.card_id || !binderIds.has(fc.folder_id)) continue
+      freeById.set(fc.card_id, (freeById.get(fc.card_id) || 0) + Math.max(0, fc.qty ?? 1))
+    }
+  }
+  const extraById = new Map()
+  for (const a of extraFree || []) {
+    if (a?.card_id) extraById.set(a.card_id, (extraById.get(a.card_id) || 0) + Math.max(0, a.qty ?? 1))
+  }
+  const stock = new Map()
+  for (const c of owned || []) {
+    if (!c?.name) continue
+    const total = Math.max(0, c.qty ?? 1)
+    let free = known ? Math.min(total, freeById.get(c.id) || 0) : total
+    free += Math.min(total - free, extraById.get(c.id) || 0)
+    const other = total - free
+    for (const k of cardNameMatchKeys(c.name)) {
+      const s = stock.get(k) || { free: 0, other: 0 }
+      s.free += free
+      s.other += other
+      stock.set(k, s)
+    }
+  }
+  return stock
+}
+
+// Whether a card costing `cost` still fits a total spending limit once
+// `spent` is already committed. A card you have free costs 0. An unpriced card
+// (cost null/undefined) never fits a limit: the cap is hard, so a card we
+// can't price is left out rather than assumed cheap. `limit` null = no limit.
+export function fitsSpendLimit(limit, spent, cost) {
+  if (limit == null) return true
+  if (cost == null || !Number.isFinite(cost)) return false
+  return (spent || 0) + cost <= limit + 1e-9
 }
 
 // ── Commander deck template ───────────────────────────────────────────────────
@@ -727,6 +788,7 @@ export function describeAutoFillShortfall({
   isOverBudget = () => false,
   isOverBracket = () => false,
   budgetLabel = null,               // e.g. "≤ €5" — omitted when no cap is set
+  budgetPhrase = null,              // the whole budget phrase, overriding budgetLabel's "your ≤ €5 per-card budget"
   bracketLabel = null,              // e.g. "Bracket 2"
 } = {}) {
   const seen = new Set()
@@ -758,7 +820,7 @@ export function describeAutoFillShortfall({
       : 'We have no recommendation data for this commander yet.'
   } else if (filtered > 0) {
     const gates = [
-      byBudget > 0 && budgetLabel && `your ${budgetLabel} per-card budget`,
+      byBudget > 0 && (budgetPhrase || (budgetLabel && `your ${budgetLabel} per-card budget`)),
       byBracket > 0 && bracketLabel && `the ${bracketLabel} limit`,
     ].filter(Boolean)
     const by = gates.length ? gates.join(' and ') : 'your filters'
@@ -1151,31 +1213,50 @@ export function planAutoFill({
 }
 
 // ── Buy the gap ───────────────────────────────────────────────────────────────
-// Deck cards not available in the user's binders, merged by name (a deck can
-// hold several printings of one name). Basics are skipped — they're auto-added
-// on finish and buying them is noise. Split into `toBuy` (not owned anywhere)
-// and `elsewhere` (owned, but every copy is allocated to another deck — moving
-// it is an alternative to buying). Both sorted by name.
-export function buildBuyList(deckCards, availableNameKeys, elsewhereNameKeys) {
+// Every copy the deck holds, sorted into three piles: `free` (in a usable
+// binder), `elsewhere` (owned but allocated to another deck or in a skipped
+// binder — moving it is an alternative to buying) and `missing` (not owned).
+// Counted per copy and per name (a deck can hold several printings of one
+// name), basics included: a deck that wants 12 Forests with 4 in your binders
+// reads as 4 free and 8 to get.
+// `stock` is binderStockByName's map. Returns
+//   rows      [{ name, need, free, elsewhere, missing, basic }] by name
+//   toBuy     nonbasic [{ name, qty }] with qty = copies missing
+//   elsewhere nonbasic [{ name, qty }] with qty = copies owned elsewhere
+//   basics    the basic-land rows (kept out of toBuy so the copied buy list and
+//             TCGplayer link stay about real purchases)
+//   totals    { need, free, elsewhere, missing } over every copy, basics included
+export function buildBuyList(deckCards, stock) {
   const byName = new Map()
   for (const dc of deckCards || []) {
     const name = dc?.name
-    if (!name || isBasicLandName(name)) continue
+    if (!name) continue
     const keys = cardNameMatchKeys(name)
-    if (keys.some(k => availableNameKeys?.has?.(k))) continue
     const key = keys[0]
     const prev = byName.get(key)
-    if (prev) { prev.qty += dc.qty || 1; continue }
-    byName.set(key, {
-      name,
-      qty: dc.qty || 1,
-      elsewhere: keys.some(k => elsewhereNameKeys?.has?.(k)),
-    })
+    if (prev) { prev.need += dc.qty || 1; continue }
+    byName.set(key, { name, keys, need: dc.qty || 1 })
   }
-  const all = [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
+  const rows = []
+  const totals = { need: 0, free: 0, elsewhere: 0, missing: 0 }
+  for (const { name, keys, need } of byName.values()) {
+    const s = keys.map(k => stock?.get?.(k)).find(Boolean) || { free: 0, other: 0 }
+    const free = Math.min(need, s.free)
+    const elsewhere = Math.min(need - free, s.other)
+    const missing = need - free - elsewhere
+    rows.push({ name, need, free, elsewhere, missing, basic: isBasicLandName(name) })
+    totals.need += need
+    totals.free += free
+    totals.elsewhere += elsewhere
+    totals.missing += missing
+  }
+  rows.sort((a, b) => a.name.localeCompare(b.name))
   return {
-    toBuy: all.filter(m => !m.elsewhere),
-    elsewhere: all.filter(m => m.elsewhere),
+    rows,
+    toBuy: rows.filter(r => !r.basic && r.missing > 0).map(r => ({ name: r.name, qty: r.missing })),
+    elsewhere: rows.filter(r => !r.basic && r.elsewhere > 0).map(r => ({ name: r.name, qty: r.elsewhere })),
+    basics: rows.filter(r => r.basic),
+    totals,
   }
 }
 

@@ -7516,6 +7516,7 @@ export default function DeckBuilderPage() {
           rulebreakers={rulebreakers}
           declaredBracket={bracketChoice.declared}
           initialTune={assistantTune}
+          linkedDeckId={getAllocationDeckId()}
           onSaveTunedCopy={isCollectionDeck ? undefined : handleSaveTunedCopy}
           onApplyTune={isCollectionDeck ? undefined : handleApplyTune}
           onAddCard={addCardToDeck}

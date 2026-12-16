@@ -60,12 +60,17 @@ const SOURCES = [
  * @param {string|null} props.blockedReason why the deck can't be tuned yet (incomplete or oversized)
  * @param {boolean} props.embedded render as the dialog's own content (Tune on a shared deck) instead of an overlay over the assistant
  * @param {string|null} props.ownerLabel whose deck this is, when it isn't the viewer's
+ * @param {number|null} [props.spendLimit] most the unowned incoming cards may cost together; null = no limit
+ * @param {Function} [props.candidatePrice] (candidate) => price of one copy, null/undefined when unknown
+ * @param {boolean} [props.pricing] prices are still being looked up, so the limit may hold back more than it will
+ * @param {import('react').ReactNode} [props.extraControls] the assistant's own spending and binder menus
  */
 export default function TuneDeckPanel({
   estimate, declared = null, combosChecked, combosLoading = false, onCheckCombos,
   inputs, source, onSourceChange, estimateFor, priceLabelFor, costOf, formatCost,
   verifyCombos, onSave, onApply = null, onClose, unofficial = false, blockedReason = null,
   embedded = false, ownerLabel = null,
+  spendLimit = null, candidatePrice = null, pricing = false, extraControls = null,
 }) {
   // A stay is judged against the bracket the owner plays (declared, else the
   // estimate); a move starts from what the cards measure, so "move down to my
@@ -104,9 +109,11 @@ export default function TuneDeckPanel({
       maxSwaps,
       keepIds,
       rejected,
+      spendLimit,
+      priceOf: candidatePrice || (() => null),
       ...inputs,
     })
-  }, [inputs, goal, current, effectiveTarget, focus, maxSwaps, keepIds, rejected])
+  }, [inputs, goal, current, effectiveTarget, focus, maxSwaps, keepIds, rejected, spendLimit, candidatePrice])
 
   const after = useMemo(() => (plan?.swaps?.length ? estimateFor(plan.swaps) : null), [plan, estimateFor])
   const cost = useMemo(() => (plan?.swaps?.length ? costOf(plan.swaps) : 0), [plan, costOf])
@@ -285,6 +292,12 @@ export default function TuneDeckPanel({
               ))}
             </div>
           </div>
+          {extraControls && (
+            <div className={styles.section}>
+              <div className={styles.label}>Spending and binders</div>
+              <div className={styles.toggles}>{extraControls}</div>
+            </div>
+          )}
         </div>
 
         {!inputs ? (
@@ -303,6 +316,7 @@ export default function TuneDeckPanel({
               <span>
                 {cost > 0 ? `${formatCost(cost)} to buy` : unpriced ? 'To buy' : 'Nothing to buy'}
                 {unpriced > 0 ? ` (${unpriced} without a price)` : ''}
+                {spendLimit != null && spendLimit > 0 ? ` of ${formatCost(spendLimit)}` : ''}
               </span>
             </div>
             {goal === TUNE_GOALS.DOWN && effectiveTarget === 1 && (
@@ -312,6 +326,9 @@ export default function TuneDeckPanel({
               <div className={styles.note}>
                 This changes the estimate from {estimate} to {after.bracket}. Your declared bracket stays as it is; review it after saving.
               </div>
+            )}
+            {spendLimit != null && pricing && (
+              <div className={styles.note}>Checking prices, so the spending limit may still let in more cards{'…'}</div>
             )}
             {plan.message && <div className={`${styles.note} ${plan.status === 'ready' ? '' : styles.warn}`}>{plan.message}</div>}
 

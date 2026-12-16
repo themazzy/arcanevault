@@ -145,6 +145,17 @@ describe('TuneDeckPanel', () => {
     expect(screen.queryByRole('button', { name: 'Apply to this deck' })).toBeNull()
   })
 
+  it('a spending limit skips an unowned card that is over it, and shows the extra controls', async () => {
+    const user = userEvent.setup()
+    setup({ spendLimit: 5, candidatePrice: () => 12, extraControls: <span>Spend menu</span> })
+    const dialog = screen.getByRole('dialog', { name: 'Tune deck' })
+    expect(within(dialog).getByText('Spend menu')).toBeTruthy()
+    // Watery Grave is owned (free); rejecting it leaves only an unowned land over the limit.
+    await user.click(within(dialog).getByRole('button', { name: /Try another/ }))
+    expect(within(dialog).queryByText('Drowned Catacomb')).toBeNull()
+    expect(within(dialog).getByText('Island')).toBeTruthy()
+  })
+
   it('explains why an incomplete deck cannot be tuned', () => {
     setup({ blockedReason: 'Tune works on a complete deck of 100 cards; this one has 97.', inputs: null })
     expect(screen.getByText(/complete deck of 100 cards/)).toBeTruthy()
