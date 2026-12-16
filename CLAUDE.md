@@ -143,10 +143,13 @@ recorded versions and the missing ones recovered verbatim from `schema_migration
   MCP or `supabase db push`, read the version back (`list_migrations`) and rename the file before
   committing. If Jan runs it in the SQL Editor, the `schema_migrations` insert must use the file's
   version.
-- A local file with no production row is a **pending** migration to the integration. If *Deploy
-  to production* is ever on in its settings, a push to `main` applies it, and also deploys the
-  Edge Functions declared in `supabase/config.toml`. One-off data repairs therefore live in
-  `supabase/data-repairs/`, not in `migrations/`.
+- **Deploy to production is on** (Jan kept it on, 2026-12-16). A local file with no production
+  row is a **pending** migration, and the next push to `main` applies it — irreversibly, with no
+  CI gate. **Never commit a migration file to `main` before Jan has approved applying it.** Every
+  push also redeploys the Edge Functions declared in `supabase/config.toml` (stripe-create-checkout,
+  stripe-webhook, admin-update-user-settings, send-push) from the repo, so those ship with a push;
+  the other functions still deploy by hand. One-off data repairs live in `supabase/data-repairs/`,
+  not in `migrations/`, so they are never re-run.
 - `npm run check:migrations` is the same comparison run locally.
 
 ### Search engines — public pages are prerendered, because Pages 404s everything else
