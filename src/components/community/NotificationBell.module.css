@@ -44,20 +44,15 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 340px;
-  max-width: 86vw;
-  max-height: 440px;
+  width: min(420px, 85vw);
+  max-height: min(610px, calc(100dvh - var(--nav-h) - 24px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
   z-index: 400;
-  animation: bellPanelIn 0.15s cubic-bezier(0.2, 0, 0, 1);
 }
-/* On phones the bell sits ~60px from the right edge, so a 340px panel
-   anchored right:0 runs off the left side of the screen. Pin it full-width
-   under the header pill instead. The pill's backdrop-filter makes it the
-   containing block for fixed descendants, so these offsets resolve against
-   the pill (54px tall): top 64px = 10px gap below it. */
+
+/* The header's backdrop filter anchors fixed descendants on phones. */
 @media (max-width: 640px) {
   .dropdown {
     position: fixed;
@@ -65,182 +60,90 @@
     left: 10px;
     right: 10px;
     width: auto;
-    max-width: none;
-    max-height: calc(100dvh - var(--nav-h) - 24px);
   }
 }
 
+.head, .actions, .row, .meta {
+  display: flex;
+  align-items: center;
+}
 .head {
-  composes: labelLg from '../../styles/typography.module.css';
   flex: none;
-  padding: 12px 14px;
-  color: var(--text-faint);
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding: 6px 6px 10px 12px;
   border-bottom: 1px solid var(--s-border);
 }
-
-.empty {
-  padding: 26px 18px;
-  color: var(--text-faint);
-  font-size: var(--font-sm);
-  text-align: center;
-  line-height: 1.55;
-}
-
-/* The list scrolls; the header and footer stay put. */
-.list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  list-style: none;
+.head h2 {
   margin: 0;
-  padding: 5px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-/* The row holds the main button and the dismiss control side by side — a
-   button cannot nest inside a button, which is why the row is not one. */
-.row {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
-  animation: bellRowIn 0.22s cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-/* Collapses to nothing before the row is removed from state, so the list
-   settles instead of snapping shut. Timing matches LEAVE_MS in the component. */
-.rowLeaving {
-  animation: bellRowOut 0.16s ease-in forwards;
-  pointer-events: none;
-}
-
-.dismiss {
-  flex: none;
-  width: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text-faint);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.12s, color 0.12s, background 0.12s;
-}
-.row:hover .dismiss,
-.dismiss:focus-visible { opacity: 1; }
-.dismiss:hover {
-  color: var(--red-bright);
-  background: var(--s2);
-}
-.dismiss:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: -2px;
-}
-
-/* Touch has no hover, so the control would be unreachable if it stayed hidden.
-   Width, not hover, per the no-geometry-in-interaction-queries rule. */
-@media (max-width: 900px) {
-  .dismiss { opacity: 1; }
-}
-
-.item {
-  composes: row from '../DropdownMenu.module.css';
-  flex: 1;
-  align-items: flex-start;
-  padding: 10px 11px;
-}
-
-/* Unread carries a gold rail rather than a wash: the tint alone was almost
-   invisible on the light themes, and a rail survives both. */
-.itemUnread {
-  background: var(--s1);
-  box-shadow: inset 2px 0 0 var(--gold-dim, var(--gold));
-}
-
-.text {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--font-sm);
-  line-height: 1.45;
+  font: 600 1rem/2.25 var(--font-sans);
+  letter-spacing: normal;
   color: var(--text);
 }
-.text strong { font-weight: 600; }
-.deck { color: var(--gold); }
 
-/* Milestone and announcement rows lead with their own emoji rather than an
-   actor name — these are content, not UI chrome (DESIGN.md §9). */
-.milestoneIcon { margin-right: 6px; }
-
-.time {
-  flex: 0 0 auto;
-  font-size: var(--font-xs);
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
-  padding-top: 1px;
-}
-
-/* A release note or a price move needs a sentence, where a like is a phrase. */
-.announcementBody {
-  display: block;
-  margin-top: 3px;
-  color: var(--text-dim);
-  font-size: var(--font-xs);
-  line-height: 1.45;
-}
-
-.footer {
-  flex: none;
-  padding: 8px;
-  border-top: 1px solid var(--s-border);
-}
-
-.clear {
-  width: 100%;
-  height: var(--control-height);
-  padding: 0 var(--control-padding-x);
-  border: 1px solid var(--s-border2);
-  border-radius: var(--radius-sm);
+.actions button, .dismiss, .item {
   background: none;
+  border: none;
+  border-radius: var(--radius-sm);
   color: var(--text-dim);
-  font-size: var(--control-font-size);
-  letter-spacing: var(--control-letter-spacing);
-  text-transform: uppercase;
+  font: inherit;
+  letter-spacing: normal;
+  text-transform: none;
   cursor: pointer;
-  transition: color 0.12s, border-color 0.12s, background 0.12s;
 }
-.clear:hover {
-  color: var(--red-bright);
-  border-color: var(--red-bright);
+.actions button {
+  min-height: 36px;
+  padding: 0 8px;
+  font-size: .8125rem;
 }
-.clear:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 2px;
-}
-.clear:disabled { opacity: 0.6; cursor: default; }
+.actions .armed, .error { color: var(--red-bright); }
+.actions button:hover, .dismiss:hover { background: var(--menu-tint); }
+.dropdown button:focus-visible { outline: 2px solid var(--menu-accent); outline-offset: -2px; }
+.dropdown button:disabled { opacity: .55; cursor: wait; }
+.empty { padding: 36px 12px; color: var(--text-dim); text-align: center; }
+.error { padding: 12px; }
 
-/* Armed state of the two-step confirm — the button already says what the next
-   tap does, and this makes it look like it means it. */
-.clearArmed {
-  color: var(--red-bright);
-  border-color: var(--red-bright);
-  background: var(--s2);
+.list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.list ul { margin: 0; padding: 0; list-style: none; }
+.day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 16px 12px 4px;
+  font: 600 .8125rem/1.5 var(--font-sans);
+  color: var(--text);
+  letter-spacing: normal;
+  text-transform: none;
 }
+.day::after { content: ''; flex: 1; height: 1px; background: var(--s-border); }
 
-@keyframes bellPanelIn {
-  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
-  to   { opacity: 1; transform: translateY(0)    scale(1);    }
+.row { align-items: flex-start; border-radius: var(--radius-sm); }
+.row:hover { background: var(--s1); }
+.item {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 0 14px 12px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-
-@keyframes bellRowIn {
-  from { opacity: 0; transform: translateY(-4px); }
-  to   { opacity: 1; transform: translateY(0);    }
+.meta {
+  gap: 7px;
+  color: var(--text-dim);
+  font-size: .765625rem;
 }
-
-@keyframes bellRowOut {
-  from { opacity: 1; max-height: 90px; transform: translateX(0); }
-  to   { opacity: 0; max-height: 0;    transform: translateX(12px); }
+.meta time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--menu-accent); }
+.item strong { display: block; margin-top: 3px; font-weight: 600; color: var(--text); }
+.body { display: block; margin-top: 3px; line-height: 1.55; }
+.dismiss {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  color: var(--text-faint);
 }
+.dismiss:hover { color: var(--text); }

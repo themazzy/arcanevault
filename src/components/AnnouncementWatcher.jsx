@@ -1,14 +1,13 @@
 import { useEffect } from 'react'
 import { useAuth } from './Auth'
-import { pendingAnnouncements } from '../lib/announcements'
+import { ANNOUNCEMENTS, pendingAnnouncements } from '../lib/announcements'
 import { fetchRecordedKeys, recordAnnouncementNotifications } from '../lib/community'
 
 /**
  * Records release announcements into the notification bell, once per account.
  *
- * Mounted beside MilestoneWatcher and built the same way: the client writes its
- * own rows, and the UNIQUE (user_id, milestone_id) index makes it idempotent,
- * so there is no fan-out job and no service-role broadcast.
+ * Broadcasts are delivered centrally after deployment. Skip the lookup
+ * entirely when there are no client-delivered releases.
  *
  * Failures are swallowed. An announcement is the least important thing on
  * screen, and a user who is offline or whose insert races another tab should
@@ -18,7 +17,7 @@ export default function AnnouncementWatcher() {
   const { user } = useAuth() ?? {}
 
   useEffect(() => {
-    if (!user?.id) return undefined
+    if (!user?.id || !ANNOUNCEMENTS.some(a => !a.broadcast)) return undefined
     let cancelled = false
 
     // Deferred so it never competes with the first paint; announcements are the

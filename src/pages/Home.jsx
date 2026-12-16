@@ -1464,6 +1464,14 @@ const CL_CACHE_TTL = 60 * 60 * 1000 // 1 hour
 
 const CHANGELOG_DEFAULT = [
   {
+    version: 'December 16, 2026',
+    label: 'Commander',
+    updates: [
+      '<strong>Commander Brackets</strong> now use the December rules. See how Game Changers, fast mana and two-card combos affect your estimate. If you picked a bracket under the old rules, review it in the builder or leave it on Auto.',
+      '<strong>Tune Up</strong> helps you adjust a finished deck. Open a Commander deck in <a href="/builder">Deck Builder</a> and choose <strong>Tune Deck</strong>. Set a budget, compare suggested swaps side by side and save your picks as a private copy. Your original deck stays intact.',
+    ],
+  },
+  {
     version: 'July 11, 2026',
     label: 'New',
     updates: [
@@ -1479,12 +1487,12 @@ async function fetchChangelog() {
   try {
     const raw = localStorage.getItem(CL_CACHE_KEY)
     if (raw) {
-      const { ts, data } = JSON.parse(raw)
-      if (Date.now() - ts < CL_CACHE_TTL) return data
+      const { ts, data, release } = JSON.parse(raw)
+      if (release === CHANGELOG_DEFAULT[0].version && Date.now() - ts < CL_CACHE_TTL) return data
     }
     const { data, error } = await sb.from('app_config').select('value').eq('key', 'changelog').maybeSingle()
     if (error || !data?.value?.length) return CHANGELOG_DEFAULT
-    localStorage.setItem(CL_CACHE_KEY, JSON.stringify({ ts: Date.now(), data: data.value }))
+    localStorage.setItem(CL_CACHE_KEY, JSON.stringify({ ts: Date.now(), data: data.value, release: CHANGELOG_DEFAULT[0].version }))
     return data.value
   } catch {
     return CHANGELOG_DEFAULT

@@ -141,10 +141,8 @@ export async function deleteNotification(userId, id) {
  * user_id filter is needed here — but one is passed anyway so a misconfigured
  * policy cannot turn this into a global wipe.
  *
- * Milestone and announcement rows are deleted too, and both watchers will
- * happily write them again on the next load: the dedupe index is the only
- * memory either of them has. That is the right trade for a "clear" button —
- * the alternative is a tombstone table to remember what was dismissed.
+ * The database keeps a separate delivery key for each milestone and
+ * announcement, so even older clients can safely delete their inbox rows.
  */
 export async function clearNotifications(userId, { before = null } = {}) {
   if (!userId) return 0

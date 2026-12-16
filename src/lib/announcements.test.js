@@ -93,10 +93,11 @@ describe('pendingAnnouncements', () => {
     expect(pendingAnnouncements(seen, before, now, FIXTURE).map(a => a.id)).toEqual(['announce:fixture'])
   })
 
-  it('returns nothing while the shipped list is empty', () => {
-    // The real call site passes no list. An empty ANNOUNCEMENTS must be a quiet
-    // no-op, not an error, or AnnouncementWatcher throws on every session.
-    expect(pendingAnnouncements(new Set(), before, now)).toEqual([])
+  it('leaves broadcast delivery to the server even after the inbox was cleared', () => {
+    const release = ANNOUNCEMENT_BY_ID.get('announce:commander-brackets-tune-up')
+    expect(release.href).toBe('/builder')
+    expect(pendingAnnouncements([], before, new Date('2027-01-01'), [release])).toEqual([])
+    expect(pendingAnnouncements([], before, now, [])).toEqual([])
   })
 })
 

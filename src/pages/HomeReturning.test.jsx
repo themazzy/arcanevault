@@ -14,6 +14,14 @@ describe('returning Home changelog', () => {
   beforeEach(() => localStorage.clear())
   afterEach(() => cleanup())
 
+  it('includes both Commander updates when the live changelog is unavailable', () => {
+    render(<ChangelogPanel />)
+    fireEvent.click(screen.getByRole('button', { name: /what's new/i }))
+    expect(screen.getByText('Commander Brackets')).toBeTruthy()
+    expect(screen.getByText('Tune Up')).toBeTruthy()
+    expect(screen.getByText('Tune Deck')).toBeTruthy()
+  })
+
   it('starts collapsed to keep the dashboard scannable', () => {
     render(<ChangelogPanel entries={entries} />)
 

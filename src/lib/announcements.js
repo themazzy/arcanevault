@@ -1,37 +1,19 @@
 /**
- * Release announcements shown in the notification bell.
- *
- * "What's New" on Home is a collapsed panel, so a feature can ship and never be
- * noticed. The bell is where people already look for "something happened".
- *
- * Each entry is recorded once per account, deduped by the existing
- * UNIQUE (user_id, milestone_id) index — no fan-out job and no service-role
- * broadcast, exactly how milestones already work. Ids carry an `announce:`
- * prefix so they can never collide with a milestone id.
- *
- * `since` stops an announcement reaching accounts created after the feature
- * already existed: telling a brand-new user that something is "new" when it was
- * there before they signed up is noise, and their first session is the worst
- * moment to spend a notification on it.
- *
- * Keep this list short. Every entry is an interruption, so it earns its place
- * only if a user would want to go and look at the thing.
+ * The bell looks up release copy by a stable key. A broadcast is inserted
+ * once for all current accounts after deployment. Other releases are
+ * delivered by AnnouncementWatcher on sign-in, gated by the release date.
+ * Both paths share the database's per-account delivery history.
  */
-/**
- * Currently empty, and that is a valid state — not a list waiting to be filled.
- *
- * The one entry it held announced the 60-day price history chart, removed on
- * 2026-09-18 along with the feature (card_price_history cost 142 MB of a 500 MB
- * database). An announcement for something that no longer exists is worse than
- * no announcement: the bell would send people to a Prices tab with nothing on
- * it. The five rows already delivered were deleted with it.
- *
- * Lesson for the next entry: an announcement outlives the release it describes,
- * because it is recorded per account. Withdrawing a feature means withdrawing
- * its announcement here AND deleting the delivered `notifications` rows, or the
- * bell renders a contentless "What's new" that navigates nowhere.
- */
-export const ANNOUNCEMENTS = []
+export const ANNOUNCEMENTS = [
+  {
+    id: 'announce:commander-brackets-tune-up',
+    since: '2026-12-16',
+    broadcast: true,
+    title: 'Commander Brackets and Tune Up',
+    body: 'Check your deck’s estimate under the December bracket rules. Open a Commander deck and choose Tune Deck to compare swaps for your target bracket and budget.',
+    href: '/builder',
+  },
+]
 
 export const ANNOUNCEMENT_BY_ID = new Map(ANNOUNCEMENTS.map(a => [a.id, a]))
 
@@ -68,7 +50,7 @@ export function pendingAnnouncements(existingIds, accountCreatedAt, now = new Da
   const created = accountCreatedAt ? Date.parse(accountCreatedAt) : null
 
   return list.filter(a => {
-    if (seen.has(a.id)) return false
+    if (a.broadcast || seen.has(a.id)) return false
     const releasedAt = Date.parse(`${a.since}T00:00:00Z`)
     // Not yet released — lets an entry be merged ahead of its ship date.
     if (Number.isFinite(releasedAt) && releasedAt > now.getTime()) return false
