@@ -11,7 +11,7 @@ import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
 import { useToast } from '../components/ToastContext'
-import { EmptyState, LibraryEmptyState, SectionHeader, Modal, ConfirmModal, ResponsiveHeaderActions, DropdownMenu, Button, SearchInput, Select } from '../components/UI'
+import { EmptyState, LibraryEmptyState, SectionHeader, Modal, ConfirmModal, ResponsiveHeaderActions, DropdownMenu, DropdownTrigger, Button, SearchInput, Select } from '../components/UI'
 import { BrowserSkeleton, TileGridSkeleton, ValueSkeleton } from '../components/Skeletons'
 import { CardDetail, FilterBar, BulkActionBar, EMPTY_FILTERS } from '../components/CardComponents'
 import { useLongPress } from '../hooks/useLongPress'
@@ -83,17 +83,8 @@ function SortDropdown({ value, onChange, options, compact = false }) {
       wrapClassName={styles.sortDropdown}
       portal
       trigger={({ open, toggle }) => (
-        <button className={styles.sortDropdownBtn} onClick={toggle} aria-expanded={open}>
-          <SortIcon size={14} />
-          <span>{compact ? 'Sort' : (current?.[1] || value)}</span>
-          <span className={styles.sortArrowWrap} aria-hidden="true">
-            <svg className={`${styles.sortArrow} ${open ? styles.sortArrowOpen : ''}`}
-              width="10" height="10" viewBox="0 0 10 10" fill="none"
-              stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="2,3 5,7 8,3" />
-            </svg>
-          </span>
-        </button>
+        <DropdownTrigger className={styles.sortDropdownBtn} open={open} toggle={toggle}
+          icon={SortIcon} label="Sort" value={compact ? null : current?.[1] || value} />
       )}
     />
   )
@@ -631,10 +622,8 @@ function ListBrowser({ folder = null, folders = [], title = '', onBack, onDelete
               <DropdownMenu
                 title="Wishlist actions"
                 portal
-                trigger={({ toggle }) => (
-                  <Button variant="secondary" size="sm" onClick={toggle} aria-label="More wishlist actions">
-                    <SettingsIcon size={12} /> More
-                  </Button>
+                trigger={({ open, toggle }) => (
+                  <DropdownTrigger open={open} toggle={toggle} icon={SettingsIcon} label="More" aria-label="More wishlist actions" />
                 )}
               >
                 {({ close }) => (
@@ -1592,10 +1581,8 @@ export default function ListsPage() {
                 <DropdownMenu
                   title="Wishlist Actions"
                   portal
-                  trigger={({ toggle }) => (
-                    <Button variant="ghost" size="sm" onClick={toggle} title="More actions" aria-label="More wishlist actions">
-                      <SettingsIcon size={14} /> <span>More</span>
-                    </Button>
+                  trigger={({ open, toggle }) => (
+                    <DropdownTrigger open={open} toggle={toggle} icon={SettingsIcon} label="More" title="More actions" aria-label="More wishlist actions" />
                   )}
                 >
                   {({ close }) => (

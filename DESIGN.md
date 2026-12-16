@@ -221,10 +221,11 @@ Use `repeat(auto-fit, minmax(150px, 1fr))` for flow rather than breakpoints.
 
 ### Choosing a dropdown
 
-Import `DropdownMenu`, `DropdownPanel` and `Select` from `components/UI`. Their panels use the fantasy deck's spacing, selection highlight and scrollbar with the current theme's surface, text and accent colors.
+Import `DropdownMenu`, `DropdownTrigger`, `DropdownPanel` and `Select` from `components/UI`. Their panels use the fantasy deck's spacing, selection highlight and scrollbar with the current theme's surface, text and accent colors.
 
 - Use `Select` for form fields with `<option>` and `<optgroup>` children. Add `searchable` for a filter field. Existing native `<select>` controls keep the device picker.
 - Use `DropdownMenu` for a custom trigger. Single-choice menus accept `{ id, label, disabled? }` or `[id, label]` options and pass the chosen ID to `onChange`.
+- Use `DropdownTrigger` for labeled buttons. Pass the current selection as `value` so narrow toolbars can hide it while keeping the full accessible name. Use `fullWidth` for standalone fields. Icon-only actions and live search inputs can keep their custom triggers.
 - Use `DropdownPanel` for a custom anchor or interaction, such as a card autocomplete list. It accepts `as="ul"` and forwards the ref. Compose `list`, `row` and `active` from `DropdownMenu.module.css` as needed.
 
 ```jsx
@@ -234,7 +235,7 @@ Import `DropdownMenu`, `DropdownPanel` and `Select` from `components/UI`. Their 
   value={sort}
   onChange={setSort}
   trigger={({ open, toggle }) => (
-    <button type="button" aria-expanded={open} onClick={toggle}>Sort</button>
+    <DropdownTrigger open={open} toggle={toggle} icon={SortIcon} label="Sort" value={sortLabel} />
   )}
 />
 ```

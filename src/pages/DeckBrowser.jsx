@@ -8,7 +8,7 @@ import { withNewDeckVisibility, pairedDeckVisibility } from '../lib/newDeckVisib
 import { useAuth } from '../components/Auth'
 import { useToast } from '../components/ToastContext'
 import { CardDetail, FilterBar, BulkActionBar, EMPTY_FILTERS } from '../components/CardComponents'
-import { EmptyState, LibraryEmptyState, Button, ConfirmModal, DropdownMenu } from '../components/UI'
+import { EmptyState, LibraryEmptyState, Button, ConfirmModal, DropdownMenu, DropdownTrigger } from '../components/UI'
 import { BrowserSkeleton } from '../components/Skeletons'
 import { ChevronLeftIcon, EditIcon, ImageIcon, ImportIcon, ExportIcon, AddIcon, BuilderIcon, DeckIcon, RemoveIcon, SettingsIcon, DeleteIcon } from '../icons'
 import AddCardModal from '../components/AddCardModal'
@@ -861,10 +861,8 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
               <DropdownMenu
                 title="Deck Actions"
                 portal
-                trigger={({ toggle }) => (
-                  <Button variant="secondary" size="sm" onClick={toggle} aria-label="More deck actions">
-                    <SettingsIcon size={12} /> More
-                  </Button>
+                trigger={({ open, toggle }) => (
+                  <DropdownTrigger open={open} toggle={toggle} icon={SettingsIcon} label="More" aria-label="More deck actions" />
                 )}
               >
                 {({ close }) => (

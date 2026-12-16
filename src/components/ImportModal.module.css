@@ -101,17 +101,6 @@
 /* Searchable folder picker — trigger button + DropdownMenu panel */
 .folderCombo { flex: 1; }  /* DropdownMenu provides position:relative via its own wrap class */
 
-.folderComboBtn {
-  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  min-height: var(--control-height);
-  background: var(--s2); border: 1px solid var(--s-border2); border-radius: var(--radius-sm);
-  padding: 0 10px; color: var(--text); font-size: var(--font-sm);
-  cursor: pointer; text-align: left; transition: border-color 0.15s, background 0.15s;
-}
-.folderComboBtn:hover { border-color: var(--border-hi); background: var(--s3); }
-.folderComboBtnPlaceholder { color: var(--text-faint); }
-.folderComboArrow { display: inline-flex; align-items: center; justify-content: center; color: var(--text-faint); flex-shrink: 0; }
-
 .newInput {
   flex: 1; background: var(--s2); border: 1px solid var(--border-hi);
   border-radius: var(--radius-sm); padding: 0 10px; min-height: var(--control-height);

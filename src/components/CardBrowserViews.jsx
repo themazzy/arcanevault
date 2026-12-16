@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Badge, Button, DropdownMenu } from './UI'
+import { Badge, Button, DropdownMenu, DropdownTrigger } from './UI'
 import { getPrice, formatPrice, getScryfallKey, getImageUri, scryfallImageAtSize } from '../lib/scryfall'
 import CardImg from './CardImg'
 import { useLongPress } from '../hooks/useLongPress'
@@ -496,8 +496,8 @@ function TableView({ cards, sfMap, priceSource, groups, groupOrder, groupBy, onS
           title="Visible Columns"
           align="left"
           wrapClassName={styles.columnMenuWrap}
-          trigger={({ toggle }) => (
-            <button className={styles.groupByBtn} onClick={toggle} title="Choose visible columns">Columns</button>
+          trigger={({ open, toggle }) => (
+            <DropdownTrigger open={open} toggle={toggle} label="Columns" title="Choose visible columns" />
           )}
         >
           {() => (
@@ -1042,9 +1042,7 @@ export function CardBrowserViewControls({
               options={BROWSER_SORT_OPTIONS} value={sort} onChange={setSort}
               portal
               trigger={({ open, toggle }) => (
-                <Button variant="ghost" size="sm" onClick={toggle} aria-expanded={open} title={`Sort: ${sortLabel}`} aria-label="Sort cards">
-                  <SortIcon size={14} /> <span>Sort</span>
-                </Button>
+                <DropdownTrigger open={open} toggle={toggle} icon={SortIcon} label="Sort" value={sortLabel} title={sortLabel} aria-label="Sort cards" />
               )}
             />
           )}
@@ -1062,10 +1060,8 @@ export function CardBrowserViewControls({
           <DropdownMenu
             title="View & Actions"
             portal
-            trigger={({ toggle }) => (
-              <Button variant="ghost" size="sm" onClick={toggle} title="More options" aria-label="More options">
-                <SettingsIcon size={14} /> <span>More</span>
-              </Button>
+            trigger={({ open, toggle }) => (
+              <DropdownTrigger open={open} toggle={toggle} icon={SettingsIcon} label="More" title="More options" aria-label="More options" />
             )}
           >
             {({ close }) => (

@@ -47,8 +47,8 @@ describe('applyTuneInPlace', () => {
       { card_print_id: 'p-island', foil: false, qty: 1, category: null },
       { card_print_id: 'print-Arcane Signet', foil: false, qty: 1, category: 'Ramp' },
     ])
-    expect(args.p_summary).toBe('Move down to Bracket 3: 2 swaps')
-    expect(res.summary).toBe('Move down to Bracket 3: 2 swaps')
+    expect(args.p_summary).toBe('Lower bracket to 3 · 2 swaps')
+    expect(res.summary).toBe('Lower bracket to 3 · 2 swaps')
   })
 
   it('refuses before writing when a swapped row is gone or a printing cannot be found', async () => {

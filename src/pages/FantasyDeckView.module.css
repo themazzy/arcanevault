@@ -8,6 +8,7 @@
   --border: #34343b;
   --border-hi: #deb873;
   --gold: #ecc883;
+  --dropdown-accent: var(--gold);
   --gold-dim: #c5a571;
   --green: #93cbb3;
   --s1: #ffffff06;
@@ -43,7 +44,7 @@
   padding-top: env(safe-area-inset-top);
 }
 .masthead .wrap, .brand, .back, .actions, .byline, .byline > span, .kicker, .identity, .nav .wrap, .nav button,
-.primary, .outline, .toolbar, .boards, .boards button, .choices, .choice, .views,
+.primary, .outline, .toolbar, .boards, .boards button, .choices, .views,
 .views button, .legend, .gallery h2 button, .matchCount {
   display: flex;
   align-items: center;
@@ -209,7 +210,7 @@
 }
 .boards button[aria-pressed="true"] span { background: #deaf5b1c; border-color: #d6ad643b; color: var(--gold); }
 .search { position: relative; flex: 0 1 270px; min-width: 175px; }
-.search input, .choice, .views {
+.search input, .views {
   border: 1px solid #30323b;
   color: var(--text-dim);
   border-radius: 6px;
@@ -222,23 +223,6 @@
 .search kbd { position: absolute; right: 10px; top: 9px; padding: 0 5px; border: 1px solid #ffffff26; color: var(--text-faint); border-radius: 4px; pointer-events: none; }
 .search:focus-within kbd { display: none; }
 .choices { gap: 8px; }
-.choice { gap: 8px; padding: 0 12px; }
-.choice span { color: var(--text-faint); }
-.choice b { font-weight: 500; }
-.choice svg:last-child { color: var(--text-faint); }
-.choice:hover { border-color: var(--gold-dim); }
-.choice[aria-expanded="true"] {
-  border-color: var(--gold-dim);
-  background: #211f1d;
-  color: var(--gold);
-}
-.choice[aria-expanded="true"] svg:last-child { transform: rotate(180deg); color: inherit; }
-.choices .choicePanel {
-  --font-display: var(--display);
-  --menu-top: #191c24;
-  --menu-shadow: #0009;
-  --menu-accent: var(--gold);
-}
 .choices .choice:focus-visible { outline-offset: -2px; }
 .views { padding: 3px; }
 .views button { width: 35px; height: 100%; justify-content: center; color: var(--text-faint); border-radius: 4px; }
@@ -341,7 +325,7 @@
 
 @media (max-width: 1320px) {
   .choice span { display: none; }
-  .choice { padding-inline: 10px; }
+  .choices .choice { padding-inline: 10px; }
   .gallery { --card: 144px; }
 }
 @media (max-width: 1100px) {
@@ -404,7 +388,7 @@
   .search input { font-size: 16px; height: 42px; }
   .search kbd { display: none; }
   .choices { gap: 5px; }
-  .choice { padding: 0 9px; gap: 5px; }
+  .choices .choice { padding: 0 9px; gap: 5px; }
   .choice b { display: none; }
   .choice span { display: inline; color: var(--text-dim); }
   .views button { width: 33px; }
@@ -431,7 +415,7 @@
   .masthead .signIn + .outline { display: none; }
   .nav button svg, .choice span { display: none; }
   .nav .wrap { gap: 16px; }
-  .choice { padding: 0 10px; gap: 7px; }
+  .choices .choice { padding: 0 10px; gap: 7px; }
   .gallery { --card: 42%; }
   .gallery[data-size="cozy"] { --card: 90%; }
   .gallery[data-size="compact"] { --card: 28%; }
@@ -443,7 +427,7 @@
   .brand { font-size: .91rem; }
   .actions > button { padding: 0 10px; gap: 4px; }
   .views button { width: 31px; }
-  .choice { padding: 0 6px; gap: 5px; }
+  .choices .choice { padding: 0 6px; gap: 5px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tile:hover .image { transform: none; }

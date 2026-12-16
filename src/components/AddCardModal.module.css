@@ -412,40 +412,6 @@
   min-width: 0;
 }
 
-.selectTrigger {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  background: var(--s2);
-  border: 1px solid var(--s-border2);
-  border-radius: 3px;
-  padding: 7px 10px;
-  color: var(--text);
-  font-family: var(--font-serif);
-  font-size: 0.88rem;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.2s, color 0.2s, background 0.2s;
-}
-
-.selectTrigger:hover,
-.selectTriggerOpen {
-  border-color: rgba(201,168,76,0.4);
-}
-
-.selectTriggerLabel {
-  min-width: 0;
-}
-
-.selectTriggerChevron {
-  flex-shrink: 0;
-  color: var(--text-faint);
-  font-size: 0.66rem;
-  line-height: 1;
-}
-
 .priceInputRow {
   display: flex;
   gap: 4px;
@@ -802,11 +768,6 @@
 }
 
 @media (max-width: 640px) {
-  .selectTrigger {
-    min-height: 40px;
-    border-radius: 10px;
-  }
-
   .folderDropdown { height: min(72dvh, 540px); }
   .folderDropdownHeader { flex: none; margin-bottom: 10px; }
   .folderDropdownSearch {

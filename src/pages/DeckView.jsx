@@ -20,7 +20,7 @@ import styles from './DeckView.module.css'
 import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { fetchDeckForView } from '../lib/deckViewData'
 import { getPrice, formatPrice, getScryfallKey } from '../lib/scryfall'
-import { Modal, DropdownMenu, SearchInput } from '../components/UI'
+import { Modal, DropdownMenu, DropdownTrigger, SearchInput } from '../components/UI'
 import { CardBrowserContent } from '../components/CardBrowserViews'
 import CardImg from '../components/CardImg'
 import { CardDetail } from '../components/CardComponents'
@@ -1165,48 +1165,27 @@ function DeckView({ id }) {
                 options={SORT_OPTIONS} value={sortBy} onChange={setSortBy}
                 title="Sort"
                 trigger={({ open, toggle }) => (
-                  <button
-                    className={`${styles.controlBtn} ${open ? styles.controlBtnActive : ''}`}
-                    onClick={toggle}
-                    aria-expanded={open}
-                    aria-label={`Sort deck by ${SORT_OPTIONS.find(option => option.id === sortBy)?.label || 'Type'}`}
-                  >
-                    <SortIcon size={14} />
-                    <span>Sort</span>
-                    <ChevronDownIcon size={12} className={`${styles.controlChevron}${open ? ' ' + styles.controlChevronOpen : ''}`} />
-                  </button>
+                  <DropdownTrigger className={styles.controlBtn} open={open} toggle={toggle}
+                    icon={SortIcon} label="Sort" value={SORT_OPTIONS.find(option => option.id === sortBy)?.label}
+                    aria-label={"Sort deck by " + SORT_OPTIONS.find(option => option.id === sortBy)?.label} />
                 )}
               />
               <DropdownMenu
                 options={GROUP_OPTIONS} value={groupBy} onChange={setGroupBy}
                 title="Group"
                 trigger={({ open, toggle }) => (
-                  <button
-                    className={`${styles.controlBtn} ${open ? styles.controlBtnActive : ''}`}
-                    onClick={toggle}
-                    aria-expanded={open}
-                    aria-label={`Group deck by ${GROUP_OPTIONS.find(option => option.id === groupBy)?.label || 'None'}`}
-                  >
-                    <StacksViewIcon size={14} />
-                    <span>Group</span>
-                    <ChevronDownIcon size={12} className={`${styles.controlChevron}${open ? ' ' + styles.controlChevronOpen : ''}`} />
-                  </button>
+                  <DropdownTrigger className={styles.controlBtn} open={open} toggle={toggle}
+                    icon={StacksViewIcon} label="Group" value={GROUP_OPTIONS.find(option => option.id === groupBy)?.label}
+                    aria-label={"Group deck by " + GROUP_OPTIONS.find(option => option.id === groupBy)?.label} />
                 )}
               />
               <DropdownMenu
                 options={CARD_SIZE_OPTIONS} value={cardSize} onChange={setCardSize}
                 title="Card Size"
                 trigger={({ open, toggle }) => (
-                  <button
-                    className={`${styles.controlBtn} ${open ? styles.controlBtnActive : ''}`}
-                    onClick={toggle}
-                    aria-expanded={open}
-                    aria-label={`Card size ${CARD_SIZE_OPTIONS.find(option => option.id === cardSize)?.label || 'Medium'}`}
-                  >
-                    <GridViewIcon size={14} />
-                    <span>Size</span>
-                    <ChevronDownIcon size={12} className={`${styles.controlChevron}${open ? ' ' + styles.controlChevronOpen : ''}`} />
-                  </button>
+                  <DropdownTrigger className={styles.controlBtn} open={open} toggle={toggle}
+                    icon={GridViewIcon} label="Size" value={CARD_SIZE_OPTIONS.find(option => option.id === cardSize)?.label}
+                    aria-label={"Card size " + CARD_SIZE_OPTIONS.find(option => option.id === cardSize)?.label} />
                 )}
               />
               {/* View toggle — all 5 modes */}

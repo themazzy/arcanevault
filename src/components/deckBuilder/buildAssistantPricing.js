@@ -51,6 +51,7 @@ export async function resolveDisplayPrintings({
           ? {
               price: display.display_price,
               image: getCardImageUri(display, 'small'),
+              manaCost: display.mana_cost || display.card_faces?.[0]?.mana_cost,
               finish: display.display_finish,
             }
           : { price: null, image: null, finish: null })

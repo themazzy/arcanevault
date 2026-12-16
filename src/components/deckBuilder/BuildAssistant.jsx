@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Modal, ConfirmModal, Button, ProgressBar, DropdownMenu, useModalKeys } from '../UI'
+import { Modal, ConfirmModal, Button, ProgressBar, DropdownMenu, DropdownTrigger, useModalKeys } from '../UI'
 import uiStyles from '../UI.module.css'
 import { CheckIcon, DeleteIcon, WarningIcon, ChevronDownIcon, LightningIcon, ExternalLinkIcon, CloseIcon } from '../../icons'
 import { useCardSearch } from '../../hooks/useCardSearch'
@@ -16,7 +16,7 @@ import { assistantFormat, isLegalInAssistantFormat, scaleDeltas } from '../../li
 import { createOwnedPrintingCandidateSession } from '../../lib/deckPlacementData'
 import { PHASE, createAutoFillProgress, planAutoFillPhases } from '../../lib/autoFillProgress'
 import { cardImageUrl, tileArt } from './buildAssistantTiles'
-import { resolveDisplayPrintings } from './buildAssistantPricing'
+import { displayPrintingKey, resolveDisplayPrintings } from './buildAssistantPricing'
 import { useCardPreview, HOVER_PREVIEW_W } from './useCardPreview'
 import { fetchCardPrintsByScryfallIds, fetchCardPrintsByOracleIds, fetchOracleTextByNames, cardPrintRowToSfEntry } from '../../lib/cardPrints'
 import {
@@ -563,7 +563,7 @@ function CardTile({ name, img, imgPending, pips, inclusion, tag, price, finish, 
 // it renders as a positioned panel on desktop and a bottom sheet on touch. The
 // trigger shows a small uppercase label + the current value; `portal` keeps the
 // panel from being clipped by the modal's overflow.
-function ControlMenu({ label, valueLabel, title, hint, disabled, busy, onOpenChange, children }) {
+function ControlMenu({ label, valueLabel, title, hint, disabled, busy, onOpenChange, tuning, children }) {
   return (
     <DropdownMenu
       title={title || label}
@@ -572,7 +572,10 @@ function ControlMenu({ label, valueLabel, title, hint, disabled, busy, onOpenCha
       portal
       wrapClassName={styles.ctrlWrap}
       panelClassName={styles.ctrlPanel}
-      trigger={({ open, toggle }) => (
+      trigger={({ open, toggle }) => tuning ? (
+        <DropdownTrigger open={open} toggle={toggle} label={label} value={busy ? 'Updating…' : valueLabel}
+          fullWidth disabled={disabled || busy} title={hint} />
+      ) : (
         <button
           type="button"
           className={`${styles.ctrlBtn}${open ? ' ' + styles.ctrlBtnOpen : ''}`}
@@ -608,6 +611,7 @@ function MenuOption({ active, onClick, children, desc }) {
     <button
       type="button"
       className={`${uiStyles.responsiveMenuAction}${active ? ' ' + uiStyles.responsiveMenuActionActive : ''}`}
+      aria-pressed={active}
       onClick={onClick}
       title={typeof desc === 'string' ? desc : undefined}
     >
@@ -620,7 +624,7 @@ function MenuOption({ active, onClick, children, desc }) {
         <span>{children}</span>
       )}
       <span className={uiStyles.responsiveMenuCheck} aria-hidden="true">
-        {active ? <CheckIcon size={11} /> : ''}
+        {active ? <CheckIcon size={15} /> : ''}
       </span>
     </button>
   )
@@ -1888,6 +1892,8 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
       return {
         id: dc.id,
         name: dc.name,
+        card: dc,
+        sfCard: sf,
         qty: dc.qty || 1,
         isCommander: !!dc.is_commander,
         isLand: land,
@@ -1980,6 +1986,20 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     }
     return total
   }, [cheapestOf])
+  // Swaps can come from any role, including roles the player never opens in
+  // the assistant. Share its cache and request just the prints under review.
+  const requestTunePrintings = useCallback(names => {
+    const missing = names.filter(name => {
+      const key = displayPrintingKey(price_source, name)
+      return !cheapestByName.has(key) && !priceInFlightRef.current.has(key) && !artLookupFailed.has(key)
+    })
+    if (!missing.length) return
+    resolveDisplayPrintings({
+      names: missing, priceSource: price_source, inFlight: priceInFlightRef.current,
+      setCheapest: setCheapestByName, setFailed: setArtLookupFailed,
+    })
+  }, [price_source, cheapestByName, artLookupFailed])
+  const tunePrintingFor = name => cheapestByName.get(displayPrintingKey(price_source, name))
   const tunePriceLabel = useCallback(entry => priceLabelFor(entry?.name), [priceLabelFor])
   // One copy's price for the spending limit; planDeckTuning only asks about
   // cards you don't have free.
@@ -3151,6 +3171,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
 
   const renderTotalBudgetMenu = () => (
     <ControlMenu
+      tuning={tuneOpen}
       label="Spend"
       title="Total budget"
       hint="The most the cards a build or tune adds may cost together, counting only cards you don’t have free in your binders. Basic lands aren’t counted. A hard limit: an unpriced card is left out"
@@ -3181,6 +3202,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   const skippedLiveCount = binderFolders.filter(b => skipBinderIds.has(b.id)).length
   const renderBinderMenu = () => (
     <ControlMenu
+      tuning={tuneOpen}
       label="Binders"
       title="Binders to build from"
       hint="Untick a binder (a trade binder, cards set aside to sell) to keep its cards out of building. Remembered on this device"
@@ -3219,54 +3241,57 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     )
   }
 
-  // Tune on someone else's shared deck (/d/<id>): the assistant only reads the
-  // list and the viewer's collection, so none of its add/remove/fill actions
-  // are offered — the panel is the whole dialog and saves a private copy.
-  if (tuneOnly) {
-    const ready = !loading && !error && plan && gameChangers && deckBracket
+  // Both entry points review the same proposal. Wait for the bracket before
+  // mounting so the initial goal reflects the deck's actual estimate.
+  if (tuneOpen) {
+    const dismiss = tuneOnly || initialTune ? onClose : () => setTuneOpen(false)
+    // Keep the panel mounted during binder changes so the user's picks survive.
+    // tuneInputs is null until the new pool is ready, disabling both writes.
+    if (error || !plan || !gameChangers || !deckBracket) {
+      const problem = error || (!loading && 'Couldn’t load the bracket data. Close Tune deck and try again.')
+      return (
+        <Modal ariaLabel="Tune deck" onClose={dismiss} className={styles.tuneModal} autoHeight={false}>
+          <div className={styles.empty} role={problem ? 'alert' : 'status'}>
+            {problem || `Checking ${commander.name} against your collection…`}
+          </div>
+          <div className={styles.footer}><Button onClick={dismiss}>Close</Button></div>
+        </Modal>
+      )
+    }
+    const missing = plan.deckSize - totalCards
+    const count = Math.abs(missing)
+    const fix = `${missing > 0 ? 'Add' : 'Cut'} ${count} card${count === 1 ? '' : 's'}`
     return (
-      <Modal onClose={onClose} className={styles.tuneModal} closeOnEscape={false} autoHeight={false}>
-        <div className={styles.tuneOnlyBody}>
-          {error ? (
-            <>
-              <div className={styles.empty}>{error}</div>
-              <div className={styles.footer}><Button onClick={onClose}>Close</Button></div>
-            </>
-          ) : !ready ? (
-            <div className={styles.empty} role="status">
-              Reading the deck and your collection for {commander.name}…
-            </div>
-          ) : (
-            <TuneDeckPanel
-              embedded
-              ownerLabel={ownerLabel}
-              estimate={deckBracket?.bracket || null}
-              declared={declaredBracket}
-              combosChecked={!!deckBracket?.combosChecked}
-              combosLoading={combos.loading}
-              onCheckCombos={() => combos.fetchCombos()}
-              inputs={tuneInputs}
-              blockedReason={!tuneComplete
-                ? `Tune works on a complete deck of ${plan.deckSize} cards; this one has ${totalCards}.`
-                : null}
-              source={tuneSource}
-              onSourceChange={setTuneSource}
-              estimateFor={tuneEstimateFor}
-              priceLabelFor={tunePriceLabel}
-              costOf={tuneCostOf}
-              spendLimit={totalBudget}
-              candidatePrice={tuneCandidatePrice}
-              pricing={budgetPricing}
-              extraControls={<>{renderTotalBudgetMenu()}{renderBinderMenu()}</>}
-              formatCost={tuneFormatCost}
-              verifyCombos={verifyTuneCombos}
-              onSave={handleTuneSave}
-              onClose={onClose}
-              unofficial={bracketUnofficial}
-            />
-          )}
-        </div>
-      </Modal>
+      <TuneDeckPanel
+        commanderName={commander.name}
+        ownerLabel={ownerLabel}
+        estimate={deckBracket.bracket}
+        declared={declaredBracket}
+        combosChecked={!!deckBracket.combosChecked}
+        combosLoading={combos.loading}
+        onCheckCombos={() => combos.fetchCombos()}
+        inputs={tuneInputs}
+        blockedReason={tuneComplete ? null : tuneOnly
+          ? `This list has ${totalCards} cards. Tuning requires a full ${plan.deckSize}-card deck.`
+          : `${fix} to reach ${plan.deckSize} before tuning this deck.`}
+        source={tuneSource}
+        onSourceChange={setTuneSource}
+        estimateFor={tuneEstimateFor}
+        printingFor={tunePrintingFor}
+        requestPrintings={requestTunePrintings}
+        priceLabelFor={tunePriceLabel}
+        costOf={tuneCostOf}
+        spendLimit={totalBudget}
+        candidatePrice={tuneCandidatePrice}
+        pricing={budgetPricing}
+        extraControls={<>{renderTotalBudgetMenu()}{renderBinderMenu()}</>}
+        formatCost={tuneFormatCost}
+        verifyCombos={verifyTuneCombos}
+        onSave={handleTuneSave}
+        onApply={!tuneOnly && typeof onApplyTune === 'function' ? handleTuneApply : null}
+        onClose={dismiss}
+        unofficial={bracketUnofficial}
+      />
     )
   }
 
@@ -4243,35 +4268,6 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
             </>
           )}
         </div>
-
-        {tuneOpen && !error && (
-          <TuneDeckPanel
-            estimate={deckBracket?.bracket || null}
-            declared={declaredBracket}
-            combosChecked={!!deckBracket?.combosChecked}
-            combosLoading={combos.loading}
-            onCheckCombos={() => combos.fetchCombos()}
-            inputs={tuneInputs}
-            blockedReason={!loading && plan && !tuneComplete
-              ? `Tune works on a complete deck of ${plan.deckSize} cards; this one has ${totalCards}. ${totalCards < plan.deckSize ? 'Fill it first (Auto-fill does it in one step).' : 'Trim it first with the cut list on the Summary step.'}`
-              : null}
-            source={tuneSource}
-            onSourceChange={setTuneSource}
-            estimateFor={tuneEstimateFor}
-            priceLabelFor={tunePriceLabel}
-            costOf={tuneCostOf}
-            spendLimit={totalBudget}
-            candidatePrice={tuneCandidatePrice}
-            pricing={budgetPricing}
-            extraControls={<>{renderTotalBudgetMenu()}{renderBinderMenu()}</>}
-            formatCost={tuneFormatCost}
-            verifyCombos={verifyTuneCombos}
-            onSave={handleTuneSave}
-            onApply={typeof onApplyTune === 'function' ? handleTuneApply : null}
-            onClose={() => setTuneOpen(false)}
-            unofficial={bracketUnofficial}
-          />
-        )}
 
         {/* Auto-fill dialog — an in-panel overlay scoped to the assistant's
             panel (a nested Modal would dim the whole viewport). Keyboard-wise

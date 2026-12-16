@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CloseIcon } from '../icons'
 import { sb } from '../lib/supabase'
 import { putCards } from '../lib/db'
-import { DropdownPanel, Modal, Button, ConfirmModal, ErrorBox, DropdownMenu, SearchInput } from './UI'
+import { DropdownPanel, Modal, Button, ConfirmModal, ErrorBox, DropdownMenu, DropdownTrigger, SearchInput } from './UI'
 import { useSettings } from './SettingsContext'
 import { withNewDeckVisibility } from '../lib/newDeckVisibility'
 import { getPrice, formatPrice, getPriceSource } from '../lib/scryfall'
@@ -69,15 +69,7 @@ function MenuField({ label, title, value, options, onChange }) {
         wrapClassName={styles.selectMenuWrap}
         panelClassName={styles.selectMenuPanel}
         trigger={({ open, toggle }) => (
-          <button
-            type="button"
-            className={`${styles.selectTrigger} ${open ? styles.selectTriggerOpen : ''}`}
-            aria-expanded={open}
-            onClick={toggle}
-          >
-            <span className={styles.selectTriggerLabel}>{getOptionLabel(options, value)}</span>
-            <span className={styles.selectTriggerChevron}>{open ? <ChevronUpIcon size={12} /> : <ChevronDownIcon size={12} />}</span>
-          </button>
+          <DropdownTrigger fullWidth open={open} toggle={toggle} value={getOptionLabel(options, value)} />
         )}
       />
     </div>

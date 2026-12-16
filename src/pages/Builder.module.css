@@ -164,8 +164,7 @@
   color: var(--text-faint);
 }
 
-.newDeckInput,
-.newDeckSelect {
+.newDeckInput {
   background: var(--s-subtle);
   border: 1px solid var(--s-border2);
   border-radius: 8px;
@@ -178,26 +177,9 @@
   box-sizing: border-box;
 }
 
-.newDeckInput:focus,
-.newDeckSelect:focus {
+.newDeckInput:focus {
   border-color: var(--border-hi);
   box-shadow: var(--input-focus);
-}
-
-.newDeckSelect {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
-}
-
-.newDeckSelectOpen,
-.newDeckSelect:hover {
-  background: var(--s2);
-  border-color: var(--border-hi);
 }
 
 .newDeckSelectWrap { width: 100%; }
@@ -208,10 +190,6 @@
   max-width: calc(100vw - 16px);
 }
 
-.newDeckSelectChevron {
-  color: var(--text-faint);
-  flex-shrink: 0;
-}
 
 .newDeckActions {
   display: flex;
@@ -277,11 +255,11 @@
 }
 
 .filterPillActive {
-  background: rgba(201,168,76,0.12);
-  border-color: rgba(201,168,76,0.35);
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+  border-color: color-mix(in srgb, var(--gold) 35%, transparent);
   color: var(--gold);
 }
-.filterPillActive:hover { background: rgba(201,168,76,0.18); border-color: rgba(201,168,76,0.55); }
+.filterPillActive:hover { background: color-mix(in srgb, var(--gold) 18%, transparent); border-color: var(--gold-dim); }
 
 /* Sort direction toggle — an icon-only sibling of the sort pill. */
 .sortDirBtn {
@@ -342,23 +320,6 @@
   padding: 0 var(--control-padding-x);
 }
 .filtersClearBtn:hover { color: var(--text); background: var(--s-medium); }
-
-/* Active-filter count badge on the Filters trigger */
-.filterCountBadge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 15px;
-  height: 15px;
-  margin-left: 3px;
-  padding: 0 4px;
-  background: rgba(201, 168, 76, 0.9);
-  border-radius: 999px;
-  color: #1a1710;
-  font-size: 0.58rem;
-  font-weight: 700;
-  line-height: 1;
-}
 
 @media (max-width: 640px) {
   .inlineFilters { display: none; }

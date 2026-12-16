@@ -1,11 +1,11 @@
 import { Children, isValidElement, forwardRef, useState, useRef, useEffect } from 'react'
-import { DropdownMenu, DropdownPanel } from './DropdownMenu'
+import { DropdownMenu, DropdownPanel, DropdownTrigger } from './DropdownMenu'
 import styles from './UI.module.css'
 import { useModalKeys } from './useModalKeys'
 import { ChevronDownIcon, CloseIcon, ImportIcon } from '../icons'
 import { useBottomBarClearance, MOBILE_TOOLBAR_HEIGHT, HEADER_TOOLBAR_QUERY } from './bottomBarClearance'
 
-export { DropdownMenu, DropdownPanel, useModalKeys }
+export { DropdownMenu, DropdownPanel, DropdownTrigger, useModalKeys }
 
 // Chevron with the open-state rotation the menus need. The glyph itself comes
 // from the icon system — this only adds the rotate class.
@@ -359,6 +359,7 @@ export function DropZone({ onFile, title, subtitle, onActivate, accept = '.csv' 
 }
 
 export function Modal({
+  ariaLabel,
   children,
   onClose,
   allowOverflow = true,
@@ -432,6 +433,7 @@ export function Modal({
     <div
       ref={modalRef}
       role="dialog"
+      aria-label={ariaLabel}
       aria-modal="true"
       tabIndex={-1}
       className={`${styles.modal} ${allowOverflow ? styles.modalAllowOverflow : ''} ${className}`}

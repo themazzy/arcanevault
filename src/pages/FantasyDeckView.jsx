@@ -9,7 +9,7 @@ import {
 } from '../icons'
 import BRAND_MARK from '../icons/DeckLoom_logo.png'
 import { DeckComments, DeckLikeButton } from '../components/community/DeckSocial'
-import { Modal, DropdownMenu, SearchInput } from '../components/UI'
+import { Modal, DropdownMenu, DropdownTrigger, SearchInput } from '../components/UI'
 import CardImg from '../components/CardImg'
 import DeckBracketPill from '../components/DeckBracketPill'
 import OfficialBadge from '../components/OfficialBadge'
@@ -137,10 +137,8 @@ function OptionMenu({ label, Icon, selection }) {
   const { value, change, options } = selection
   const selected = options.find(o => o.id === value)?.label
   return (
-    <DropdownMenu title={label} options={options} value={value} onChange={change} panelClassName={styles.choicePanel} trigger={({ open, toggle }) => (
-      <button className={styles.choice} aria-expanded={open} aria-label={`${label}: ${selected}`} onClick={toggle}>
-        <Icon size={15} /><span>{label}</span><b>{selected}</b><ChevronDownIcon size={11} />
-      </button>
+    <DropdownMenu title={label} options={options} value={value} onChange={change} trigger={({ open, toggle }) => (
+      <DropdownTrigger className={styles.choice} icon={Icon} label={label} value={selected} open={open} toggle={toggle} />
     )} />
   )
 }

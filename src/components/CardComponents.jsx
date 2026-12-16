@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { formatAttractionLights } from '../lib/attractions'
 import { cardDetailImageUrl, getImageUri, getPrice, formatPrice, getScryfallKey } from '../lib/scryfall'
 import CardImg from './CardImg'
-import { DropdownPanel, Modal, Badge, Button, Input, DropdownMenu, Select, SearchInput } from './UI'
+import { DropdownPanel, Modal, Badge, Button, Input, DropdownMenu, DropdownTrigger, Select, SearchInput } from './UI'
 import { ValueSkeleton } from './Skeletons'
 import styles from './CardComponents.module.css'
 import uiStyles from './UI.module.css'
@@ -1981,11 +1981,7 @@ export function FilterBar({
             align="left"
             wrapClassName={styles.filterSortMobile}
             trigger={({ open, toggle }) => (
-              <button type="button" className={styles.filterSortBtn} onClick={toggle} aria-label="Sort cards" aria-expanded={open}>
-                <SortIcon size={13} />
-                <span>Sort</span>
-                <FilterChevron open={open} />
-              </button>
+              <DropdownTrigger className={styles.filterSortBtn} open={open} toggle={toggle} icon={SortIcon} label="Sort" aria-label="Sort cards" />
             )}
           />
           <button

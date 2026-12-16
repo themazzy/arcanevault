@@ -1,12 +1,52 @@
-/* DropdownMenu, anchored search results and context menus share this surface.
-   Resolve colors here so a local palette (e.g. the fantasy deck) wins. */
+/* Use the same control and panel in a toolbar, a form and a body portal. */
+.trigger {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 39px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--bg2) 99%, var(--text));
+  color: var(--text-dim);
+  border: 1px solid color-mix(in srgb, var(--bg2) 87%, var(--text));
+  border-radius: 6px;
+  font: 500 .81rem/1.4 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .18s, border-color .18s, color .18s;
+}
+.trigger.fullWidth { width: 100%; justify-content: space-between; text-align: left; }
+.trigger > svg { flex: none; }
+.trigger > b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.trigger > span:has(+ b), .trigger > svg:last-child { color: var(--text-faint); }
+.trigger > svg:last-child { transition: transform .16s ease; }
+.trigger:hover:not(:disabled), .trigger[aria-expanded="true"] { border-color: var(--gold-dim); }
+.trigger[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--gold) 7%, var(--bg2));
+  color: var(--gold);
+}
+.trigger[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); color: inherit; }
+.trigger:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+@media (max-width: 640px), (pointer: coarse) {
+  .trigger { min-height: 44px; }
+}
+@media (max-width: 640px) {
+  .trigger > span + b { display: none; }
+  .trigger > span:has(+ b) { color: inherit; }
+}
+
 .surface {
-  --menu-accent: color-mix(in srgb, var(--gold) 68%, var(--text));
+  --menu-accent: var(--dropdown-accent, color-mix(in srgb, var(--gold) 68%, var(--text)));
   --menu-tint: color-mix(in srgb, var(--menu-accent) 13%, transparent);
   --menu-line: color-mix(in srgb, var(--menu-accent) 30%, transparent);
   --menu-edge: color-mix(in srgb, var(--menu-accent) 40%, transparent);
   --menu-top: color-mix(in srgb, var(--bg2) 97%, var(--text));
-  --menu-shadow: color-mix(in srgb, var(--bg) 15%, #0008);
+  --menu-shadow: #0009;
   box-sizing: border-box;
   padding: 8px;
   border: 1px solid var(--menu-edge);
@@ -24,7 +64,7 @@
 [data-theme-mode="light"] .surface {
   --menu-top: color-mix(in srgb, var(--bg2) 65%, white);
   --menu-shadow: #301e0a29;
-  --menu-accent: color-mix(in srgb, var(--gold) 64%, var(--text));
+  --menu-accent: var(--dropdown-accent, color-mix(in srgb, var(--gold) 64%, var(--text)));
 }
 
 [data-high-contrast="true"] .surface { --menu-edge: var(--gold); --menu-line: var(--gold); }
@@ -58,7 +98,7 @@
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: var(--text-dim);
+  color: color-mix(in srgb, var(--text-dim) 65%, var(--text));
   font: 500 .81rem/1.4 var(--font-sans);
   text-align: left;
   text-decoration: none;

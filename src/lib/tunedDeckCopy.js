@@ -9,7 +9,7 @@ import { toAutomaticDeckPrintingRequests } from './deckPrintingResolution'
 import { getCardCategoryFromCard, isTypeFallbackCategory } from './cardCategory'
 import { getNextCopyDeckName, makeTunedCopyMeta } from './deckDuplicate'
 import { logDeckChange } from './deckHistory'
-import { planCopyRows, TUNE_GOAL_LABELS } from './deckTuning'
+import { planCopyRows, tuneSummary } from './deckTuning'
 import { prepareAutomaticDeckRows } from './deckAutomaticRows'
 
 /**
@@ -125,8 +125,7 @@ export async function saveTunedDeckCopy({
       const { error: cardsError } = await sb.from('deck_cards').insert(rows)
       if (cardsError) throw cardsError
     }
-    const label = TUNE_GOAL_LABELS[goal] || 'Tune'
-    logDeckChange(newDeck.id, userId, 'Tune', `${label}${target ? ` to Bracket ${target}` : ''}: ${swaps.length} swap${swaps.length === 1 ? '' : 's'} from ${sourceName}`)
+    logDeckChange(newDeck.id, userId, 'Tune', `${tuneSummary({ goal, target, swaps })} from ${sourceName}`)
     return { id: newDeck.id, name: copyName }
   } catch (error) {
     console.error('[tunedDeckCopy] save failed:', error)

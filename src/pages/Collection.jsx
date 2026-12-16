@@ -12,7 +12,7 @@ import { useToast } from '../components/ToastContext'
 import { CardDetail, FilterBar, BulkActionBar, EMPTY_FILTERS } from '../components/CardComponents'
 import VirtualCardGrid from '../components/VirtualCardGrid'
 import VirtualCardTable from '../components/VirtualCardTable'
-import { ProgressBar, ErrorBox, EmptyState, LibraryEmptyState, SectionHeader, Button, DropdownMenu, Select } from '../components/UI'
+import { ProgressBar, ErrorBox, EmptyState, LibraryEmptyState, SectionHeader, Button, DropdownMenu, DropdownTrigger, Select } from '../components/UI'
 import { BrowserSkeleton } from '../components/Skeletons'
 import { AddIcon, CheckIcon, CollectionIcon, ExportIcon, FilterIcon, GridViewIcon, ImportIcon, ScannerIcon, SettingsIcon, SortIcon, TableViewIcon } from '../icons'
 import AddCardModal from '../components/AddCardModal'
@@ -1505,9 +1505,7 @@ export default function CollectionPage() {
               options={SORT_OPTIONS} value={sort} onChange={setSort}
               portal
               trigger={({ open, toggle }) => (
-                <Button variant="ghost" size="sm" onClick={toggle} aria-expanded={open} title={currentSortLabel} aria-label="Sort cards">
-                  <SortIcon size={14} /> <span>Sort</span>
-                </Button>
+                <DropdownTrigger open={open} toggle={toggle} icon={SortIcon} label="Sort" value={currentSortLabel} title={currentSortLabel} aria-label="Sort cards" />
               )}
             />
             <Button
@@ -1522,10 +1520,8 @@ export default function CollectionPage() {
             <DropdownMenu
               title="Collection Actions"
               portal
-              trigger={({ toggle }) => (
-                <Button variant="ghost" size="sm" onClick={toggle} title="More actions" aria-label="More collection actions">
-                  <SettingsIcon size={14} /> <span>More</span>
-                </Button>
+              trigger={({ open, toggle }) => (
+                <DropdownTrigger open={open} toggle={toggle} icon={SettingsIcon} label="More" title="More actions" aria-label="More collection actions" />
               )}
             >
               {({ close }) => (

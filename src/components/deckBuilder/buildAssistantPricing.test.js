@@ -34,7 +34,7 @@ beforeEach(() => {
 
 describe('resolveDisplayPrintings', () => {
   it('writes each name into the cache under its price-source key and frees the in-flight keys', async () => {
-    fetchDisplay.mockResolvedValue([row('Sol Ring', 1.5), row('Cultivate', 0.25)])
+    fetchDisplay.mockResolvedValue([{ ...row('Sol Ring', 1.5), mana_cost: '{1}' }, row('Cultivate', 0.25)])
     const h = harness()
 
     await resolveDisplayPrintings({
@@ -46,7 +46,7 @@ describe('resolveDisplayPrintings', () => {
     })
 
     expect(h.cheapest.value.get('cardmarket_trend:sol ring')).toEqual({
-      price: 1.5, image: 'https://img/sol ring.jpg', finish: 'nonfoil',
+      price: 1.5, image: 'https://img/sol ring.jpg', finish: 'nonfoil', manaCost: '{1}',
     })
     expect(h.cheapest.value.get('cardmarket_trend:cultivate')?.price).toBe(0.25)
     expect(h.inFlight.size).toBe(0)

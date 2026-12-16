@@ -3,17 +3,9 @@
   max-width: none;
 }
 
-/* Tune on a shared deck: the Tune panel alone, at its own width. */
 .tuneModal {
   width: min(760px, 96vw);
   max-width: none;
-}
-
-.tuneOnlyBody {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - 80px);
-  overflow-y: auto;
 }
 
 .modalContent {

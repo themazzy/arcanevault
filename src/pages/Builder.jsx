@@ -5,7 +5,7 @@ import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
 import { withNewDeckVisibility } from '../lib/newDeckVisibility'
-import { Button, ConfirmModal, Modal, EmptyState, SectionHeader, DropdownMenu, SearchInput } from '../components/UI'
+import { Button, ConfirmModal, Modal, EmptyState, SectionHeader, DropdownMenu, DropdownTrigger, SearchInput } from '../components/UI'
 import { parseDeckMeta, serializeDeckMeta, FORMATS } from '../lib/deckBuilderApi'
 import DeckBracketPill from '../components/DeckBracketPill'
 import { unlinkPairedDeck, patchDeckMeta, setLinkedDeckVisibility, renameFolder, setDeckBracketState } from '../lib/deckSync'
@@ -462,10 +462,8 @@ function PillMenu({ label, title, options, value, onChange, active }) {
       options={options} value={value} onChange={onChange}
       wrapClassName={styles.sortMenuWrap}
       trigger={({ toggle, open }) => (
-        <button className={`${styles.filterPill}${isActive ? ' ' + styles.filterPillActive : ''}`}
-          onClick={toggle} aria-haspopup="menu" aria-expanded={open}>
-          {label ? `${label}: ` : ''}{current?.[1] ?? value} <ChevronDownIcon size={10} />
-        </button>
+        <DropdownTrigger className={isActive ? styles.filterPillActive : ''} open={open} toggle={toggle}
+          label={label} value={current?.[1] ?? value} />
       )}
     />
   )
@@ -481,10 +479,8 @@ function TagsMenu({ tags, selected, onToggle, tagMode, onCycleTagMode }) {
         title="Tags"
         wrapClassName={styles.sortMenuWrap}
         trigger={({ toggle, open }) => (
-          <button className={`${styles.filterPill}${selected.length ? ' ' + styles.filterPillActive : ''}`}
-            onClick={toggle} aria-haspopup="menu" aria-expanded={open}>
-            Tags{selected.length ? ` (${selected.length})` : ''} <ChevronDownIcon size={10} />
-          </button>
+          <DropdownTrigger open={open} toggle={toggle} label="Tags" value={selected.length || null}
+            className={selected.length ? styles.filterPillActive : ''} />
         )}
       >
         {() => (
@@ -571,11 +567,9 @@ function FiltersSheet({ count, children }) {
     <DropdownMenu
       title="Filters"
       wrapClassName={styles.filtersTriggerWrap}
-      trigger={({ toggle }) => (
-        <button className={`${styles.filterPill}${count ? ' ' + styles.filterPillActive : ''}`} onClick={toggle}>
-          <FilterIcon size={12} /> Filters
-          {count > 0 && <span className={styles.filterCountBadge}>{count}</span>}
-        </button>
+      trigger={({ open, toggle }) => (
+        <DropdownTrigger open={open} toggle={toggle} icon={FilterIcon} label={count ? `Filters (${count})` : 'Filters'}
+          className={count ? styles.filterPillActive : ''} />
       )}
     >
       {() => <div className={styles.filtersMenuBody}>{children}</div>}
@@ -1704,18 +1698,7 @@ export default function BuilderPage() {
                 wrapClassName={styles.newDeckSelectWrap}
                 panelClassName={styles.newDeckMenuPanel}
                 trigger={({ open, toggle }) => (
-                  <button
-                    type="button"
-                    className={`${styles.newDeckSelect} ${open ? styles.newDeckSelectOpen : ''}`}
-                    onClick={toggle}
-                    aria-haspopup="menu"
-                    aria-expanded={open}
-                  >
-                    <span>{currentFormat?.label || 'Select format'}</span>
-                    <span className={styles.newDeckSelectChevron} aria-hidden="true">
-                      {open ? <ChevronUpIcon size={12} /> : <ChevronDownIcon size={12} />}
-                    </span>
-                  </button>
+                  <DropdownTrigger fullWidth open={open} toggle={toggle} value={currentFormat?.label || 'Select format'} />
                 )}
               />
             ) : (

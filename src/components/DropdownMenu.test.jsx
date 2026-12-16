@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DropdownMenu, Modal, Select } from './UI'
+import { DropdownMenu, DropdownTrigger, Modal, Select } from './UI'
 
 function trigger({ open, toggle }) {
   return <button aria-expanded={open} onClick={toggle}>Sort cards</button>
@@ -19,6 +19,19 @@ afterEach(() => {
 })
 
 describe('shared dropdowns', () => {
+  it('keeps the active value in the trigger name and checks the same row in a portal', () => {
+    const change = vi.fn()
+    render(<DropdownMenu portal title="Sort" options={options} value="set" onChange={change}
+      trigger={({ open, toggle }) => <DropdownTrigger open={open} toggle={toggle} label="Sort" value="Set" />} />)
+    const button = screen.getByRole('button', { name: 'Sort: Set' })
+    fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Set', pressed: true })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Name' }))
+    expect(change).toHaveBeenCalledWith('name')
+    expect(document.activeElement).toBe(button)
+  })
+
   it('reveals the selected row when a resize leaves it below the fold', () => {
     const observers = []
     vi.stubGlobal('ResizeObserver', class {

@@ -40,10 +40,10 @@ export const TUNE_GOALS = Object.freeze({
 })
 
 export const TUNE_GOAL_LABELS = {
-  stronger: 'Stronger here',
-  softer: 'Softer here',
-  up: 'Move up',
-  down: 'Move down',
+  stronger: 'Upgrade',
+  softer: 'Power down',
+  up: 'Raise bracket',
+  down: 'Lower bracket',
 }
 
 // Preset swap limits; the panel also takes a custom number.
@@ -58,7 +58,7 @@ export const MIN_STRENGTH_GAIN = 4
 // Focus options for "stronger here". `lands` means fixing: basics out, lands
 // that make more of the deck's colours in.
 export const TUNE_FOCUS = Object.freeze({
-  any: { label: 'Any slot', role: null },
+  any: { label: 'All roles', role: null },
   ramp: { label: 'Ramp', role: 'Ramp' },
   draw: { label: 'Card draw', role: 'Draw' },
   removal: { label: 'Interaction', role: 'Removal' },
@@ -265,13 +265,13 @@ function dedupeByName(rows) {
 // the same way each time. Ordered by how much a single card does that.
 function softenReason(row, pairKeys) {
   const f = row.facts || {}
-  if (pairKeys.has(keyOfName(row.name))) return { rank: 0, reason: 'Two-card combo piece: ends games abruptly' }
+  if (pairKeys.has(keyOfName(row.name))) return { rank: 0, reason: 'Break up a two-card combo' }
   if (f.mld) return { rank: 1, reason: 'Mass land denial' }
   if (f.multiTurn) return { rank: 2, reason: 'Takes more than one extra turn' }
   if (f.extraTurn) return { rank: 3, reason: 'Extra turn' }
-  if (row.tutor) return { rank: 4, reason: 'Tutor: games play out the same way' }
-  if (f.pfm) return { rank: 5, reason: 'Permanent Fast Mana: explosive starts' }
-  if (row.fastMana) return { rank: 6, reason: 'Fast mana: explosive starts' }
+  if (row.tutor) return { rank: 4, reason: 'Run one fewer tutor' }
+  if (f.pfm) return { rank: 5, reason: 'Cut a fast mana permanent' }
+  if (row.fastMana) return { rank: 6, reason: 'Cut fast mana' }
   if (f.gc) return { rank: 7, reason: 'Game Changer' }
   return null
 }
@@ -327,7 +327,7 @@ export function planDeckTuning({
   const base = { goal, current, target, limitBracket, before, swaps: [], stuck: [], skipped: [], overBudget: false, spent: 0 }
   if (!BRACKET_LIMITS[limitBracket]) return { ...base, status: 'invalid', message: 'Pick a bracket.' }
   if ((goal === TUNE_GOALS.DOWN && !(target < current)) || (goal === TUNE_GOALS.UP && !(target > current))) {
-    return { ...base, status: 'invalid', message: 'Pick a bracket on that side of the current one.' }
+    return { ...base, status: 'invalid', message: `Choose a bracket ${goal === TUNE_GOALS.UP ? 'above' : 'below'} ${current}.` }
   }
   const limit = Math.max(1, Math.min(TUNE_MAX_SWAPS, Math.floor(maxSwaps) || 1))
   const lim = BRACKET_LIMITS[limitBracket]
@@ -388,8 +388,7 @@ export function planDeckTuning({
       return {
         ...base,
         status: 'none',
-        message: `Nothing measurable keeps this deck above Bracket ${target}.`
-          + (target <= 2 ? ' Brackets 1 and 2 differ only in intent, so set the number on the bracket badge.' : ' Set the number on the bracket badge.'),
+        message: `No cuts needed for the Bracket ${target} card limits.`,
         after: totals,
       }
     }
@@ -409,7 +408,7 @@ export function planDeckTuning({
         take(row, { name: fillerBasic || 'Wastes', isLand: true, strength: null, hasData: false, facts: null, role: ROLE_LANDS, owned: true }, reason, {
           preCounted: true,
           filler: true,
-          inReason: 'Nothing in your pool fits this slot and the bracket, so a basic land keeps the deck at size.',
+          inReason: 'A basic land keeps the deck at full size when no other replacement fits.',
         })
       } else {
         base.skipped.push({ name: row.name, reason: `No replacement for ${row.role} fits Bracket ${target}` })
@@ -420,11 +419,11 @@ export function planDeckTuning({
         : base.swaps.length > limit ? 'over_limit'
           : 'ready'
     const message = stuck.length
-      ? `Kept cards still break Bracket ${target}: ${stuck.map(s => `${s.name} (${s.reason})`).join('; ')}. Unkeep one to continue.`
+      ? `Bracket ${target} still needs a cut. ${stuck.map(s => `${s.name} (${s.reason})`).join(', ')}.${keepIds.size ? ' Reset your picks to allow these cuts.' : ''}`
       : base.skipped.length
         ? `No replacement found for ${base.skipped.map(s => s.name).join(', ')} within these limits${base.overBudget ? ', including your spending limit' : ''}.`
         : base.swaps.length > limit
-          ? `Bracket ${target} needs ${base.swaps.length} swaps; your limit is ${limit}. Raise the limit to see a complete move.`
+          ? `Bracket ${target} needs ${base.swaps.length} swaps. Raise your limit from ${limit} to save this list.`
           : null
     return { ...base, status, message, after: totals, needed: base.swaps.length }
   }
@@ -452,7 +451,7 @@ export function planDeckTuning({
       if (row.role === ROLE_WINCON) winconsLeft--
       for (const p of pairList) if (p.keys.includes(keyOfName(row.name))) brokenPairs.add(p.keys.join('|'))
     }
-    return finish(base, totals, 'Nothing explosive left to soften with your pool and locks.')
+    return finish(base, totals, 'No more swaps for tutors, fast mana, extra turns or combo pieces with these picks.')
   }
 
   // stronger / up — upgrades by strength gain.
@@ -498,14 +497,18 @@ export function planDeckTuning({
       roleCounts.set(role, (roleCounts.get(role) || 0) - 1)
       roleCounts.set(focusRole, (roleCounts.get(focusRole) || 0) + 1)
     }
-    take(row, { ...pick, role: focusRole || pick.role || role }, rebalance
-      ? `${role} is over its target; this slot moves to ${focusRole}`
-      : `Weaker than an available ${role} card by our ranking`,
-    { inReason: `${pick.name} ranks ${Math.round(pick.strength - row.strength)} points higher for this commander` })
+    const newRole = focusRole || pick.role || role
+    const reason = newRole !== role ? `Make room for more ${roleLabel(newRole)}` : `Upgrade ${roleLabel(role)}`
+    const inReason = rebalance
+      ? `You’re above your ${roleLabel(role)} target. Cutting ${row.name} makes room for ${pick.name}.`
+      : newRole !== role
+        ? sameRoleReason(row, pick)
+        : `${pick.name} ranks higher than ${row.name} for this commander.`
+    take(row, { ...pick, role: newRole }, reason, { inReason })
   }
   return finish(base, totals, goal === TUNE_GOALS.UP
-    ? `Nothing in your pool is clearly stronger within Bracket ${target} limits.`
-    : 'Nothing in your pool is clearly stronger within the current bracket.')
+    ? `No upgrades found for Bracket ${target} with these cards.`
+    : 'No upgrades found. Try another role or change your card pool.')
 }
 
 function finish(base, totals, emptyMessage) {
@@ -516,15 +519,14 @@ function finish(base, totals, emptyMessage) {
   return { ...base, status: 'ready', message: null, after: totals }
 }
 
+function roleLabel(role) {
+  return ({ [ROLE_WINCON]: 'win conditions', Draw: 'card draw', 'Board Wipe': 'board wipes' })[role] || role.toLowerCase()
+}
+
 function sameRoleReason(row, pick) {
-  const role = row.isLand ? 'land' : row.role
-  const owned = pick.owned ? 'From your collection. ' : ''
-  if (pick.strength != null && row.strength != null && row.hasData !== false && pick.hasData !== false) {
-    const d = Math.round(pick.strength - row.strength)
-    const cmp = d > 0 ? `${d} points higher` : d < 0 ? `${-d} points lower` : 'about the same'
-    return `${owned}Fills the same ${role} slot; ranks ${cmp} for this commander.`
-  }
-  return `${owned}Fills the same ${role} slot.`
+  if (row.isLand) return `You keep the same land count with ${pick.name}.`
+  if (pick.role && pick.role !== row.role) return `${pick.name} adds ${roleLabel(pick.role)} in place of ${roleLabel(row.role)}.`
+  return `${pick.name} takes ${row.name}’s place without cutting back on ${roleLabel(row.role)}.`
 }
 
 // Stronger, focus "Mana fixing": basics out, lands that produce two or more of
@@ -532,7 +534,7 @@ function sameRoleReason(row, pick) {
 // is short of, which is the order to spend them.
 function planFixing({ base, rows, pools, keepIds, limit, deckColors, candidateOk, take, totalsRef }) {
   const colors = new Set(deckColors || [])
-  if (colors.size < 2) return { ...base, status: 'none', message: 'Fixing needs a deck with two or more colours.', after: totalsRef() }
+  if (colors.size < 2) return { ...base, status: 'none', message: 'Mana fixing is available for multicolor decks.', after: totalsRef() }
   // One copy per basic name per swap; most-numerous basic first.
   const basics = rows.filter(r => !r.isCommander && r.isLand && isBasicName(r.name) && !keepIds.has(r.id))
     .sort((a, b) => ((b.qty || 1) - (a.qty || 1)) || a.name.localeCompare(b.name))
@@ -551,10 +553,11 @@ function planFixing({ base, rows, pools, keepIds, limit, deckColors, candidateOk
     if (!row) break
     if (!candidateOk(cand, { forRow: row })) continue
     remaining.set(row.id, remaining.get(row.id) - 1)
-    const made = (cand.colors || []).filter(x => colors.has(x)).join('')
-    take(row, cand, 'Basic land: makes one colour', { inReason: `Makes ${made} for this deck.` })
+    const names = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' }
+    const made = (cand.colors || []).filter(x => colors.has(x)).map(c => names[c] || c)
+    take(row, cand, 'Improve mana fixing', { inReason: `${cand.name} can produce ${made.join(' or ')} mana.` })
   }
-  return finish(base, totalsRef(), 'No land in your pool makes two or more of this deck’s colours.')
+  return finish(base, totalsRef(), 'No available lands produce two or more of your colors.')
 }
 
 /**
@@ -669,5 +672,5 @@ export function planApplyRows(sourceRows = [], swaps = []) {
 export function tuneSummary({ goal, target = null, swaps = [] }) {
   const label = TUNE_GOAL_LABELS[goal] || 'Tune'
   const n = swaps.length
-  return `${label}${target ? ` to Bracket ${target}` : ''}: ${n} swap${n === 1 ? '' : 's'}`
+  return `${label}${target ? ` to ${target}` : ''} · ${n} swap${n === 1 ? '' : 's'}`
 }

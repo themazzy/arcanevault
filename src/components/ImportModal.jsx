@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { sb } from '../lib/supabase'
 import { useSettings } from './SettingsContext'
 import { withNewDeckVisibility } from '../lib/newDeckVisibility'
-import { Modal, ConfirmModal, DropdownMenu } from './UI'
+import { Modal, ConfirmModal, DropdownMenu, DropdownTrigger } from './UI'
 import { getImportDiscardModel } from '../lib/importDiscard'
 import { importDeckFromUrl } from '../lib/deckBuilderApi'
 import {
@@ -25,7 +25,6 @@ import { ensureCardPrints, getCardPrint, withCardPrint } from '../lib/cardPrints
 import { toOwnedCardRow, toListItemRow, toDeckCardRow, mergeNonNull, resolvePurchasePrice } from '../lib/deckBuilderWrites'
 import { removeAcquiredFromWishlists, findOwnedCardNames } from '../lib/wishlistSync'
 import { putCards, putDeckAllocations, putFolderCards, putFolders } from '../lib/db'
-import { ChevronDownIcon, ChevronUpIcon } from '../icons'
 import styles from './ImportModal.module.css'
 import uiStyles from './UI.module.css'
 
@@ -906,14 +905,8 @@ export default function ImportModal({
                     searchable
                     emptyLabel={`No ${destinationLabel}s yet`}
                     trigger={({ open, toggle }) => (
-                      <button type="button" className={styles.folderComboBtn} aria-expanded={open} onClick={toggle}>
-                        <span className={!folderId ? styles.folderComboBtnPlaceholder : ''}>
-                          {selectedFolderName || `Choose ${noun.toLowerCase()}...`}
-                        </span>
-                        <span className={styles.folderComboArrow}>
-                          {open ? <ChevronUpIcon size={12} /> : <ChevronDownIcon size={12} />}
-                        </span>
-                      </button>
+                      <DropdownTrigger fullWidth open={open} toggle={toggle}
+                        value={selectedFolderName || `Choose ${destinationLabel}…`} />
                     )}
                   />
                   <button type="button" className={BTN_PRIMARY} onClick={() => setCreating(true)}>

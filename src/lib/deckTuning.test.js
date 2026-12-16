@@ -323,7 +323,7 @@ describe('planApplyRows', () => {
   })
 
   it('summarises a tune in one line', () => {
-    expect(tuneSummary({ goal: 'stronger', swaps: [1] })).toBe('Stronger here: 1 swap')
-    expect(tuneSummary({ goal: 'up', target: 4, swaps: [1, 2] })).toBe('Move up to Bracket 4: 2 swaps')
+    expect(tuneSummary({ goal: 'stronger', swaps: [1] })).toBe('Upgrade · 1 swap')
+    expect(tuneSummary({ goal: 'up', target: 4, swaps: [1, 2] })).toBe('Raise bracket to 4 · 2 swaps')
   })
 })

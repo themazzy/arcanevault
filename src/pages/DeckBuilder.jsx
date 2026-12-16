@@ -29,7 +29,7 @@ import {
 import styles from './DeckBuilder.module.css'
 import { useBottomBarClearance, MOBILE_TOOLBAR_HEIGHT, DECK_TOOLBAR_QUERY } from '../components/bottomBarClearance'
 import uiStyles from '../components/UI.module.css'
-import { DropdownPanel, Button, ConfirmModal, DropdownMenu, Select, Modal, SearchInput } from '../components/UI'
+import { DropdownPanel, Button, ConfirmModal, DropdownMenu, DropdownTrigger, Select, Modal, SearchInput } from '../components/UI'
 import { SearchSyntaxHelp } from '../components/SearchSyntaxHelp'
 import { useToast } from '../components/ToastContext'
 import PromptDialog from '../components/PromptDialog'
@@ -202,6 +202,18 @@ import { DeckCard } from '../components/deckBuilder/DeckCard'
 import { CategoryPickerModal } from '../components/deckBuilder/CategoryPickerModal'
 
 import { FloatingPreview, WarningTooltip } from '../components/deckBuilder/FloatingPreview'
+
+const DECK_VIEW_OPTIONS = [
+  ['list', 'List', ListViewIcon],
+  ['compact', 'Compact', TableViewIcon],
+  ['stacks', 'Stacks', StacksViewIcon],
+  ['grid', 'Grid', GridViewIcon],
+]
+
+const DECK_GROUP_OPTIONS = [
+  ['none', 'None'], ['type', 'Type'], ['category', 'Category'], ['cmc', 'Mana Value'],
+  ['color', 'Color'], ['rarity', 'Rarity'], ['set', 'Set'],
+]
 
 const DECK_SORT_OPTIONS = [
   ['type', 'Type'], ['color', 'Color'], ['name', 'Name A→Z'], ['name_desc', 'Name Z→A'],
@@ -590,17 +602,9 @@ function DeckInlineFilterBar({
         title="More Filters"
         wrapClassName={styles.columnMenuWrap}
         portal
-        trigger={({ toggle }) => (
-          <button
-            className={`${styles.groupToggle} ${styles.groupToggleIcon}${advancedCount ? ' ' + styles.groupToggleActive : ''}`}
-            onClick={toggle}
-            title="Card type, mana value and rarity filters"
-            aria-label="More filters"
-          >
-            <FilterIcon size={15} />
-            <span className={styles.toggleLabel}>More</span>
-            {advancedCount > 0 && <span className={styles.filterCountBadge}>{advancedCount}</span>}
-          </button>
+        trigger={({ open, toggle }) => (
+          <DropdownTrigger open={open} toggle={toggle} label="More" icon={FilterIcon} value={advancedCount || null}
+            title="Card type, mana value and rarity filters" aria-label="More filters" />
         )}
       >
         {() => (
@@ -2583,12 +2587,7 @@ export default function DeckBuilderPage() {
       <section className={styles.mobileOrganizeSection}>
         <div className={styles.menuSectionLabel}>View</div>
         <div className={styles.mobileOrganizeGrid}>
-          {[
-            ['list', 'List', ListViewIcon],
-            ['compact', 'Compact', TableViewIcon],
-            ['stacks', 'Stacks', StacksViewIcon],
-            ['grid', 'Grid', GridViewIcon],
-          ].map(([value, label, ViewIcon]) => (
+          {DECK_VIEW_OPTIONS.map(([value, label, ViewIcon]) => (
             <button
               key={value}
               type="button"
@@ -2625,10 +2624,7 @@ export default function DeckBuilderPage() {
       <section className={styles.mobileOrganizeSection}>
         <div className={styles.menuSectionLabel}>Group</div>
         <div className={`${styles.mobileOrganizeGrid} ${styles.mobileOrganizeGridDense}`}>
-          {[
-            ['none', 'None'], ['type', 'Type'], ['category', 'Category'], ['cmc', 'Mana Value'],
-            ['color', 'Color'], ['rarity', 'Rarity'], ['set', 'Set'],
-          ].map(([value, label]) => (
+          {DECK_GROUP_OPTIONS.map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -6624,42 +6620,26 @@ export default function DeckBuilderPage() {
                   title="View Style"
                   wrapClassName={`${styles.columnMenuWrap} ${styles.deskOnly}`}
                   portal
-                  trigger={({ toggle }) => {
-                    const ViewIcon = (
-                      deckView === 'compact' ? TableViewIcon :
-                      deckView === 'stacks'  ? StacksViewIcon :
-                      deckView === 'grid'    ? GridViewIcon :
-                      ListViewIcon
-                    )
+                  trigger={({ open, toggle }) => {
+                    const [, label, ViewIcon] = DECK_VIEW_OPTIONS.find(([key]) => deckView === key) || DECK_VIEW_OPTIONS[0]
                     return (
-                      <button
-                        className={`${styles.groupToggle} ${styles.groupToggleIcon}`}
-                        onClick={toggle}
-                        title="View style"
-                        aria-label="View style"
-                      >
-                        <ViewIcon size={15} />
-                        <span className={styles.toggleLabel}>View</span>
-                      </button>
+                      <DropdownTrigger open={open} toggle={toggle} icon={ViewIcon} label="View"
+                        value={label}
+                        title="View style" aria-label="View style" />
                     )
                   }}
                 >
                   {({ close }) => (
                     <div className={uiStyles.responsiveMenuList}>
-                      {[
-                        ['list',    'List',    ListViewIcon],
-                        ['compact', 'Compact', TableViewIcon],
-                        ['stacks',  'Stacks',  StacksViewIcon],
-                        ['grid',    'Grid',    GridViewIcon],
-                      ].map(([v, label, ViewIcon]) => (
+                      {DECK_VIEW_OPTIONS.map(([v, label, ViewIcon]) => (
                         <button
-                          key={v}
+                          key={v} aria-pressed={deckView === v}
                           className={`${uiStyles.responsiveMenuAction}${deckView === v ? ' ' + uiStyles.responsiveMenuActionActive : ''}`}
                           onClick={() => { setDeckView(v); close?.() }}
                         >
                           <span><ViewIcon size={13} />{label}</span>
                           <span className={uiStyles.responsiveMenuCheck} aria-hidden="true">
-                            {deckView === v ? <CheckIcon size={11} /> : ''}
+                            {deckView === v ? <CheckIcon size={15} /> : ''}
                           </span>
                         </button>
                       ))}
@@ -6672,45 +6652,32 @@ export default function DeckBuilderPage() {
                   wrapClassName={`${styles.columnMenuWrap} ${styles.deskOnly}`}
                   portal
                   trigger={({ open, toggle }) => (
-                    <button
-                      className={`${styles.groupToggle} ${styles.groupToggleIcon}${deckSort ? ' '+styles.groupToggleActive : ''}`}
-                      onClick={toggle}
-                      aria-expanded={open}
-                      title="Sort cards"
-                      aria-label="Sort cards"
-                    >
-                      <SortIcon size={15} />
-                      <span className={styles.toggleLabel}>Sort</span>
-                    </button>
+                    <DropdownTrigger open={open} toggle={toggle} icon={SortIcon} label="Sort"
+                      value={DECK_SORT_OPTIONS.find(([key]) => deckSort === key)?.[1]}
+                      title="Sort cards" aria-label="Sort cards" />
                   )}
                 />
                 <DropdownMenu
                   title="Group By"
                   wrapClassName={`${styles.columnMenuWrap} ${styles.deskOnly}`}
                   portal
-                  trigger={({ toggle }) => (
-                    <button
-                      className={`${styles.groupToggle} ${styles.groupToggleIcon}${groupBy !== 'none' ? ' '+styles.groupToggleActive : ''}`}
-                      onClick={toggle}
-                      title="Group cards"
-                      aria-label="Group cards"
-                    >
-                      <GridViewIcon size={15} />
-                      <span className={styles.toggleLabel}>Group</span>
-                    </button>
+                  trigger={({ open, toggle }) => (
+                    <DropdownTrigger open={open} toggle={toggle} icon={GridViewIcon} label="Group"
+                      value={DECK_GROUP_OPTIONS.find(([key]) => groupBy === key)?.[1]}
+                      title="Group cards" aria-label="Group cards" />
                   )}
                 >
                   {({ close }) => (
                     <div className={uiStyles.responsiveMenuList}>
-                      {[['none','None'],['type','By Type'],['category','By Category'],['cmc','By Mana Value'],['color','By Color'],['rarity','By Rarity'],['set','By Set']].map(([v, label]) => (
+                      {DECK_GROUP_OPTIONS.map(([v, label]) => (
                         <button
-                          key={v}
+                          key={v} aria-pressed={groupBy === v}
                           className={`${uiStyles.responsiveMenuAction}${groupBy === v ? ' ' + uiStyles.responsiveMenuActionActive : ''}`}
                           onClick={() => { setGroupBy(v); close?.() }}
                         >
                           <span>{label}</span>
                           <span className={uiStyles.responsiveMenuCheck} aria-hidden="true">
-                            {groupBy === v ? <CheckIcon size={11} /> : ''}
+                            {groupBy === v ? <CheckIcon size={15} /> : ''}
                           </span>
                         </button>
                       ))}
@@ -6733,16 +6700,9 @@ export default function DeckBuilderPage() {
                     title="Visible Columns"
                     wrapClassName={`${styles.columnMenuWrap} ${styles.deskOnly}`}
                     portal
-                    trigger={({ toggle }) => (
-                      <button
-                        className={`${styles.groupToggle} ${styles.groupToggleIcon}`}
-                        onClick={toggle}
-                        title="Visible columns"
-                        aria-label="Visible columns"
-                      >
-                        <SettingsIcon size={15} />
-                        <span className={styles.toggleLabel}>Columns</span>
-                      </button>
+                    trigger={({ open, toggle }) => (
+                      <DropdownTrigger open={open} toggle={toggle} icon={SettingsIcon} label="Columns"
+                        title="Visible columns" aria-label="Visible columns" />
                     )}
                   >
                     {() => (

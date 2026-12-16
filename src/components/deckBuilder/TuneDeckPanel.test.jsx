@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import TuneDeckPanel from './TuneDeckPanel'
@@ -56,7 +56,7 @@ describe('TuneDeckPanel', () => {
   it('opens on "move down" to the declared bracket when the estimate is higher', () => {
     setup()
     const dialog = screen.getByRole('dialog', { name: 'Tune deck' })
-    expect(within(dialog).getByRole('button', { name: /Move down/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(dialog).getByRole('button', { name: /Lower bracket/ }).getAttribute('aria-pressed')).toBe('true')
     expect(within(dialog).getByText('Ancient Tomb')).toBeTruthy()
     expect(within(dialog).getByText('Watery Grave')).toBeTruthy()
   })
@@ -67,7 +67,7 @@ describe('TuneDeckPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Try another' }))
     expect(screen.getByText('Drowned Catacomb')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Keep this card' }))
-    expect(screen.getByText(/Kept cards still break Bracket 3/)).toBeTruthy()
+    expect(screen.getByText(/Bracket 3 still needs a cut/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Save as private copy' }).disabled).toBe(true)
   })
 
@@ -85,7 +85,7 @@ describe('TuneDeckPanel', () => {
     const props = setup({ combosChecked: false, verifyCombos: vi.fn(async () => ({ pairs: [['Isochron Scepter', 'Dramatic Reversal']] })) })
     await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
     expect(props.onSave).not.toHaveBeenCalled()
-    expect(screen.getByText(/would still have Isochron Scepter \+ Dramatic Reversal\. Press Check combos/)).toBeTruthy()
+    expect(screen.getByText(/still has Isochron Scepter \+ Dramatic Reversal\. Check combos/)).toBeTruthy()
   })
 
   it('staying in a bracket only refuses pairs the swaps bring in', async () => {
@@ -97,7 +97,7 @@ describe('TuneDeckPanel', () => {
       pools: { ...base.pools, Draw: [{ name: 'Great Draw', role: 'Draw', strength: 80, hasData: true, facts: NO, isLand: false, owned: true }] },
     }
     const props = setup({ estimate: 3, declared: 3, inputs: tuned, verifyCombos: vi.fn(async () => ({ pairs: [['Isochron Scepter', 'Dramatic Reversal']] })) })
-    expect(screen.getByRole('button', { name: /Stronger/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: /Upgrade/ }).getAttribute('aria-pressed')).toBe('true')
     await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
     expect(props.verifyCombos).toHaveBeenCalledTimes(1)
     expect(props.onSave).toHaveBeenCalledTimes(1)
@@ -117,8 +117,53 @@ describe('TuneDeckPanel', () => {
   })
 
   it('on someone else\u2019s deck says their list is never changed', () => {
-    setup({ embedded: true, ownerLabel: 'Alex' })
-    expect(screen.getByText(/Alex’s deck is never changed; saving makes a private copy in your decks/)).toBeTruthy()
+    setup({ ownerLabel: 'Alex' })
+    expect(screen.getByText(/Alex’s deck won’t change/)).toBeTruthy()
+  })
+
+  it('shows the deck front face and owned print, and enlarges the selected card', async () => {
+    const data = inputs()
+    data.rows[0].sfCard = { card_faces: [{ image_uris: { normal: '/tomb.jpg' } }] }
+    data.pools.Lands[0].cand = { card: { scryfall_id: 'abcdef00-0000-0000-0000-000000000000' } }
+    const props = setup({ inputs: data, requestPrintings: vi.fn(), printingFor: () => ({ image: '/other.jpg' }) })
+    expect(screen.getByAltText('Ancient Tomb').getAttribute('src')).toBe('/tomb.jpg')
+    expect(screen.getByAltText('Watery Grave').src).toContain('/small/front/a/b/abcdef00-')
+    expect(props.requestPrintings).not.toHaveBeenCalled()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Enlarge Ancient Tomb' }))
+    const preview = screen.getByRole('dialog', { name: 'Ancient Tomb' })
+    expect(within(preview).getByAltText('Ancient Tomb')).toBeTruthy()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Ancient Tomb' })).toBeNull()
+    expect(props.onClose).not.toHaveBeenCalled()
+  })
+
+  it('resolves unowned cards by name and keeps their name and price if art fails', async () => {
+    const data = inputs()
+    data.rows[0].card = { image_uri: '/deck.jpg' }
+    data.pools.Lands[0].cand = { image: '/owned.jpg' }
+    const props = setup({ inputs: data, requestPrintings: vi.fn(), printingFor: name =>
+      name === 'Drowned Catacomb' ? { image: '/display.jpg' } : undefined })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try another' }))
+    expect(props.requestPrintings).toHaveBeenCalledWith(['Drowned Catacomb'])
+    const art = screen.getByAltText('Drowned Catacomb')
+    expect(art.getAttribute('src')).toBe('/display.jpg')
+    fireEvent.error(art)
+    expect(screen.getByText('Drowned Catacomb')).toBeTruthy()
+    expect(screen.queryByAltText('Drowned Catacomb')).toBeNull()
+    expect(screen.getByText('€1.00 to buy')).toBeTruthy()
+  })
+
+  it('shows mana symbols and the swap explanation for nonlands', async () => {
+    const data = inputs()
+    data.rows = [{ ...data.rows[0], name: 'Mind Stone', isLand: false, role: 'Ramp', facts: NO, card: { mana_cost: '{2}', cmc: 2 } }]
+    data.pools = { Ramp: [{ name: 'Sol Ring', strength: 90, hasData: true, owned: true, facts: NO, role: 'Ramp', cand: { mana_cost: '{1}', cmc: 1 } }] }
+    setup({ inputs: data, estimate: 3 })
+    expect(screen.getByAltText('{2}')).toBeTruthy()
+    expect(screen.getByAltText('{1}')).toBeTruthy()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Why?' }))
+    expect(screen.getByText('Upgrade ramp')).toBeTruthy()
+    expect(screen.getByText(/Mana value 2 → 1/)).toBeTruthy()
   })
 
   it('offers Apply to this deck only with onApply, checks combos first, and never on someone else\u2019s deck', async () => {
@@ -128,7 +173,7 @@ describe('TuneDeckPanel', () => {
     cleanup()
 
     const props = setup({ onApply: vi.fn(async () => {}) })
-    expect(screen.getByText(/You can undo it until the deck is next edited/)).toBeTruthy()
+    expect(screen.getByText(/You can undo these swaps until your next edit/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Apply to this deck' }))
     expect(props.verifyCombos).toHaveBeenCalledTimes(1)
     expect(props.onApply).toHaveBeenCalledWith(expect.objectContaining({ goal: 'down', target: 3 }))
@@ -141,7 +186,7 @@ describe('TuneDeckPanel', () => {
     expect(screen.getByText(/deck changed since this proposal/)).toBeTruthy()
     cleanup()
 
-    setup({ onApply: vi.fn(), embedded: true, ownerLabel: 'Alex' })
+    setup({ onApply: vi.fn(), ownerLabel: 'Alex' })
     expect(screen.queryByRole('button', { name: 'Apply to this deck' })).toBeNull()
   })
 
@@ -150,6 +195,7 @@ describe('TuneDeckPanel', () => {
     setup({ spendLimit: 5, candidatePrice: () => 12, extraControls: <span>Spend menu</span> })
     const dialog = screen.getByRole('dialog', { name: 'Tune deck' })
     expect(within(dialog).getByText('Spend menu')).toBeTruthy()
+    expect(within(dialog).getByText('€0 of €5 budget')).toBeTruthy()
     // Watery Grave is owned (free); rejecting it leaves only an unowned land over the limit.
     await user.click(within(dialog).getByRole('button', { name: /Try another/ }))
     expect(within(dialog).queryByText('Drowned Catacomb')).toBeNull()

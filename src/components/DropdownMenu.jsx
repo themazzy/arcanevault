@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { CheckIcon, CloseIcon } from '../icons'
+import { CheckIcon, ChevronDownIcon, CloseIcon } from '../icons'
 import styles from './UI.module.css'
 import { useModalKeys } from './useModalKeys'
 import menu from './DropdownMenu.module.css'
@@ -8,6 +8,20 @@ import menu from './DropdownMenu.module.css'
 // Search suggestions and context menus supply their own anchor and interactions.
 export function DropdownPanel({ as: Tag = 'div', className = '', ...props }) {
   return <Tag className={`${menu.surface} ${className}`} {...props} />
+}
+
+// Keep the full accessible name when a narrow toolbar hides the value or label.
+export function DropdownTrigger({ open, toggle, icon: Icon, label, value, fullWidth = false, className = '', ...props }) {
+  const hasValue = value !== undefined && value !== null && value !== ''
+  return (
+    <button type="button" className={`${menu.trigger} ${fullWidth ? menu.fullWidth : ''} ${className}`} aria-expanded={open}
+      aria-label={[label, value].filter(v => v || v === 0).join(': ')} onClick={toggle} {...props}>
+      {Icon && <Icon size={15} />}
+      {label && <span>{label}</span>}
+      {hasValue && <b>{value}</b>}
+      <ChevronDownIcon size={11} />
+    </button>
+  )
 }
 
 function DropdownOptions({ title, options, value, onChange, close, searchable, emptyLabel }) {

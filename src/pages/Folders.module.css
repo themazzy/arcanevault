@@ -392,103 +392,6 @@
   display: inline-flex;
   align-items: center;
 }
-.sortDropdownBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  background: transparent;
-  border: 1px solid var(--s-border2);
-  border-radius: 4px;
-  padding: 0 0 0 var(--control-padding-x);
-  color: var(--text-dim);
-  font-family: var(--font-display);
-  font-size: var(--control-font-size);
-  letter-spacing: var(--control-letter-spacing);
-  cursor: pointer;
-  transition: all 0.15s;
-  white-space: nowrap;
-  height: var(--control-height);
-  box-sizing: border-box;
-  line-height: 1;
-}
-.sortDropdownBtn > svg {
-  display: block;
-  flex-shrink: 0;
-}
-.sortDropdownBtn > span:first-of-type {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-  padding-right: 8px;
-}
-.sortDropdownBtn:hover {
-  background: var(--s-subtle);
-  color: var(--text);
-  border-color: var(--s-medium);
-}
-.sortArrowWrap {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 9px;
-  border-left: 1px solid var(--s-border2);
-  margin-left: 4px;
-}
-
-.sortArrow {
-  display: block;
-  opacity: 0.5;
-  transition: transform 0.18s, opacity 0.15s;
-}
-
-.sortDropdownBtn:hover .sortArrow { opacity: 0.85; }
-.sortArrowOpen {
-  transform: rotate(180deg);
-}
-.sortDropdownMenu {
-  position: absolute;
-  top: calc(100% + 5px);
-  right: 0;
-  min-width: 180px;
-  width: max-content;
-  max-width: min(240px, calc(100vw - 20px));
-  background: var(--popup-bg);
-  border: 1px solid rgba(180,140,60,0.22);
-  border-radius: 6px;
-  box-shadow: 0 12px 32px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.03) inset;
-  z-index: 100;
-  overflow: hidden;
-  animation: dropIn 0.12s ease-out;
-}
-@keyframes dropIn {
-  from { opacity: 0; transform: translateY(-4px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-.sortDropdownItem {
-  display: block;
-  width: 100%;
-  padding: 9px 16px;
-  background: none;
-  border: none;
-  color: var(--text-dim);
-  font-family: var(--font-display);
-  font-size: 0.72rem;
-  letter-spacing: 0.04em;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s;
-  white-space: nowrap;
-}
-.sortDropdownItem:hover {
-  background: var(--s2);
-  color: var(--text);
-}
-.sortDropdownItemActive {
-  color: var(--gold) !important;
-  background: rgba(201,168,76,0.08) !important;
-}
-
 /* ── Share button ────────────────────────────────────────────────────────────*/
 .shareBtn {
   position: absolute; bottom: 10px; right: 10px;
@@ -1381,10 +1284,6 @@
     min-width: 0;
     max-width: none;
   }
-  :global([class*="headerFloatingToolbar"]) .sortDropdownBtn > span:first-of-type {
-    padding-right: 0;
-  }
-  .sortDropdownMenu,
   .groupCogMenu {
     right: 0;
     left: auto;
