@@ -104,7 +104,7 @@ import {
 } from '../lib/deckBuilderWrites'
 import { makeDeckCopyMeta, getNextCopyDeckName } from '../lib/deckDuplicate'
 import { saveTunedDeckCopy } from '../lib/tunedDeckCopy'
-import { applyTuneInPlace, undoLastTune, fetchTuneUndoStatus, deckUndoSignature } from '../lib/tuneApply'
+import { undoLastTune, fetchTuneUndoStatus, deckUndoSignature } from '../lib/tuneApply'
 import {
   ListViewIcon,
   StacksViewIcon,
@@ -725,6 +725,7 @@ import DeckWinrateMini from '../components/deckBuilder/DeckWinrateMini'
 import DeckImportModal from '../components/deckBuilder/DeckImportModal'
 import CombosTab from '../components/deckBuilder/CombosTab'
 import ShareDeckModal from '../components/deckBuilder/ShareDeckModal'
+import TunedCopyPrompt from '../components/deckBuilder/TunedCopyPrompt'
 import GuidedBuildOverlay from '../components/deckBuilder/GuidedBuildOverlay'
 
 // Split out of the route chunk. Each of these mounts only behind a click, and
@@ -750,7 +751,7 @@ import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
 
 // Fills type line, mana cost, cmc, color identity and the printing fields a
 // deck_cards_view row lacks, from Scryfall metadata. Used by the deck load and
-// by the reload after an in-place Tune apply or undo.
+// by the reload when undoing an older in-place tune.
 async function enrichDeckCardsWithMetadata(rows) {
   const rowsNeedingMeta = (rows || []).filter(row => !row.type_line || !row.image_uri || row.cmc == null)
   if (!rowsNeedingMeta.length) return rows || []
@@ -926,8 +927,7 @@ export default function DeckBuilderPage() {
   // list's signature, which hides the undo (the server would refuse it too).
   const [tuneUndo, setTuneUndo] = useState(null)
   const tuneUndoBusyRef = useRef(false)
-  // The open deck, for the apply toast's Undo: it can be pressed after
-  // navigating to another deck, and must not act on that one.
+  // An undo from before Tune became copy-only can finish after navigation.
   const openDeckIdRef = useRef(deckId)
   useEffect(() => { openDeckIdRef.current = deckId }, [deckId])
   const [isAdmin, setIsAdmin] = useState(false)
@@ -2275,11 +2275,10 @@ export default function DeckBuilderPage() {
     })
     setShowBuildAssistant(false)
     setAssistantTune(false)
-    showToast(`Saved \u201c${saved.name}\u201d as a private copy. Your original deck is unchanged.`)
-    navigate(`/builder/${saved.id}`)
+    navigate(`/builder/${saved.id}`, { state: { tunedCopyId: saved.id } })
   }
 
-  // Pending quantity edits are debounced writes; an apply or undo checks the
+  // Pending quantity edits are debounced writes; an undo checks the
   // server's list, so they go first.
   async function flushPendingQtyWrites() {
     const ids = [...qtyTimers.current.keys()]
@@ -2291,7 +2290,7 @@ export default function DeckBuilderPage() {
     }))
   }
 
-  // After a server-side change of the whole list (Tune apply or undo): the
+  // After undoing a previous in-place tune, reload the
   // rows and categories as the server now has them, ids included. The page
   // component is reused across /builder/:id, so if the owner has moved to
   // another deck meanwhile nothing is installed and null comes back.
@@ -2319,59 +2318,6 @@ export default function DeckBuilderPage() {
     deckCardsRef.current = enriched
     setDeckCards(enriched)
     return enriched
-  }
-
-  // Tune deck applied to this deck (owner's builder deck only). The server
-  // applies every swap in one transaction, refusing if a cut row changed
-  // since the preview, and keeps one undo record. A linked pair's collection
-  // half is untouched; the builder's sync review shows the drift.
-  async function handleApplyTune({ swaps, goal, target }) {
-    if (!deckId || !user?.id || isCollectionDeck) throw new Error('Applying isn’t available on this deck.')
-    if (!requireHydratedDeck()) throw new Error('This deck is still loading. Try again in a moment.')
-    assertOnline('You’re offline. Applying a tune needs a connection.')
-    await flushPendingQtyWrites()
-    const before = new Set(deckCardsRef.current.map(dc => dc.id))
-    const result = await applyTuneInPlace({
-      deckId,
-      userId: user.id,
-      priceSource: price_source,
-      sourceRows: deckCardsRef.current,
-      swaps,
-      goal,
-      target,
-    })
-    logDeckChange(deckId, user.id, 'Tune', `${result.summary}, applied to this deck`)
-    if (openDeckIdRef.current !== deckId) return
-    // The assistant stays open (and the deck behind it untouchable) until the
-    // reload has landed.
-    let rows
-    try {
-      rows = await reloadDeckCardsFromServer(deckId)
-      if (!rows) return
-    } catch (err) {
-      setShowBuildAssistant(false)
-      setAssistantTune(false)
-      console.error('[DeckBuilder] reload after tune failed:', err)
-      showToast('The tune was applied, but the deck couldn’t reload. Refresh the page to see it.', { tone: 'error', duration: 6000 })
-      return
-    }
-    setShowBuildAssistant(false)
-    setAssistantTune(false)
-    queueOwnershipRefreshForRows(rows.filter(r => !before.has(r.id)))
-    setTuneUndo({ summary: result.summary, sig: deckUndoSignature(rows) })
-    const linkedNote = deckMetaRef.current?.linked_deck_id ? ' Sync Collection to match your cards.' : ''
-    showToast(`Applied ${swaps.length} swap${swaps.length === 1 ? '' : 's'} to this deck.${linkedNote}`, {
-      tone: 'success',
-      duration: 10000,
-      actionLabel: 'Undo',
-      onAction: () => {
-        if (openDeckIdRef.current !== deckId) {
-          showToast('Open that deck again to undo its tune (More \u2192 Undo last tune).', { tone: 'info' })
-          return
-        }
-        return handleUndoTune()
-      },
-    })
   }
 
   async function handleUndoTune() {
@@ -7144,6 +7090,10 @@ export default function DeckBuilderPage() {
 
       </div>
 
+      {deckHydrated && deck?.id === deckId && deck.type === 'builder_deck' && !deckMeta.linked_deck_id && !showMakeDeck && (
+        <TunedCopyPrompt deck={deck} onReview={() => setShowMakeDeck(true)} />
+      )}
+
       {/* Make Deck modal */}
       {showMakeDeck && (
         <MakeDeckModal
@@ -7478,7 +7428,6 @@ export default function DeckBuilderPage() {
           initialTune={assistantTune}
           linkedDeckId={getAllocationDeckId()}
           onSaveTunedCopy={isCollectionDeck ? undefined : handleSaveTunedCopy}
-          onApplyTune={isCollectionDeck ? undefined : handleApplyTune}
           onAddCard={addCardToDeck}
           onAddCards={addCardsToDeckBulk}
           onUndoAutoFill={undoAutoFill}

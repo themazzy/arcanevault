@@ -26,7 +26,7 @@
   background: linear-gradient(105deg, color-mix(in srgb, var(--gold) 9%, transparent), transparent 80%);
   border-bottom: 1px solid var(--line);
 }
-.heading, .commander, .actions, .footerButtons, .summary, .reset, .checked {
+.heading, .commander, .actions, .footerButtons, .summary, .checked {
   display: flex;
   align-items: center;
 }
@@ -43,7 +43,7 @@
 }
 .commander { gap: 7px; color: var(--muted); margin-top: 5px; font-size: .84rem; }
 .commander svg { flex: none; color: var(--ink); }
-.close, .tools button, .summary button, .reset button, .goals button, .limits button {
+.close, .tools button, .summary button, .goals button, .more {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -67,21 +67,21 @@
 .body::-webkit-scrollbar { width: 6px; }
 .body::-webkit-scrollbar-thumb { background: var(--gold-dim); border-radius: 6px; }
 .setup { min-width: 0; padding: 0; margin: 0; border: 0; }
-.goals, .limits {
+.goals {
   display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   padding: 3px;
   gap: 3px;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 8px;
 }
-.goals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .goals button { min-height: 36px; padding: 4px; }
-.panel :is(.goals, .limits, .tools, .summary, .reset) button:hover:not(:disabled), .close:hover {
+.panel :is(.goals, .tools, .summary) button:hover:not(:disabled), .close:hover, .more:hover:not(:disabled) {
   background: var(--s3);
   color: var(--text);
 }
-.panel :is(.goals, .limits) button[aria-pressed="true"] {
+.panel .goals button[aria-pressed="true"] {
   color: var(--ink);
   background: color-mix(in srgb, var(--gold) 13%, var(--bg2));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 35%, transparent);
@@ -108,18 +108,6 @@
   margin-bottom: 5px;
 }
 .field button[aria-expanded] { justify-content: space-between; }
-.limits { grid-template-columns: repeat(3, 1fr) minmax(78px, 1.7fr); }
-.limits button { min-height: 31px; }
-.limits input {
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--bg2);
-  color: var(--text);
-  font-size: .8rem;
-  text-align: center;
-}
-.limits input::placeholder { color: var(--text-dim); }
 .summary {
   flex-wrap: wrap;
   margin-top: 17px;
@@ -130,11 +118,10 @@
   font-size: .79rem;
 }
 .summary h3 { font: 600 1.05rem/1.4 'Cinzel', Georgia, serif; color: var(--text); }
-.checked, .summary button { margin-left: auto; gap: 5px; }
+.checked { margin-left: auto; gap: 5px; min-height: 31px; }
 .checked, .ownership { color: var(--muted); }
 .checked svg, .ownership svg { color: var(--green); }
-.summary button, .reset button { padding: 6px; color: var(--ink); }
-.reset { gap: 10px; font-size: .79rem; }
+.summary button { padding: 6px; color: var(--ink); }
 .panel .note, .panel .warning {
   border-left: 2px solid var(--gold-dim);
   padding: 10px 12px;
@@ -153,6 +140,26 @@
   border-radius: 9px;
 }
 .swap[data-flagged="true"] { border-color: var(--orange); }
+.swap[data-kept="true"] { background: var(--bg); }
+.swap[data-kept="true"] .pair { opacity: .58; }
+.swap[data-kept="true"] .pair:focus-within { opacity: 1; }
+.tools button[aria-pressed="true"] { color: var(--ink); }
+.kept {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 5px;
+  padding-inline: 7px;
+  color: var(--muted);
+  font-size: .78rem;
+}
+.panel .more {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
 .pair, .tools {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr);
@@ -212,7 +219,9 @@
 }
 .footerText { flex: 1 1 240px; color: var(--muted); font-size: .74rem; line-height: 1.5; overflow-wrap: anywhere; }
 .footerText > * { display: block; }
-.footerText strong { font-size: .84rem; color: var(--text); }
+.footerText .totals { display: flex; flex-wrap: wrap; gap: 1px 12px; font-size: .81rem; color: var(--text); }
+.totals span:first-child { color: var(--ink); }
+.totals span:nth-child(2) { font-weight: 500; color: var(--muted); }
 .footerButtons { gap: 8px; margin-left: auto; }
 .lightbox.lightbox {
   width: min(420px, 100%, 62dvh);
@@ -235,12 +244,13 @@
   .swap { padding: 12px 8px 3px; }
   .actions { padding-block: 10px; }
   .field { flex-basis: 145px; }
-  .field:has(.limits) { flex-basis: 220px; }
 }
 @media (max-width: 480px) {
   .field { flex-basis: 110px; }
   .field button[aria-expanded] { padding-inline: 8px; gap: 4px; }
   .summary { gap: 4px 8px; }
+  .summary[data-edited="true"] h3 { display: none; }
+  .summary h3 { font-size: .93rem; }
   .summary button { padding-inline: 2px; }
   .body { padding-top: 12px; }
   .tools button { padding-inline: 2px; font-size: .74rem; gap: 2px; }
@@ -250,6 +260,7 @@
   .goals button { font-size: .75rem; }
   .footerButtons { width: 100%; gap: 5px; }
   .footerButtons button { padding: 5px 8px; white-space: normal; flex: 1 1 auto; min-width: 0; }
+  .footerText .totals { font-size: .75rem; column-gap: 8px; }
 }
 @media (max-width: 640px) {
   .optionsToggle {
@@ -277,8 +288,7 @@
   .actions { gap: 5px; }
 }
 @media (pointer: coarse), (max-width: 640px) {
-  .tools button, .limits button, .goals button, .field button[aria-expanded], .summary button, .footerButtons button { min-height: 44px; }
-  .limits input { font-size: 1rem; }
+  .tools button, .goals button, .field button[aria-expanded], .summary button, .checked, .footerButtons button { min-height: 44px; }
 }
 @media (max-height: 520px) {
   .panel { display: block; overflow-y: auto; }

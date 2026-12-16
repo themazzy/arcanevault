@@ -29,7 +29,7 @@ import {
   FAST_MANA_NAMES,
 } from '../../lib/commanderBracket'
 import { lookupCombos } from '../../lib/comboLookup'
-import { keyOfName, proposedBracketInput } from '../../lib/deckTuning'
+import { keyOfName, proposedBracketInput, tuneCandidatesForRole } from '../../lib/deckTuning'
 import TuneDeckPanel from './TuneDeckPanel'
 import {
   analyzeBuildPlan,
@@ -646,7 +646,7 @@ function MenuOption({ active, onClick, children, desc }) {
 // needs — enabler targets, type floors, top-end allowance, the draw sub-curve
 // share — is derived per commander from that commander's EDHREC page, so the
 // settings that used to be knobs tune themselves and stay hidden.
-export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, declaredBracket = null, initialTune = false, tuneOnly = false, ownerLabel = null, linkedDeckId = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onSaveTunedCopy, onApplyTune, onClose }) {
+export function BuildAssistant({ userId, commander, format: formatId = 'commander', deckCards = [], experimental = false, rulebreakers = null, declaredBracket = null, initialTune = false, tuneOnly = false, ownerLabel = null, linkedDeckId = null, onAddCard, onAddCards, onUndoAutoFill, onPlaytest, onRemoveCard, onRemoveCards, onAddToWishlist, onAddBasics, onSaveTunedCopy, onClose }) {
   // Unknown ids fall back to Commander; DeckBuilder only opens the assistant
   // for the command-zone formats assistantFormat knows.
   const fmt = useMemo(() => assistantFormat(formatId) || assistantFormat('commander'), [formatId])
@@ -700,6 +700,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   const [binderFolders, setBinderFolders] = useState([]) // [{ id, name }] for the binder menu
   // Copies per name (binderStockByName): free in usable binders vs owned elsewhere.
   const [binderStock, setBinderStock] = useState(null)
+  const [tuneStock, setTuneStock] = useState(null)
   const [curveTarget, setCurveTarget] = useState(null) // target avg CMC (EDHREC data → archetype fallback)
   const [suggestionSource, setSuggestionSource] = useState('both') // 'both' | 'edhrec' | 'recommander'
   // Which pool auto-fill builds from. Declared up here with the rest of the
@@ -867,14 +868,10 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         metaFetchedRef.current = false
         metaAttemptedRef.current = new Set()
         metaReplanPendingRef.current = false
-        // Tune a Copy on someone else's deck can be the viewer's first page
-        // on this browser, so the IDB collection read below may be empty or
-        // stale. Refresh it first; a failure stops here rather than tuning
-        // against a collection we couldn't read.
-        // The pool is then built from the fetched snapshot itself, not the
-        // cache, so nothing another device has since deleted can linger in it.
+        // Opening Tune directly from either deck page needs current placements,
+        // including cards moved into a deck on another device.
         let snapshot = null
-        if (tuneOnly) {
+        if (tuneOnly || initialTune) {
           try { snapshot = await refreshLocalCollection(userId) }
           catch (err) { throw new Error(`Couldn't load your collection: ${err?.message || err}`) }
           if (cancelled) return
@@ -950,16 +947,16 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         // The deck's own allocations (a collection deck's, or a builder deck's
         // linked collection half) already hold its cards, so they count as
         // free here.
-        const linkedAllocations = linkedDeckId && !tuneOnly
+        const linkedAllocations = linkedDeckId && !tuneOnly && !initialTune
           ? await getDeckAllocations(linkedDeckId).catch(() => [])
           : []
-        const stock = binderStockByName({
-          owned: owned || [],
-          folders,
-          folderCards: binderRows,
-          skipIds,
-          extraFree: linkedAllocations,
-        })
+        const inventory = { owned: owned || [], folders, folderCards: binderRows, skipIds }
+        const stock = binderStockByName({ ...inventory, extraFree: linkedAllocations })
+        // Tune always creates an unlinked copy. It cannot borrow the original
+        // deck's allocations or assume every card is free if placements failed.
+        const forCopy = folders && binderRows
+          ? (linkedAllocations.length ? binderStockByName(inventory) : stock)
+          : null
         // Oracle text for the cards already in the deck, up front (one fast
         // Supabase query). deck_cards_view carries no oracle text, so without
         // this every existing deck card classifies as Synergy until the much
@@ -1035,6 +1032,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         setOwnedNameSet(new Set((ownedNorm || []).flatMap(c => cardNameMatchKeys(c?.name))))
         setInOtherDeckNames(elsewhereKeys)
         setBinderStock(stock)
+        setTuneStock(forCopy)
         setBinderFolders((folders || [])
           .filter(f => f?.type === 'binder' && !isGroupFolder(f))
           .map(f => ({ id: f.id, name: f.name || 'Binder' }))
@@ -1067,7 +1065,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     // them (including the player picking Tolabow's color) counts as an identity
     // change; `rulebreakers` is memoized upstream so this stays stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, commander?.name, commander?.partnerName, (commander?.color_identity || []).join(''), rulebreakers, fmt, tuneOnly, appliedSkipKey, linkedDeckId])
+  }, [userId, commander?.name, commander?.partnerName, (commander?.color_identity || []).join(''), rulebreakers, fmt, tuneOnly, initialTune, appliedSkipKey, linkedDeckId])
 
   function onSelectTheme(slug) {
     if (slug === selectedTheme) return
@@ -1881,7 +1879,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   // the assistant.
   const tuneComplete = !!plan && totalCards === plan.deckSize
   const tuneInputs = useMemo(() => {
-    if (!tuneOpen || !plan || loading || !gameChangers || !tuneComplete) return null
+    if (!tuneOpen || !plan || loading || !gameChangers || !tuneComplete || !tuneStock) return null
     const hasDataFor = name => cardNameMatchKeys(name).some(k => (inclusionByName.get(k) || 0) > 0 || (recScoreByName.get(k) || 0) > 0)
     const isLandType = t => /\bland\b/i.test(t || '')
     const rows = (deckCards || []).map(dc => {
@@ -1908,11 +1906,8 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     const seen = new Set()
     const pools = {}
     for (const role of plan.roles || []) {
-      const pool = tuneSource === 'owned'
-        ? (role.ownedCandidates || [])
-        : [...(role.ownedCandidates || []), ...(role.edhrecUpgrades || []), ...(role.recommenderUpgrades || [])]
       const entries = []
-      for (const cand of pool) {
+      for (const { cand, owned, ownedElsewhere } of tuneCandidatesForRole(role, tuneSource, tuneStock)) {
         const k = keyOfName(cand?.name)
         if (!k || cand.inDeck || seen.has(k) || deckNames.has(k) || isBasicLandName(cand.name)) continue
         if (!passesBudget(cand.name, cand.sfCard)) continue
@@ -1929,7 +1924,8 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
           fastMana: FAST_MANA_NAMES.has(String(cand.name).toLowerCase()),
           isLand: isLandType(type),
           colors: [...producedColors(oracle, type)],
-          owned: !!cand.sfCard || !!cand.card,
+          owned,
+          ownedElsewhere,
           cand,
         })
       }
@@ -1955,10 +1951,11 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
       roleTargets: new Map((plan.roles || []).map(r => [r.role, r.target])),
       deckColors: cmdColors,
       fillerBasic: fillColor ? BASIC_LAND_BY_COLOR[fillColor] : 'Wastes',
+      basicStock: tuneSource === 'owned' ? tuneStock : null,
     }
   }, [tuneOpen, plan, loading, gameChangers, tuneComplete, deckCards, sfMap, roleOfDeck, rankOf, asCutCandidate,
     factsOf, inclusionByName, recScoreByName, tuneSource, deckNames, passesBudget, combos.almost, deckBracket,
-    cmdColors, karstenReqs, manaSources])
+    cmdColors, karstenReqs, manaSources, tuneStock])
 
   const tuneOracleOf = useCallback(entry => {
     const c = entry?.cand
@@ -2034,11 +2031,6 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     if (typeof onSaveTunedCopy !== 'function') throw new Error('Saving a copy isn\u2019t available here.')
     await onSaveTunedCopy({ swaps, goal, target })
   }, [onSaveTunedCopy])
-  const handleTuneApply = useCallback(async ({ swaps, goal, target }) => {
-    if (typeof onApplyTune !== 'function') throw new Error('Applying isn\u2019t available here.')
-    await onApplyTune({ swaps, goal, target })
-  }, [onApplyTune])
-
   const autoFillBase = useMemo(() => {
     if (!plan || loading) return null
     return {
@@ -2100,6 +2092,17 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   const budgetPoolNames = useMemo(() => {
     const names = new Set()
     if ((maxPrice == null && totalBudget == null) || !plan) return names
+    // Tune draws from both feeds even if the wizard was filtered to one.
+    // Price every potential purchase before enforcing the spending limit.
+    if (tuneOpen) {
+      if (!tuneStock) return names
+      for (const role of plan.roles || []) {
+        for (const { cand, owned } of tuneCandidatesForRole(role, tuneSource, tuneStock)) {
+          if (cand?.name && (!owned || maxPrice != null)) names.add(cand.name)
+        }
+      }
+      return names
+    }
     for (const role of plan.roles || []) {
       for (const c of role.ownedCandidates || []) if (c?.name) names.add(c.name)
       for (const u of upgradesFor(role)) if (u?.name) names.add(u.name)
@@ -2113,7 +2116,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     // which is the right way to be wrong about a limit the user set.
     for (const c of almostCombos) for (const m of c.missing || []) if (m?.name) names.add(m.name)
     return names
-  }, [maxPrice, totalBudget, plan, upgradesFor, landCandidates, almostCombos])
+  }, [maxPrice, totalBudget, plan, upgradesFor, landCandidates, almostCombos, tuneOpen, tuneStock, tuneSource])
 
   // Names in that pool with no price resolved yet (and no failed lookup to stop
   // retrying on). Non-zero = the gate would currently reject cards purely for
@@ -3174,7 +3177,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
       tuning={tuneOpen}
       label="Spend"
       title="Total budget"
-      hint="The most the cards a build or tune adds may cost together, counting only cards you don’t have free in your binders. Basic lands aren’t counted. A hard limit: an unpriced card is left out"
+      hint="Only cards without a free copy in your selected binders count toward the budget. Basic lands are free. With a limit, unpriced cards are left out."
       valueLabel={totalBudget == null ? 'Any' : totalBudget === 0 ? 'Nothing' : `≤ ${formatPrice(totalBudget, price_source)}`}
     >
       {close => (
@@ -3245,10 +3248,12 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   // mounting so the initial goal reflects the deck's actual estimate.
   if (tuneOpen) {
     const dismiss = tuneOnly || initialTune ? onClose : () => setTuneOpen(false)
-    // Keep the panel mounted during binder changes so the user's picks survive.
-    // tuneInputs is null until the new pool is ready, disabling both writes.
-    if (error || !plan || !gameChangers || !deckBracket) {
-      const problem = error || (!loading && 'Couldn’t load the bracket data. Close Tune deck and try again.')
+    // Keep the panel mounted during binder changes so the tuning goal survives.
+    // tuneInputs is null until the new pool is ready, disabling save.
+    if (error || !plan || !gameChangers || !deckBracket || !tuneStock) {
+      const problem = error || (!loading && (!tuneStock
+        ? 'Couldn’t load your binder placements. Close Tune deck and try again.'
+        : 'Couldn’t load the bracket data. Close Tune deck and try again.'))
       return (
         <Modal ariaLabel="Tune deck" onClose={dismiss} className={styles.tuneModal} autoHeight={false}>
           <div className={styles.empty} role={problem ? 'alert' : 'status'}>
@@ -3282,13 +3287,13 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         priceLabelFor={tunePriceLabel}
         costOf={tuneCostOf}
         spendLimit={totalBudget}
+        binderKey={appliedSkipKey}
         candidatePrice={tuneCandidatePrice}
         pricing={budgetPricing}
         extraControls={<>{renderTotalBudgetMenu()}{renderBinderMenu()}</>}
         formatCost={tuneFormatCost}
         verifyCombos={verifyTuneCombos}
         onSave={handleTuneSave}
-        onApply={!tuneOnly && typeof onApplyTune === 'function' ? handleTuneApply : null}
         onClose={dismiss}
         unofficial={bracketUnofficial}
       />
@@ -4248,9 +4253,7 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
                   variant="ghost"
                   onClick={() => setTuneOpen(true)}
                   disabled={finishing || loading}
-                  title={typeof onApplyTune === 'function'
-                    ? 'Swap cards to make the deck stronger, softer, or fit another bracket. Apply to this deck or save a private copy.'
-                    : 'Swap cards to make the deck stronger, softer, or fit another bracket. Saves as a private copy.'}
+                  title="Review swaps and save a new private builder deck."
                 >
                   Tune deck
                 </Button>

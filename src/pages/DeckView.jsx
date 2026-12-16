@@ -624,7 +624,7 @@ function DeckView({ id }) {
       copiedFrom: id,
     })
     setTuneOpen(false)
-    navigate(`/builder/${saved.id}`)
+    navigate(`/builder/${saved.id}`, { state: { tunedCopyId: saved.id } })
   }
   const allCardsTotal = useMemo(() => cards.reduce((s, c) => s + c.qty, 0), [cards])
   const attractionCount = useMemo(() => cards.filter(c => normalizeBoard(c.board) === 'attraction').reduce((s, c) => s + c.qty, 0), [cards])

@@ -48,8 +48,16 @@ function setup(overrides = {}) {
     onClose: vi.fn(),
     ...overrides,
   }
-  render(<TuneDeckPanel {...props} />)
-  return props
+  const { rerender } = render(<TuneDeckPanel {...props} />)
+  return { ...props, refresh: patch => rerender(<TuneDeckPanel {...props} {...patch} />) }
+}
+
+function upgrades(count = 7) {
+  const rows = Array.from({ length: count }, (_, i) => ({
+    id: 'draw-' + i, name: 'Old ' + i, qty: 1, role: 'Draw', strength: 10 + i, facts: NO,
+  }))
+  const Draw = rows.map((r, i) => ({ ...r, name: 'New ' + i, strength: 90 - i, owned: false }))
+  return { ...inputs(), rows, pools: { Draw } }
 }
 
 describe('TuneDeckPanel', () => {
@@ -61,14 +69,104 @@ describe('TuneDeckPanel', () => {
     expect(within(dialog).getByText('Watery Grave')).toBeTruthy()
   })
 
-  it('Try another moves to the next candidate, Keep this card blocks the move', async () => {
+  it('leaves required cuts visible and blocks saving until the keep is undone', async () => {
     const user = userEvent.setup()
-    setup()
+    const props = setup({ source: 'recommended' })
     await user.click(screen.getByRole('button', { name: 'Try another' }))
     expect(screen.getByText('Drowned Catacomb')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Keep this card' }))
-    expect(screen.getByText(/Bracket 3 still needs a cut/)).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toMatch(/Bracket 3 still needs a cut.*Ancient Tomb/)
+    expect(screen.getByText('Drowned Catacomb')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Save as private copy' }).disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Undo keep' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
+    expect(props.onSave.mock.calls[0][0].swaps[0].in.name).toBe('Drowned Catacomb')
+  })
+
+  it('keeps the original five pairs in place and appends new ones only on Show more', async () => {
+    const user = userEvent.setup()
+    const props = setup({
+      inputs: upgrades(), estimate: 3, source: 'recommended',
+      costOf: swaps => swaps.length * 2, estimateFor: swaps => ({ bracket: swaps.length > 4 ? 3 : 2 }),
+    })
+    expect(screen.queryByText('Max swaps')).toBeNull()
+    expect(screen.getByText('5 of 5 selected')).toBeTruthy()
+    expect(screen.queryByText('Old 5')).toBeNull()
+    await user.click(screen.getAllByRole('button', { name: 'Keep this card' })[1])
+    expect(screen.getByText('4 of 5 selected')).toBeTruthy()
+    expect(screen.getByText('€8 to buy')).toBeTruthy()
+    expect(screen.getByText('Est. B3 → B2')).toBeTruthy()
+    expect(screen.getAllByRole('listitem')[1].getAttribute('data-kept')).toBe('true')
+    expect(screen.queryByText('Old 5')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(screen.getByText('6 of 7 selected')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    expect(screen.getByText('€12 to buy')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
+    const copied = props.onSave.mock.calls[0][0].swaps
+    expect(copied.map(s => s.in.name)).toEqual(['New 0', 'New 2', 'New 3', 'New 4', 'New 5', 'New 6'])
+    expect(props.verifyCombos).toHaveBeenCalledWith(copied)
+  })
+
+  it('changes only the requested add, leaves an exhausted pair intact, and copies just the selected swaps', async () => {
+    const user = userEvent.setup()
+    const props = setup({ inputs: upgrades(6), estimate: 3, ownerLabel: 'Alex' })
+    const tryFirst = screen.getAllByRole('button', { name: 'Try another' })[0]
+    await user.click(tryFirst)
+    expect(screen.getAllByRole('listitem').map(li => li.getAttribute('aria-label'))).toEqual([
+      'Swap Old 0 for New 5', 'Swap Old 1 for New 1', 'Swap Old 2 for New 2', 'Swap Old 3 for New 3', 'Swap Old 4 for New 4',
+    ])
+    await user.click(tryFirst)
+    expect(screen.getByText(/No other replacement/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    await user.click(screen.getAllByRole('button', { name: 'Keep this card' })[1])
+    await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
+    const copied = props.onSave.mock.calls[0][0].swaps
+    expect(copied.map(s => s.in.name)).toEqual(['New 5', 'New 2', 'New 3', 'New 4'])
+    expect(props.verifyCombos).toHaveBeenCalledWith(copied)
+  })
+
+  it('allows keeping every card without replacing a single pair or saving an empty tune', async () => {
+    const user = userEvent.setup()
+    setup({ inputs: upgrades(), estimate: 3 })
+    for (const button of screen.getAllByRole('button', { name: 'Keep this card' })) await user.click(button)
+    expect(screen.getByText('0 of 5 selected')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save as private copy' }).disabled).toBe(true)
+    expect(screen.getAllByRole('button', { name: 'Undo keep' })).toHaveLength(5)
+    await user.click(screen.getByRole('button', { name: 'Reset picks' }))
+    expect(screen.getByText('5 of 5 selected')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save as private copy' }).disabled).toBe(false)
+  })
+
+  it('keeps decisions through price and combo refreshes and opens a fresh review for a new goal', async () => {
+    const user = userEvent.setup()
+    const props = setup({ inputs: upgrades(), estimate: 3, combosChecked: false })
+    await user.click(screen.getAllByRole('button', { name: 'Keep this card' })[0])
+    const refreshed = upgrades()
+    refreshed.pools.Draw.reverse()
+    props.refresh({ inputs: refreshed, combosChecked: true, costOf: swaps => swaps.length * 3 })
+    expect(screen.getByText('4 of 5 selected')).toBeTruthy()
+    expect(screen.getByText('€12 to buy')).toBeTruthy()
+    expect(screen.getByText('New 0')).toBeTruthy()
+    expect(screen.queryByText('New 6')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Raise bracket' }))
+    expect(screen.getByText('5 of 5 selected')).toBeTruthy()
+    expect(screen.getByText('New 6')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Undo keep' })).toBeNull()
+  })
+
+  it('shows all seven required swaps and blocks an incomplete move even when six remain selected', async () => {
+    const data = upgrades()
+    data.rows.forEach(row => { row.facts = { ...NO, gc: true } })
+    const props = setup({ inputs: data, declared: 2, estimate: 5, estimateFor: () => ({ bracket: 2 }) })
+    expect(screen.getByText('7 of 7 selected')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    await userEvent.setup().click(screen.getAllByRole('button', { name: 'Keep this card' })[1])
+    expect(screen.getByText('6 of 7 selected')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain('Old 1')
+    expect(screen.getByRole('button', { name: 'Save as private copy' }).disabled).toBe(true)
+    expect(props.verifyCombos).not.toHaveBeenCalled()
   })
 
   it('checks combos before saving to a bracket that forbids them, and refuses a new pair', async () => {
@@ -166,33 +264,38 @@ describe('TuneDeckPanel', () => {
     expect(screen.getByText(/Mana value 2 → 1/)).toBeTruthy()
   })
 
-  it('offers Apply to this deck only with onApply, checks combos first, and never on someone else\u2019s deck', async () => {
-    const user = userEvent.setup()
-    setup()
-    expect(screen.queryByRole('button', { name: 'Apply to this deck' })).toBeNull()
-    cleanup()
+  it.each([null, 'Alex'])('only offers a private copy for owner label %s', ownerLabel => {
+    setup({ ownerLabel })
+    expect(screen.queryByRole('button', { name: /^Apply/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save as private copy' })).toBeTruthy()
+    expect(screen.getByText(/No owned cards move/)).toBeTruthy()
+  })
 
-    const props = setup({ onApply: vi.fn(async () => {}) })
-    expect(screen.getByText(/You can undo these swaps until your next edit/)).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Apply to this deck' }))
-    expect(props.verifyCombos).toHaveBeenCalledTimes(1)
-    expect(props.onApply).toHaveBeenCalledWith(expect.objectContaining({ goal: 'down', target: 3 }))
-    expect(props.onSave).not.toHaveBeenCalled()
-    cleanup()
+  it('keeps the review open when saving a copy fails', async () => {
+    const props = setup({ onSave: vi.fn().mockRejectedValue(new Error('The original deck is unchanged.')) })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save as private copy' }))
+    expect(screen.getByText(/original deck is unchanged/)).toBeTruthy()
+    expect(props.onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Save as private copy' }).disabled).toBe(false)
+  })
 
-    const refused = setup({ onApply: vi.fn(async () => { throw new Error('The deck changed since this proposal. Nothing was applied.') }) })
-    await user.click(screen.getByRole('button', { name: 'Apply to this deck' }))
-    expect(refused.onApply).toHaveBeenCalledTimes(1)
-    expect(screen.getByText(/deck changed since this proposal/)).toBeTruthy()
-    cleanup()
-
-    setup({ onApply: vi.fn(), ownerLabel: 'Alex' })
-    expect(screen.queryByRole('button', { name: 'Apply to this deck' })).toBeNull()
+  it('shows where a recommendation is owned and prices another copy', async () => {
+    const data = inputs()
+    data.pools.Lands[1].ownedElsewhere = true
+    setup({
+      inputs: data, source: 'recommended', spendLimit: 5, candidatePrice: () => 3,
+      priceLabelFor: () => '€3', costOf: swaps => swaps.filter(s => !s.in.owned).length * 3,
+    })
+    expect(screen.getByText('In your binders')).toBeTruthy()
+    expect(screen.getByText('€0 of €5 budget')).toBeTruthy()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try another' }))
+    expect(screen.getByText(/Owned elsewhere/).textContent).toContain('€3 for another copy')
+    expect(screen.getByText('€3 of €5 budget')).toBeTruthy()
   })
 
   it('a spending limit skips an unowned card that is over it, and shows the extra controls', async () => {
     const user = userEvent.setup()
-    setup({ spendLimit: 5, candidatePrice: () => 12, extraControls: <span>Spend menu</span> })
+    setup({ source: 'recommended', spendLimit: 5, candidatePrice: () => 12, extraControls: <span>Spend menu</span> })
     const dialog = screen.getByRole('dialog', { name: 'Tune deck' })
     expect(within(dialog).getByText('Spend menu')).toBeTruthy()
     expect(within(dialog).getByText('€0 of €5 budget')).toBeTruthy()

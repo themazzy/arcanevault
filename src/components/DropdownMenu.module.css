@@ -25,7 +25,9 @@
 .trigger > b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
 .trigger > span:has(+ b), .trigger > svg:last-child { color: var(--text-faint); }
 .trigger > svg:last-child { transition: transform .16s ease; }
-.trigger:hover:not(:disabled), .trigger[aria-expanded="true"] { border-color: var(--gold-dim); }
+.trigger:hover:not(:disabled), .trigger[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--gold) 32%, var(--bg2));
+}
 .trigger[aria-expanded="true"] {
   background: color-mix(in srgb, var(--gold) 7%, var(--bg2));
   color: var(--gold);
@@ -43,8 +45,8 @@
 .surface {
   --menu-accent: var(--dropdown-accent, color-mix(in srgb, var(--gold) 68%, var(--text)));
   --menu-tint: color-mix(in srgb, var(--menu-accent) 13%, transparent);
-  --menu-line: color-mix(in srgb, var(--menu-accent) 30%, transparent);
-  --menu-edge: color-mix(in srgb, var(--menu-accent) 40%, transparent);
+  --menu-line: color-mix(in srgb, var(--menu-accent) 18%, transparent);
+  --menu-edge: color-mix(in srgb, var(--menu-accent) 26%, transparent);
   --menu-top: color-mix(in srgb, var(--bg2) 97%, var(--text));
   --menu-shadow: #0009;
   box-sizing: border-box;
@@ -61,13 +63,23 @@
   overscroll-behavior: contain;
 }
 
+/* Portals and sheets focus the container to put Tab inside the menu. Shift
+   can reveal the browser's focus ring here before a control gets focus. */
+.surface[tabindex="-1"]:focus {
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+}
+
 [data-theme-mode="light"] .surface {
   --menu-top: color-mix(in srgb, var(--bg2) 65%, white);
   --menu-shadow: #301e0a29;
   --menu-accent: var(--dropdown-accent, color-mix(in srgb, var(--gold) 64%, var(--text)));
 }
 
-[data-high-contrast="true"] .surface { --menu-edge: var(--gold); --menu-line: var(--gold); }
+[data-high-contrast="true"] .surface {
+  --menu-line: color-mix(in srgb, var(--menu-accent) 28%, transparent);
+  --menu-edge: color-mix(in srgb, var(--menu-accent) 38%, transparent);
+}
 
 /* Rich pickers sometimes scroll a nested results grid instead of the list. */
 .surface::-webkit-scrollbar, .surface *::-webkit-scrollbar { width: 6px; height: 6px; }

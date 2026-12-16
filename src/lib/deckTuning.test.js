@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { binderStockByName } from './deckBuildAssistant'
 import {
   applySwapsToRows,
   planCopyRows,
@@ -6,8 +7,11 @@ import {
   tuneSummary,
   bracketBlockers,
   MIN_STRENGTH_GAIN,
+  nextTuneSuggestions,
   planDeckTuning,
   proposedBracketInput,
+  tuneCandidatesForRole,
+  tuneSelectionProblem,
   TUNE_GOALS,
   tuneTargetsFor,
   tuneTotals,
@@ -27,6 +31,52 @@ const row = (name, role, strength, facts = NO, extra = {}) => ({
 })
 const cand = (name, role, strength, facts = NO, extra = {}) => ({
   name, role, strength, hasData: true, facts, tutor: false, fastMana: false, isLand: role === 'Lands', owned: true, ...extra,
+})
+
+describe('Tune card pools', () => {
+  const stock = binderStockByName({
+    owned: [
+      { id: 'mixed', name: 'Consider', qty: 2 },
+      { id: 'allocated', name: 'Search for Azcanta // Azcanta, the Sunken Ruin', qty: 1 },
+      { id: 'skipped', name: 'Opt', qty: 1 },
+    ],
+    folders: [{ id: 'available', type: 'binder' }, { id: 'skip', type: 'binder' }, { id: 'deck', type: 'deck' }],
+    folderCards: [
+      { card_id: 'mixed', folder_id: 'available', qty: 1 },
+      { card_id: 'skipped', folder_id: 'skip', qty: 1 },
+    ],
+    skipIds: new Set(['skip']),
+  })
+  const role = {
+    ownedCandidates: [{ name: 'Consider' }],
+    edhrecUpgrades: [{ name: 'Search for Azcanta', sfCard: {} }, { name: 'Brainstorm', sfCard: {} }],
+    recommenderUpgrades: [{ name: 'Opt' }],
+  }
+
+  it('uses only selected binder stock even if the candidate list includes a card in a deck', () => {
+    const mixed = { ...role, ownedCandidates: [...role.ownedCandidates, ...role.edhrecUpgrades] }
+    expect(tuneCandidatesForRole(mixed, 'owned', stock)).toEqual([
+      { cand: { name: 'Consider' }, owned: true, ownedElsewhere: false },
+    ])
+  })
+
+  it('marks allocated and skipped copies only when recommended and charges for a spare', () => {
+    const entries = tuneCandidatesForRole(role, 'recommended', stock)
+    expect(entries.map(e => [e.cand.name, e.owned, e.ownedElsewhere])).toEqual([
+      ['Consider', true, false], ['Search for Azcanta', false, true],
+      ['Brainstorm', false, false], ['Opt', false, true],
+    ])
+    const args = {
+      goal: TUNE_GOALS.STRONGER, current: 3, rows: [row('Divination', 'Draw', 10)],
+      pools: { Draw: [cand(entries[1].cand.name, 'Draw', 80, NO, entries[1])] },
+      priceOf: () => 4,
+    }
+    expect(planDeckTuning({ ...args, spendLimit: 3 }).swaps).toHaveLength(0)
+    const plan = planDeckTuning({ ...args, spendLimit: 4 })
+    expect(plan.spent).toBe(4)
+    expect(plan.swaps[0].in).toMatchObject({ owned: false, ownedElsewhere: true })
+    expect(tuneSelectionProblem({ ...args, spendLimit: 3 }, plan.swaps, new Set())).toMatch(/exceed your budget/)
+  })
 })
 
 describe('tuneTargetsFor', () => {
@@ -102,12 +152,15 @@ describe('planDeckTuning — move down', () => {
     expect(p.after).toMatchObject({ gc: 2, pfm: 0 })
   })
 
-  it('stops at the swap limit and says how many it needs', () => {
-    const rows = ['A', 'B', 'C', 'D'].map(n => row(n, 'Synergy', 50, GC))
-    const pools = { Synergy: ['W', 'X', 'Y', 'Z'].map(n => cand(n, 'Synergy', 40)) }
-    const p = planDeckTuning({ goal: TUNE_GOALS.DOWN, current: 4, target: 2, rows, pools, maxSwaps: 3 })
-    expect(p.status).toBe('over_limit')
-    expect(p.needed).toBe(4)
+  it('shows all mandatory cuts even when more than five are required', () => {
+    const rows = Array.from({ length: 7 }, (_, i) => row(`Changer ${i}`, 'Synergy', 50, GC))
+    const pools = { Synergy: rows.map((_, i) => cand(`Plain ${i}`, 'Synergy', 40)) }
+    const args = { goal: TUNE_GOALS.DOWN, current: 5, target: 2, rows, pools }
+    const p = planDeckTuning(args)
+    expect(p.status).toBe('ready')
+    expect(p.swaps).toHaveLength(7)
+    expect(tuneSelectionProblem(args, p.swaps, new Set())).toBeNull()
+    expect(tuneSelectionProblem(args, p.swaps, new Set([p.swaps[3].key]))).toContain('Changer 3')
   })
 
   it('uses a basic land as filler only when told which, and blocks otherwise', () => {
@@ -117,6 +170,23 @@ describe('planDeckTuning — move down', () => {
     const filled = planDeckTuning({ goal: TUNE_GOALS.DOWN, current: 5, target: 4, rows, pools: {}, fillerBasic: 'Plains' })
     expect(filled.status).toBe('ready')
     expect(filled.swaps[0].in).toMatchObject({ name: 'Plains', filler: true })
+  })
+
+  it('reserves the deck’s basics and never fills required cuts with unavailable binder copies', () => {
+    const args = {
+      goal: TUNE_GOALS.DOWN, current: 4, target: 2, deckColors: ['W', 'U'], fillerBasic: 'Plains',
+      rows: [row('Ancient Tomb', 'Lands', 60, PFM), row('Rhystic Study', 'Draw', 70, GC),
+        row('Plains', 'Lands', null, NO, { qty: 4 })],
+      basicStock: new Map([['plains', { free: 5, other: 2 }], ['island', { free: 0, other: 1 }]]),
+    }
+    const blocked = planDeckTuning(args)
+    expect(blocked.swaps.map(s => s.in.name)).toEqual(['Plains'])
+    expect(blocked.status).toBe('blocked')
+    expect(blocked.message).toMatch(/Try All suggestions/)
+    args.basicStock.set('island', { free: 1, other: 1 })
+    const filled = planDeckTuning(args)
+    expect(filled.status).toBe('ready')
+    expect(filled.swaps.map(s => s.in.name)).toEqual(['Plains', 'Island'])
   })
 
   it('does not pick a card that would complete a two-card combo', () => {
@@ -192,6 +262,75 @@ describe('planDeckTuning — stronger and move up', () => {
   })
 })
 
+describe('reviewing a tune', () => {
+  const review = args => ({ ...planDeckTuning(args), kept: new Set(), rejected: new Set() })
+
+  it('only offers unreviewed copies of a basic and gives each a distinct key', () => {
+    const args = {
+      goal: 'stronger', current: 2, focus: 'lands', deckColors: ['U', 'B'],
+      rows: [row('Island', 'Lands', null, NO, { qty: 6 })],
+      pools: { Lands: Array.from({ length: 8 }, (_, i) => cand(`Land ${i}`, 'Lands', null, NO, { colors: ['U', 'B'] })) },
+    }
+    const p = review(args)
+    p.kept.add(p.swaps[0].key)
+    const [alt] = nextTuneSuggestions(args, p, p.swaps[2])
+    expect(alt.key).toBe(p.swaps[2].key)
+    expect(alt.in.name).toBe('Land 5')
+    p.rejected.add('land 2')
+    p.swaps[2] = alt
+    const more = nextTuneSuggestions(args, p)
+    expect(more.map(s => s.in.name)).toEqual(['Land 6'])
+    p.swaps.push(...more)
+    expect(new Set(p.swaps.map(s => s.key)).size).toBe(6)
+    expect(nextTuneSuggestions(args, p)).toEqual([])
+    expect(applySwapsToRows(args.rows, p.swaps.filter(s => !p.kept.has(s.key)))[0].qty).toBe(1)
+  })
+
+  it('allows another batch to spend released budget but blocks undoing a keep over budget', () => {
+    const args = {
+      goal: 'stronger', current: 2, spendLimit: 5, priceOf: () => 4,
+      rows: [row('A', 'Draw', 20), row('B', 'Draw', 30)],
+      pools: { Draw: ['X', 'Y'].map(name => cand(name, 'Draw', 90, NO, { owned: false })) },
+    }
+    const p = review(args)
+    expect(p.swaps).toHaveLength(1)
+    expect(nextTuneSuggestions(args, p)).toEqual([])
+    p.kept.add(p.swaps[0].key)
+    const more = nextTuneSuggestions(args, p)
+    expect(more.map(s => s.out.name)).toEqual(['B'])
+    const all = [...p.swaps, ...more]
+    expect(tuneSelectionProblem(args, all, p.kept)).toBeNull()
+    expect(tuneSelectionProblem(args, all, new Set())).toMatch(/exceed your budget/)
+  })
+
+  it('rechecks bracket slots when keeping a Game Changer that made room for another', () => {
+    const args = {
+      goal: 'stronger', current: 3,
+      rows: [row('Old GC', 'Ramp', 10, GC), row('B', 'Draw', 30), row('GC 2', 'Draw', 100, GC), row('GC 3', 'Draw', 100, GC)],
+      // The ordinary draw spell qualifies the slot for the first ranking pass.
+      // Once the ramp cut frees an allowance, the stronger Game Changer fits.
+      pools: { Ramp: [cand('New ramp', 'Ramp', 80)], Draw: [cand('New GC', 'Draw', 80, GC), cand('Fair draw', 'Draw', 60)] },
+    }
+    const p = review(args)
+    expect(p.swaps).toHaveLength(2)
+    expect(tuneSelectionProblem(args, p.swaps, p.kept)).toBeNull()
+    p.kept.add(p.swaps[0].key)
+    expect(tuneSelectionProblem(args, p.swaps, p.kept)).toMatch(/New GC.*Bracket 3/)
+  })
+
+  it('does not cut the other half of a combo to extend a power-down review', () => {
+    const args = {
+      goal: 'softer', current: 4, pairs: [['A', 'B']],
+      rows: [row('A', 'Synergy', 20), row('B', 'Synergy', 30)],
+      pools: { Synergy: [cand('X', 'Synergy', 50), cand('Y', 'Synergy', 50)] },
+    }
+    const p = review(args)
+    expect(nextTuneSuggestions(args, p)).toEqual([])
+    p.kept.add(p.swaps[0].key)
+    expect(nextTuneSuggestions(args, p)).toEqual([])
+  })
+})
+
 describe('planDeckTuning — spending limit', () => {
   const prices = new Map([['Pricey Draw', 30], ['Cheap Draw', 4], ['Cheap Ramp', 5], ['Unpriced Ramp', null]])
   const priceOf = c => prices.get(c.name)
@@ -239,7 +378,7 @@ describe('planDeckTuning — softer', () => {
       Synergy: [cand('Enlightened Tutor', 'Synergy', 80, NO, { tutor: true }), cand('Plain A', 'Synergy', 40), cand('Plain B', 'Synergy', 38)],
       Ramp: [cand('Arcane Signet', 'Ramp', 85)],
     }
-    const p = planDeckTuning({ goal: TUNE_GOALS.SOFTER, current: 4, rows, pools, pairs: [['Isochron Scepter', 'Dramatic Reversal']], maxSwaps: 5 })
+    const p = planDeckTuning({ goal: TUNE_GOALS.SOFTER, current: 4, rows, pools, pairs: [['Isochron Scepter', 'Dramatic Reversal']] })
     const out = p.swaps.map(s => s.out.name)
     expect(out[0]).toBe('Dramatic Reversal') // the weaker piece breaks the pair
     expect(out).not.toContain('Isochron Scepter')

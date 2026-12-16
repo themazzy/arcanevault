@@ -77,17 +77,24 @@ describe('saveTunedDeckCopy', () => {
     const saved = await saveTunedDeckCopy({
       userId: 'viewer', priceSource: 'cardmarket_trend', sourceRows,
       sourceCategories: [{ id: 'c1', name: 'Ramp', sort_order: 0 }],
-      sourceName: 'Their Deck', sourceMeta: { format: 'commander', is_public: true, bracket: 4, bracketManual: true },
+      sourceName: 'Their Deck', sourceMeta: {
+        format: 'commander', is_public: true, bracket: 4, bracketManual: true,
+        linked_deck_id: 'collection-deck', sync_state: { version: 1 },
+      },
       swaps, goal: 'down', target: 3, copiedFrom: 'src',
     })
     expect(saved).toEqual({ id: 'new-deck', name: 'Their Deck tuned 1' })
 
     const folder = calls.find(c => c.table === 'folders' && c.op === 'insert').payload
     expect(folder.user_id).toBe('viewer')
+    expect(folder.type).toBe('builder_deck')
+    expect(calls.map(c => c.table)).toEqual(['folders', 'deck_categories', 'deck_cards'])
     const meta = JSON.parse(folder.description)
     expect(meta.is_public).toBe(false)
     expect(meta.copiedFrom).toBe('src')
     expect(meta).not.toHaveProperty('bracket')
+    expect(meta).not.toHaveProperty('linked_deck_id')
+    expect(meta).not.toHaveProperty('sync_state')
 
     const cards = calls.find(c => c.table === 'deck_cards' && c.op === 'insert').payload
     // deck_cards rows carry the printing, not the name (names come from card_prints).
@@ -98,6 +105,30 @@ describe('saveTunedDeckCopy', () => {
     const ramp = cats.find(c => c.name === 'Ramp')
     expect(cards.find(r => r.card_print_id === 'p-sol').category_id).toBe(ramp.id)
     expect(calls.some(c => c.op === 'delete')).toBe(false)
+  })
+
+  it('offers only the reviewed binder printing to the resolver and buys another copy for owned elsewhere', async () => {
+    const binderCard = { name: 'Watery Grave', scryfall_id: 'sf-grave', card_print_id: 'p-grave', foil: true }
+    prepare.mockResolvedValue({
+      prepared: [resolved('Watery Grave', 'Land'), resolved('Mind Stone', 'Artifact')], skippedNames: [],
+    })
+    await saveTunedDeckCopy({
+      userId: 'owner', sourceRows, sourceName: 'Linked deck', goal: 'down', target: 3,
+      sourceMeta: { linked_deck_id: 'collection-deck', sync_state: { version: 1 } },
+      swaps: [
+        { id: 'tomb', in: { name: 'Watery Grave', owned: true, cand: { card: binderCard } } },
+        { id: 'sol', in: { name: 'Mind Stone', owned: false, ownedElsewhere: true } },
+      ],
+    })
+    const { ownedLookup, targetDeckId } = prepare.mock.calls[0][1]
+    expect(targetDeckId).toBeNull()
+    expect(await ownedLookup(['Watery Grave', 'Mind Stone'])).toEqual(new Map([
+      ['watery grave', [{ ...binderCard, binderQty: 1 }]],
+    ]))
+    const folder = calls.find(c => c.table === 'folders').payload
+    expect(folder.type).toBe('builder_deck')
+    expect(JSON.parse(folder.description)).not.toHaveProperty('linked_deck_id')
+    expect(calls.every(c => c.op === 'insert' && ['folders', 'deck_cards', 'deck_categories'].includes(c.table))).toBe(true)
   })
 
   it('writes nothing when an incoming card has no printing', async () => {

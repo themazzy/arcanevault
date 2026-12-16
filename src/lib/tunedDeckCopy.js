@@ -4,6 +4,7 @@
 // same way. The source deck is never written.
 import { sb } from './supabase'
 import { serializeDeckMeta } from './deckMeta'
+import { normalizeCardName } from './deckBuilderHelpers'
 import { toDeckCardRow, requireCardPrintIds } from './deckBuilderWrites'
 import { toAutomaticDeckPrintingRequests } from './deckPrintingResolution'
 import { getCardCategoryFromCard, isTypeFallbackCategory } from './cardCategory'
@@ -52,9 +53,18 @@ export async function saveTunedDeckCopy({
   const { kept, incoming: incomingCards, incomingNames } = planCopyRows(sourceRows, swaps)
   let incoming = []
   if (incomingNames.length) {
+    // The automatic resolver normally prefers any owned printing, even one
+    // in another deck. Offer only the single binder copy reviewed for a swap.
+    // Everything priced as a purchase uses the resolver's market printing.
+    const binderPicks = new Map()
+    for (const { in: pick } of swaps) {
+      const card = pick.cand?.card
+      if (!pick.owned || !card?.scryfall_id) continue
+      binderPicks.set(normalizeCardName(card.name || pick.name), [{ ...card, binderQty: 1 }])
+    }
     const { prepared, skippedNames } = await prepareAutomaticDeckRows(
       toAutomaticDeckPrintingRequests(incomingNames),
-      { userId, priceSource, targetDeckId: null },
+      { userId, priceSource, targetDeckId: null, ownedLookup: () => binderPicks },
     )
     if (skippedNames.length || prepared.length !== incomingNames.length) {
       throw new Error(`Couldn’t find a printing for ${(skippedNames.length ? skippedNames : incomingNames).join(', ')}. Nothing was saved.`)

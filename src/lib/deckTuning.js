@@ -1,8 +1,7 @@
 // Tune deck — paired swaps for a complete deck, within or across Commander
 // Brackets (plan §6.5). Pure: the Build Assistant supplies the deck rows and the
 // candidate pools it already ranks, and this module decides which copies go and
-// what replaces each one. Nothing here writes; a proposal is saved as a private
-// copy by the caller.
+// what replaces each one. The caller copies only the reviewed swaps.
 //
 // Four goals:
 //   down      — move to a lower bracket. Every blocker of the destination's
@@ -29,7 +28,7 @@
 //     Recommander data is not evidence (plan §6.5, step 2).
 
 import { BRACKET_LIMITS } from './commanderBracketRules'
-import { breachesBracketTarget, EMPTY_BRACKET_TOTALS, fitsSpendLimit } from './deckBuildAssistant'
+import { BASIC_LAND_BY_COLOR, breachesBracketTarget, EMPTY_BRACKET_TOTALS, fitsSpendLimit } from './deckBuildAssistant'
 import { ROLE_LANDS, ROLE_SYNERGY, ROLE_WINCON } from './buildRoles'
 
 export const TUNE_GOALS = Object.freeze({
@@ -46,9 +45,8 @@ export const TUNE_GOAL_LABELS = {
   down: 'Lower bracket',
 }
 
-// Preset swap limits; the panel also takes a custom number.
-export const TUNE_SWAP_PRESETS = [3, 5, 10]
-export const TUNE_MAX_SWAPS = 30
+// Optional suggestions are reviewed in batches. A bracket cut list is indivisible.
+export const TUNE_BATCH_SIZE = 5
 
 // A stronger/up swap must gain at least this much on recRank's 0–100 scale.
 // Below it the two cards are a coin flip by our own ranking, and a swap that
@@ -68,6 +66,22 @@ export const TUNE_FOCUS = Object.freeze({
 })
 
 export const keyOfName = name => String(name || '').toLowerCase().split('//')[0].trim()
+
+// A card's cached art or oracle data says nothing about available copies.
+// Only free binder copies cost zero. Other placements can surface through
+// the recommendation feeds, but require buying another copy.
+export function tuneCandidatesForRole(role, source, stock) {
+  const pool = source === 'owned' ? (role.ownedCandidates || [])
+    : [...(role.ownedCandidates || []), ...(role.edhrecUpgrades || []), ...(role.recommenderUpgrades || [])]
+  const entries = []
+  for (const cand of pool) {
+    const copies = stock.get(keyOfName(cand?.name))
+    const owned = copies?.free > 0
+    if (source === 'owned' && !owned) continue
+    entries.push({ cand, owned, ownedElsewhere: !owned && copies?.other > 0 })
+  }
+  return entries
+}
 
 const BASIC_NAMES = new Set(['plains', 'island', 'swamp', 'mountain', 'forest', 'wastes',
   'snow-covered plains', 'snow-covered island', 'snow-covered swamp', 'snow-covered mountain', 'snow-covered forest'])
@@ -289,16 +303,17 @@ const isPlainCandidate = c => !hasAnyFact(c.facts) && !c.tutor && !c.fastMana
  *                                   strength, hasData, facts, tutor, fastMana, colors? }
  * @param {Object} args.pools        role → candidates not in the deck, strongest first:
  *                                   { name, role, strength, hasData, facts, tutor, fastMana,
- *                                   isLand, owned, colors?, cand }
+ *                                   isLand, owned, ownedElsewhere, colors?, cand }
  * @param {Array}  [args.pairs]      two-card combos complete in the deck, as name pairs
  * @param {Set}    [args.comboCompleters] lowercased names that would complete a two-card
  *                                   combo with the deck (Spellbook's "almost" list)
  * @param {Map}    [args.roleTargets] role → target count, for focus rebalancing
  * @param {string} [args.focus]      TUNE_FOCUS key (stronger only)
- * @param {number} [args.maxSwaps]
+ * @param {number} [args.limit] optional suggestions to generate in this batch
  * @param {Set}    [args.keepIds]    deck row ids the owner keeps
  * @param {Set}    [args.rejected]   lowercased incoming names the owner rejected
  * @param {string} [args.fillerBasic] basic land used when a move down finds no replacement
+ * @param {Map}    [args.basicStock] selected binder stock for basic lands, when restricted to binders
  * @param {Array}  [args.deckColors] the commander's colours, for fixing
  * @param {number} [args.spendLimit] most to spend on incoming cards you don't own; null = no limit.
  *                                   Hard: an unowned card with no price never fits it.
@@ -314,10 +329,11 @@ export function planDeckTuning({
   comboCompleters = new Set(),
   roleTargets = new Map(),
   focus = 'any',
-  maxSwaps = 5,
+  limit = TUNE_BATCH_SIZE,
   keepIds = new Set(),
   rejected = new Set(),
   fillerBasic = null,
+  basicStock = null,
   deckColors = [],
   spendLimit = null,
   priceOf = () => null,
@@ -329,7 +345,6 @@ export function planDeckTuning({
   if ((goal === TUNE_GOALS.DOWN && !(target < current)) || (goal === TUNE_GOALS.UP && !(target > current))) {
     return { ...base, status: 'invalid', message: `Choose a bracket ${goal === TUNE_GOALS.UP ? 'above' : 'below'} ${current}.` }
   }
-  const limit = Math.max(1, Math.min(TUNE_MAX_SWAPS, Math.floor(maxSwaps) || 1))
   const lim = BRACKET_LIMITS[limitBracket]
   const deckKeys = new Set(rows.map(r => keyOfName(r.name)))
   const used = new Set() // incoming names already picked
@@ -338,7 +353,7 @@ export function planDeckTuning({
   // A move down to 1–3 or any stay at 1–3 may not build a new two-card combo.
   const blockCompleters = !lim.twoCardCombos
   let totals = before
-  // Out-of-pocket so far (base.spent): only incoming cards you don't own cost anything.
+  // An incoming card without a free binder copy costs its full price.
   const costOf = c => (c.owned ? 0 : priceOf(c))
 
   // `preCounted`: the row's facts are already out of the running totals (a
@@ -374,7 +389,11 @@ export function planDeckTuning({
       key: `${row.id}#${base.swaps.filter(s => s.id === row.id).length}`,
       id: row.id,
       out: { id: row.id, name: row.name, role: row.isLand ? ROLE_LANDS : row.role, strength: row.strength, hasData: row.hasData, facts: row.facts },
-      in: { name: cand.name, role: cand.role || (row.isLand ? ROLE_LANDS : row.role), strength: cand.strength, hasData: cand.hasData, facts: cand.facts, owned: !!cand.owned, filler: !!extra.filler, cand: cand.cand || null },
+      in: {
+        name: cand.name, role: cand.role || (row.isLand ? ROLE_LANDS : row.role),
+        strength: cand.strength, hasData: cand.hasData, facts: cand.facts,
+        owned: !!cand.owned, ownedElsewhere: !!cand.ownedElsewhere, filler: !!extra.filler, cand: cand.cand || null,
+      },
       reason,
       inReason: extra.inReason || null,
       gain: (cand.strength != null && row.strength != null) ? cand.strength - row.strength : null,
@@ -396,6 +415,15 @@ export function planDeckTuning({
     // is judged against the finished list rather than one still holding the
     // other blockers.
     for (const { row } of cuts) totals = withoutFacts(totals, row.facts)
+    // Reserve basics already in the list and spend each spare copy once.
+    const basics = new Map()
+    for (const name of [fillerBasic, ...deckColors.map(c => BASIC_LAND_BY_COLOR[c]), 'Wastes']) {
+      if (!name || rejected.has(keyOfName(name))) continue
+      basics.set(name, basicStock ? (basicStock.get(keyOfName(name))?.free || 0) : Infinity)
+    }
+    for (const r of rows) {
+      if (basics.has(r.name)) basics.set(r.name, basics.get(r.name) - (r.qty || 1))
+    }
     for (const { row, reasons } of cuts) {
       const reason = reasons.join(' · ')
       // A move down never spends an allowance it just freed: swapping one
@@ -404,27 +432,28 @@ export function planDeckTuning({
       const pick = poolFor(row).find(c => candidateOk(c, { forRow: row, preCounted: true, noFacts: true }))
       if (pick) {
         take(row, pick, reason, { preCounted: true, inReason: sameRoleReason(row, pick) })
-      } else if (row.isLand || fillerBasic) {
-        take(row, { name: fillerBasic || 'Wastes', isLand: true, strength: null, hasData: false, facts: null, role: ROLE_LANDS, owned: true }, reason, {
-          preCounted: true,
-          filler: true,
-          inReason: 'A basic land keeps the deck at full size when no other replacement fits.',
-        })
-      } else {
-        base.skipped.push({ name: row.name, reason: `No replacement for ${row.role} fits Bracket ${target}` })
+        continue
       }
+      const basic = (row.isLand || fillerBasic) && [...basics.keys()].find(name => basics.get(name) > 0)
+      if (!basic) {
+        base.skipped.push({ name: row.name, reason: `No replacement for ${row.role} fits Bracket ${target}` })
+        continue
+      }
+      basics.set(basic, basics.get(basic) - 1)
+      take(row, { name: basic, isLand: true, strength: null, hasData: false, facts: null, role: ROLE_LANDS, owned: true }, reason, {
+        preCounted: true,
+        filler: true,
+        inReason: 'A basic land keeps the deck at full size when no other replacement fits.',
+      })
     }
-    const status = stuck.length ? 'blocked'
-      : base.skipped.length ? 'blocked'
-        : base.swaps.length > limit ? 'over_limit'
-          : 'ready'
+    const status = stuck.length || base.skipped.length ? 'blocked' : 'ready'
     const message = stuck.length
       ? `Bracket ${target} still needs a cut. ${stuck.map(s => `${s.name} (${s.reason})`).join(', ')}.${keepIds.size ? ' Reset your picks to allow these cuts.' : ''}`
+      : base.skipped.length && basicStock
+        ? `No replacement in your selected binders for ${base.skipped.map(s => s.name).join(', ')}. Try All suggestions.`
       : base.skipped.length
         ? `No replacement found for ${base.skipped.map(s => s.name).join(', ')} within these limits${base.overBudget ? ', including your spending limit' : ''}.`
-        : base.swaps.length > limit
-          ? `Bracket ${target} needs ${base.swaps.length} swaps. Raise your limit from ${limit} to save this list.`
-          : null
+        : null
     return { ...base, status, message, after: totals, needed: base.swaps.length }
   }
 
@@ -598,6 +627,103 @@ export function applySwapsToRows(sourceRows = [], swaps = []) {
     if (q > 0) kept.push(q === (r.qty || 1) ? r : { ...r, qty: q })
   }
   return kept
+}
+
+// Fill a new batch, or try a different add for exactly one cut. Reserve each
+// visible copy first, including cards the player kept, so another suggestion
+// can't borrow its slot. Only selected adds spend money. The ordinary planner
+// still enforces role, strength, combo and bracket constraints.
+export function nextTuneSuggestions(args, { swaps, kept, rejected }, replace = null) {
+  const { rows, pairs = [], goal, priceOf, spendLimit } = args
+  const fixed = swaps.filter(s => s.key !== replace?.key)
+  const remaining = applySwapsToRows(rows, fixed)
+  const reserved = new Set()
+  const excluded = new Set(rejected)
+  const copies = new Map()
+  let budget = spendLimit
+
+  if (replace) {
+    excluded.add(keyOfName(replace.in.name))
+    for (const row of remaining) if (row.id !== replace.id) reserved.add(row.id)
+  }
+  for (const s of fixed) {
+    copies.set(s.id, (copies.get(s.id) || 0) + 1)
+    excluded.add(keyOfName(s.out.name))
+    if (!s.in.filler) excluded.add(keyOfName(s.in.name))
+    // A lower bracket still requires every mandatory cut. Look for an
+    // alternative assuming those cuts will be restored before saving.
+    const active = !kept.has(s.key) || goal === TUNE_GOALS.DOWN
+    const entry = active ? s.in : s.out
+    if (active && budget != null && !entry.owned && !entry.filler) {
+      const price = priceOf?.(entry)
+      if (!fitsSpendLimit(budget, 0, price)) return []
+      budget -= price
+    }
+    remaining.push({ ...entry, id: s.key, qty: 1, isLand: entry.role === ROLE_LANDS })
+    reserved.add(s.key)
+  }
+
+  // A combo already offered for review shouldn't generate a second cut
+  // for its other half when the player asks for more suggestions.
+  const reviewedNames = new Set(fixed.map(s => keyOfName(s.out.name)))
+  const next = planDeckTuning({
+    ...args,
+    rows: remaining,
+    pairs: pairs.filter(pair => !pair.some(name => reviewedNames.has(keyOfName(name)))),
+    keepIds: reserved,
+    rejected: excluded,
+    spendLimit: budget,
+    limit: replace ? 1 : TUNE_BATCH_SIZE,
+  })
+  if (replace) {
+    const match = next.swaps.find(s => s.id === replace.id)
+    return match ? [{ ...match, key: replace.key }] : []
+  }
+  // The same land row can appear once per copy across several batches.
+  return next.swaps.map(s => {
+    const index = copies.get(s.id) || 0
+    copies.set(s.id, index + 1)
+    return { ...s, key: `${s.id}#${index}` }
+  })
+}
+
+// A subset of an otherwise valid proposal can exceed a cap. For example,
+// keeping one Game Changer may remove the allowance for another one.
+export function tuneSelectionProblem(args, swaps, kept) {
+  const { goal, current, target, rows, pairs, spendLimit, priceOf } = args
+  const bracket = tuneLimitBracket(goal, current, target)
+  const selected = swaps.filter(s => !kept.has(s.key))
+  if (goal === TUNE_GOALS.DOWN && kept.size) {
+    const required = swaps.filter(s => kept.has(s.key)).map(s => s.out.name)
+    return `Bracket ${bracket} still needs a cut. Choose “Undo keep” for ${required.join(', ')} to continue.`
+  }
+  if (!selected.length) return null
+  let spent = 0
+  if (spendLimit != null) {
+    for (const s of selected) {
+      if (s.in.owned || s.in.filler) continue
+      const price = priceOf?.(s.in)
+      if (price == null) return `No price for ${s.in.name}. Keep ${s.out.name} or try another card.`
+      if (!fitsSpendLimit(spendLimit, spent, price)) return 'These swaps exceed your budget. Keep a card or raise the spending limit.'
+      spent += price
+    }
+  }
+  const remaining = applySwapsToRows(rows, selected)
+  if (goal === TUNE_GOALS.DOWN) {
+    const { cuts, stuck } = bracketBlockers({ rows: remaining, pairs, target })
+    if (cuts.length || stuck.length) {
+      const names = [...cuts.map(c => c.row.name), ...stuck.map(s => s.name)]
+      return `Bracket ${bracket} still needs a cut. Check ${names.join(', ')}.`
+    }
+  }
+  let totals = tuneTotals(remaining)
+  for (const s of selected) {
+    if (breachesBracketTarget(bracket, totals, s.in.facts)) {
+      return `${s.in.name} would put the deck over the Bracket ${bracket} limits. Try another card or undo a keep.`
+    }
+    totals = withFacts(totals, s.in.facts)
+  }
+  return null
 }
 
 /**

@@ -1,4 +1,4 @@
-// Both deck views use the same review. Only the owner's builder can apply swaps in place.
+// Both deck views save the selected swaps to a new private builder deck.
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Modal, Select } from '../UI'
@@ -8,8 +8,8 @@ import { getImageUri, scryfallImageUrlFromId } from '../../lib/scryfall'
 import { BRACKET_LABELS } from '../../lib/commanderBracket'
 import { BRACKET_LIMITS } from '../../lib/commanderBracketRules'
 import {
-  planDeckTuning, TUNE_FOCUS, TUNE_GOAL_LABELS, TUNE_GOALS, TUNE_MAX_SWAPS,
-  TUNE_SWAP_PRESETS, tuneLimitBracket, tuneTargetsFor, keyOfName,
+  planDeckTuning, nextTuneSuggestions, tuneSelectionProblem, TUNE_FOCUS, TUNE_GOAL_LABELS, TUNE_GOALS,
+  tuneLimitBracket, tuneTargetsFor, keyOfName,
 } from '../../lib/deckTuning'
 import {
   CheckIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, CrownIcon, DeckIcon,
@@ -59,8 +59,10 @@ function SwapCard({ face, incoming, price, onPreview, requestPrintings }) {
         {incoming && (
           <span className={styles.ownership}>
             {incoming.filler ? 'Basic land' : incoming.owned
-              ? <><CheckIcon size={12} /> Owned</>
-              : price ? `${price} to buy` : 'Not owned'}
+              ? <><CheckIcon size={12} /> In your binders</>
+              : incoming.ownedElsewhere
+                ? <span>Owned elsewhere<br />{price ? `${price} for another copy` : 'Extra copy unpriced'}</span>
+                : price ? `${price} to buy` : 'Not owned'}
           </span>
         )}
       </div>
@@ -71,9 +73,9 @@ function SwapCard({ face, incoming, price, onPreview, requestPrintings }) {
 export default function TuneDeckPanel({
   estimate, declared = null, combosChecked, combosLoading = false, onCheckCombos,
   inputs, source, onSourceChange, estimateFor, priceLabelFor, costOf, formatCost,
-  verifyCombos, onSave, onApply, onClose, unofficial = false, blockedReason = null,
+  verifyCombos, onSave, onClose, unofficial = false, blockedReason = null,
   ownerLabel = null, commanderName, printingFor, requestPrintings,
-  spendLimit = null, candidatePrice, pricing = false, extraControls,
+  spendLimit = null, candidatePrice, pricing = false, extraControls, binderKey,
 }) {
   // A stay is judged against the bracket the owner plays (declared, else the
   // estimate); a move starts from what the cards measure, so "move down to my
@@ -83,14 +85,9 @@ export default function TuneDeckPanel({
   const [goal, setGoal] = useState(() => (estimate && declared && estimate > declared ? TUNE_GOALS.DOWN : TUNE_GOALS.STRONGER))
   const [target, setTarget] = useState(() => (estimate && declared && estimate > declared ? declared : null))
   const [focus, setFocus] = useState('any')
-  const [maxSwaps, setMaxSwaps] = useState(5)
-  const [customSwaps, setCustomSwaps] = useState('')
-  const [keepIds, setKeepIds] = useState(() => new Set())
-  const [rejected, setRejected] = useState(() => new Set())
+  const [review, setReview] = useState(null)
   const [openWhy, setOpenWhy] = useState(null)
-  const [saveKind, setSaveKind] = useState(null) // null | 'copy' | 'apply'
-  const saving = !!saveKind
-  const canApply = typeof onApply === 'function' && !ownerLabel
+  const [saving, setSaving] = useState(false)
   const [verifyError, setVerifyError] = useState(null)
   const [preview, setPreview] = useState(null)
   const [optionsOpen, setOptionsOpen] = useState(false)
@@ -98,32 +95,38 @@ export default function TuneDeckPanel({
   const isMove = goal === TUNE_GOALS.UP || goal === TUNE_GOALS.DOWN
   const current = isMove ? measured : chosen
   const targets = tuneTargetsFor(goal, measured)
-  const effectiveTarget = (goal === TUNE_GOALS.UP || goal === TUNE_GOALS.DOWN)
+  const effectiveTarget = isMove
     ? (targets.includes(target) ? target : (goal === TUNE_GOALS.DOWN ? targets[targets.length - 1] : targets[0]) ?? null)
     : null
 
-  const plan = useMemo(() => {
-    if (!inputs) return null
-    if ((goal === TUNE_GOALS.UP || goal === TUNE_GOALS.DOWN) && effectiveTarget == null) return null
-    return planDeckTuning({
-      goal,
-      current,
-      target: effectiveTarget,
-      focus,
-      maxSwaps,
-      keepIds,
-      rejected,
-      spendLimit,
-      priceOf: candidatePrice,
-      ...inputs,
-    })
-  }, [inputs, goal, current, effectiveTarget, focus, maxSwaps, keepIds, rejected, spendLimit, candidatePrice])
+  // A new goal, filter or discovered combo changes the plan. Price and art
+  // refreshes (or a combo check with no new pairs) leave the review intact.
+  const pairKey = JSON.stringify(inputs?.pairs || [])
+  useEffect(() => {
+    setReview(null)
+    setVerifyError(null)
+    setOpenWhy(null)
+  }, [goal, current, effectiveTarget, focus, source, spendLimit, binderKey, pairKey])
 
-  const after = useMemo(() => (plan?.swaps?.length ? estimateFor(plan.swaps) : null), [plan, estimateFor])
-  const cost = useMemo(() => (plan?.swaps?.length ? costOf(plan.swaps) : 0), [plan, costOf])
+  const args = useMemo(() => {
+    if (!inputs || (isMove && effectiveTarget == null)) return null
+    return { ...inputs, goal, current, target: effectiveTarget, focus, spendLimit, priceOf: candidatePrice }
+  }, [inputs, goal, current, isMove, effectiveTarget, focus, spendLimit, candidatePrice])
+  const plan = useMemo(() => {
+    if (!args) return null
+    if (review) return review
+    return { ...planDeckTuning(args), kept: new Set(), rejected: new Set() }
+  }, [args, review])
+  const selected = useMemo(() => plan?.swaps.filter(s => !plan.kept.has(s.key)) ?? [], [plan])
+  const more = useMemo(() => {
+    if (goal === TUNE_GOALS.DOWN || !plan?.swaps.length) return []
+    return nextTuneSuggestions(args, plan)
+  }, [args, plan, goal])
+  const after = useMemo(() => selected.length ? estimateFor(selected) : null, [selected, estimateFor])
+  const cost = useMemo(() => selected.length ? costOf(selected) : 0, [selected, costOf])
   const unpriced = useMemo(
-    () => (plan?.swaps || []).filter(s => !s.in.owned && !s.in.filler && !priceLabelFor(s.in)).length,
-    [plan, priceLabelFor],
+    () => selected.filter(s => !s.in.owned && !s.in.filler && !priceLabelFor(s.in)).length,
+    [selected, priceLabelFor],
   )
   const limitBracket = tuneLimitBracket(goal, current, effectiveTarget)
   const needsComboCheck = !!BRACKET_LIMITS[limitBracket] && !BRACKET_LIMITS[limitBracket].twoCardCombos
@@ -134,27 +137,51 @@ export default function TuneDeckPanel({
     setOptionsOpen(g === TUNE_GOALS.UP || g === TUNE_GOALS.DOWN)
     setVerifyError(null)
   }
-  const keep = id => { setKeepIds(prev => new Set(prev).add(id)); setVerifyError(null) }
-  const tryAnother = name => { setRejected(prev => new Set(prev).add(keyOfName(name))); setVerifyError(null) }
-  const resetChoices = () => { setKeepIds(new Set()); setRejected(new Set()); setVerifyError(null) }
-
-  const applyCustom = value => {
-    setCustomSwaps(value)
-    const n = Math.floor(Number(value))
-    if (value && Number.isFinite(n)) setMaxSwaps(Math.max(1, Math.min(TUNE_MAX_SWAPS, n)))
+  const updateReview = patch => {
+    setReview({ ...plan, exhausted: null, ...patch })
+    setVerifyError(null)
+  }
+  const toggleKeep = key => {
+    const kept = new Set(plan.kept)
+    if (kept.has(key)) kept.delete(key)
+    else kept.add(key)
+    updateReview({ kept })
+  }
+  const tryAnother = swap => {
+    const [next] = nextTuneSuggestions(args, plan, swap)
+    if (!next) return updateReview({ exhausted: swap.key })
+    updateReview({
+      swaps: plan.swaps.map(s => s.key === swap.key ? next : s),
+      rejected: new Set(plan.rejected).add(keyOfName(swap.in.name)),
+    })
+  }
+  const resetChoices = () => {
+    setReview(null)
+    setOpenWhy(null)
+    setVerifyError(null)
   }
 
-  const canSave = !blockedReason && plan?.status === 'ready' && !saving
-  async function handleSave(kind) {
-    if (!canSave || (kind === 'apply' && !canApply)) return
+  const problem = useMemo(() => {
+    if (plan?.status !== 'ready') return null
+    const conflict = tuneSelectionProblem(args, plan.swaps, plan.kept)
+    if (conflict) return conflict
+    // Exhibition is assigned by the player. The analyzer's floor is B2.
+    if (isMove && after?.bracket > Math.max(2, effectiveTarget)) {
+      return `These swaps still leave the deck in Bracket ${after.bracket}. ${after.reasons?.find(r => r.level === after.bracket)?.reason || ''}`
+    }
+    return null
+  }, [plan, args, isMove, after, effectiveTarget])
+  const canSave = !blockedReason && plan?.status === 'ready' && selected.length > 0 && !problem && !saving
+  async function handleSave() {
+    if (!canSave) return
     setVerifyError(null)
-    setSaveKind(kind)
+    setSaving(true)
     try {
       // The finished list is checked with Commander Spellbook before saving
       // whenever the destination forbids two-card combos: an incoming card
       // can complete one with a card the deck keeps, and only Spellbook knows.
       if (needsComboCheck) {
-        const res = await verifyCombos(plan.swaps)
+        const res = await verifyCombos(selected)
         if (!res) {
           setVerifyError({ text: 'Couldn’t check combos with Commander Spellbook. No changes were made. Try again.' })
           return
@@ -163,7 +190,7 @@ export default function TuneDeckPanel({
         // in the list blocks it, including one the deck already had: when
         // combos weren't checked before planning, Tune never saw it to cut.
         // Staying in a bracket only answers for what the swaps bring in.
-        const incoming = new Set(plan.swaps.map(s => keyOfName(s.in.name)))
+        const incoming = new Set(selected.map(s => keyOfName(s.in.name)))
         const pairs = res.pairs || []
         const fresh = pairs.filter(names => names.some(n => incoming.has(keyOfName(n))))
         const surviving = isMove ? pairs.filter(names => !fresh.includes(names)) : []
@@ -176,12 +203,11 @@ export default function TuneDeckPanel({
           return
         }
       }
-      if (kind === 'apply') await onApply({ swaps: plan.swaps, goal, target: effectiveTarget })
-      else await onSave({ swaps: plan.swaps, goal, target: effectiveTarget })
+      await onSave({ swaps: selected, goal, target: effectiveTarget })
     } catch (err) {
-      setVerifyError({ text: err?.message || (kind === 'apply' ? 'Applying the tune failed. Your deck is unchanged.' : 'Saving the copy failed. Your deck is unchanged.') })
+      setVerifyError({ text: err?.message || 'Saving the copy failed. Your deck is unchanged.' })
     } finally {
-      setSaveKind(null)
+      setSaving(false)
     }
   }
 
@@ -206,10 +232,12 @@ export default function TuneDeckPanel({
     down: `Cut the fewest cards needed to fit Bracket ${effectiveTarget}.`,
   }
   const swapCount = plan?.swaps.length || 0
+  const hasPicks = !!(plan?.kept.size || plan?.rejected.size)
+  const bracketSummary = `Est. B${measured}${after && after.bracket !== measured ? ` → B${after.bracket}` : ''}`
   const summary = [
     isMove ? `Bracket ${effectiveTarget}` : goal === TUNE_GOALS.STRONGER && TUNE_FOCUS[focus].label,
-    source === 'owned' ? 'Owned only' : 'All suggestions',
-    `Up to ${maxSwaps}`,
+    source === 'owned' ? 'Selected binders' : 'All suggestions',
+    spendLimit != null && `Budget ${formatCost(spendLimit)}`,
   ].filter(Boolean).join(' · ')
   const priceSummary = [
     spendLimit > 0 ? `${formatCost(cost)} of ${formatCost(spendLimit)} budget` : cost > 0 && `${formatCost(cost)} to buy`,
@@ -275,33 +303,20 @@ export default function TuneDeckPanel({
                   <div className={styles.field}>
                     <span>Card pool</span>
                     <Select title="Card pool" value={source} onChange={e => { onSourceChange(e.target.value); setVerifyError(null) }}>
-                      <option value="owned">Owned only</option>
+                      <option value="owned">Selected binders</option>
                       <option value="recommended">All suggestions</option>
                     </Select>
-                  </div>
-                  <div className={styles.field}>
-                    <span>Max swaps</span>
-                    <div className={styles.limits}>
-                      {TUNE_SWAP_PRESETS.map(n => (
-                        <button key={n} type="button" aria-pressed={maxSwaps === n && !customSwaps}
-                          onClick={() => { setCustomSwaps(''); setMaxSwaps(n); setVerifyError(null) }}>{n}</button>
-                      ))}
-                      <input type="number" min={1} max={TUNE_MAX_SWAPS} inputMode="numeric"
-                        placeholder="Custom" aria-label="Custom swap limit" value={customSwaps}
-                        onChange={e => { applyCustom(e.target.value); setVerifyError(null) }}
-                        onBlur={() => { if (customSwaps) setCustomSwaps(String(maxSwaps)) }} />
-                    </div>
                   </div>
                   {extraControls && <div className={styles.extraControls}>{extraControls}</div>}
                 </div>
               </fieldset>
 
-              <div className={styles.summary}>
-                <h3>{swapCount} {swapCount === 1 ? 'swap' : 'swaps'}</h3>
-                <span>Est. B{measured}{after && after.bracket !== measured && ` → B${after.bracket}`}</span>
+              <div className={styles.summary} data-edited={hasPicks}>
+                <h3>{goal === TUNE_GOALS.DOWN ? 'Required cuts' : 'Suggested swaps'}</h3>
+                {hasPicks && <button type="button" onClick={resetChoices} disabled={saving}>Reset picks</button>}
                 {combosChecked
                   ? <span className={styles.checked}><CheckIcon size={13} /> Combos checked</span>
-                  : <button type="button" onClick={onCheckCombos} disabled={combosLoading || saving}
+                  : <button type="button" className={styles.checked} onClick={onCheckCombos} disabled={combosLoading || saving}
                       title="Include two-card combos in the bracket estimate">
                       {combosLoading ? 'Checking…' : 'Check combos'}
                     </button>}
@@ -310,27 +325,23 @@ export default function TuneDeckPanel({
                 <p className={styles.hint}>Exhibition decks put theme first. Check that the swaps still fit yours.</p>
               )}
               {!isMove && after && after.bracket !== estimate && declared && (
-                <p className={styles.hint}>The declared bracket stays at {declared}.</p>
+                <p className={styles.hint}>Your copy starts with an automatic bracket estimate.</p>
               )}
               {spendLimit != null && pricing && (
                 <p className={styles.hint} role="status">Checking which cards fit your budget…</p>
               )}
               {!inputs && <p role="status" className={styles.note}>Finding swaps…</p>}
               {plan?.message && <p className={styles.note} role="status">{plan.message}</p>}
-              {!!(keepIds.size || rejected.size) && (
-                <div className={styles.reset}>
-                  {[keepIds.size > 0 && `${keepIds.size} kept`, rejected.size > 0 && `${rejected.size} skipped`].filter(Boolean).join(' · ')}
-                  <button type="button" onClick={resetChoices} disabled={saving}>Reset picks</button>
-                </div>
-              )}
               {swapCount > 0 && (
                 <ul className={styles.swaps}>
                   {plan.swaps.map(s => {
-                    const flagged = verifyError?.names?.some(n => keyOfName(n) === keyOfName(s.in.name))
+                    const kept = plan.kept.has(s.key)
+                    const flagged = kept ? goal === TUNE_GOALS.DOWN : verifyError?.names?.some(n => keyOfName(n) === keyOfName(s.in.name))
                     const out = cardFace(s.out, rowsById.get(s.out.id), printingFor?.(s.out.name))
                     const add = cardFace(s.in, s.in.cand, printingFor?.(s.in.name))
                     return (
-                      <li key={s.key} className={styles.swap} data-flagged={!!flagged}>
+                      <li key={s.key} className={styles.swap} data-flagged={!!flagged} data-kept={kept}
+                        aria-label={kept ? `Keeping ${out.name}` : `Swap ${out.name} for ${add.name}`}>
                         <div className={styles.pair}>
                           <SwapCard face={out} onPreview={setPreview} requestPrintings={requestPrintings} />
                           <span className={styles.arrow}><ChevronRightIcon size={17} /></span>
@@ -338,23 +349,27 @@ export default function TuneDeckPanel({
                             price={s.in.owned ? null : priceLabelFor(s.in)} />
                         </div>
                         <div className={styles.tools}>
-                          <button type="button" disabled={saving} onClick={() => keep(s.out.id)}>
-                            <LockIcon size={12} /> Keep this card
+                          <button type="button" disabled={saving} aria-pressed={kept} onClick={() => toggleKeep(s.key)}>
+                            {kept ? <><CheckIcon size={13} /> Undo keep</> : <><LockIcon size={12} /> Keep this card</>}
                           </button>
                           <button type="button" aria-expanded={openWhy === s.key}
                             onClick={() => setOpenWhy(k => (k === s.key ? null : s.key))}>
                             Why? <ChevronDownIcon size={11} />
                           </button>
-                          {!s.in.filler && (
-                            <button type="button" disabled={saving} onClick={() => tryAnother(s.in.name)}>
+                          {kept ? <span className={styles.kept}><LockIcon size={12} /> Kept</span> : !s.in.filler && (
+                            <button type="button" disabled={saving} onClick={() => tryAnother(s)}>
                               <SyncIcon size={13} /> Try another
                             </button>
                           )}
                         </div>
+                        {plan.exhausted === s.key && <p role="status" className={styles.hint}>No other replacement fits these settings.</p>}
                         {openWhy === s.key && (
                           <div className={styles.why}>
                             <strong>{s.reason}</strong>
                             <p>{s.inReason}</p>
+                            {s.in.ownedElsewhere && (
+                              <p>Your copies are in other decks or skipped binders. Tune counts the cost of another copy.</p>
+                            )}
                             <span>{[
                               out.manaValue != null && add.manaValue != null && out.manaValue !== add.manaValue &&
                                 `Mana value ${out.manaValue} → ${add.manaValue}`,
@@ -368,31 +383,37 @@ export default function TuneDeckPanel({
                   })}
                 </ul>
               )}
+              {more.length > 0 && (
+                <button type="button" className={styles.more} disabled={saving}
+                  onClick={() => updateReview({ swaps: [...plan.swaps, ...more] })}>
+                  Show more <ChevronDownIcon size={14} />
+                </button>
+              )}
               {plan?.skipped.length > 0 && plan.status === 'ready' && (
                 <p className={styles.note}>No replacement found for {plan.skipped.map(s => s.name).join(', ')}.</p>
               )}
-              {needsComboCheck && plan?.status === 'ready' && <p className={styles.hint}>Commander Spellbook checks the new list before any changes.</p>}
+              {needsComboCheck && canSave && <p className={styles.hint}>Commander Spellbook checks the new list before you save.</p>}
             </>
           )}
         </div>
 
         <footer className={styles.actions}>
-          {verifyError && <p role="alert" className={styles.warning}>{verifyError.text}</p>}
-          <div className={styles.footerText}>
-            {swapCount > 0 && <strong>{priceSummary || 'No cards to buy'}</strong>}
-            <span>{canApply ? 'You can undo these swaps until your next edit.'
-              : ownerLabel ? `${ownerLabel}’s deck won’t change.` : 'Your deck won’t change.'}</span>
+          {(problem || verifyError) && <p role="alert" className={styles.warning}>{problem || verifyError.text}</p>}
+          <div className={styles.footerText} aria-live="polite" aria-atomic="true">
+            {swapCount > 0 && (
+              <strong className={styles.totals}>
+                <span>{selected.length} of {swapCount} selected</span>
+                <span>{bracketSummary}</span>
+                <span>{priceSummary || 'No cards to buy'}</span>
+              </strong>
+            )}
+            <span>{ownerLabel ? `${ownerLabel}’s deck won’t change.` : 'Your original deck stays intact.'} No owned cards move.</span>
           </div>
           <div className={styles.footerButtons}>
-            {!canApply && <Button variant="ghost" onClick={close} disabled={saving}>Cancel</Button>}
-            <Button variant={canApply ? 'ghost' : 'primary'} onClick={() => handleSave('copy')} disabled={!canSave}>
-              {saveKind === 'copy' ? 'Saving copy…' : 'Save as private copy'}
+            <Button variant="ghost" onClick={close} disabled={saving}>Cancel</Button>
+            <Button variant="primary" onClick={handleSave} disabled={!canSave}>
+              {saving ? 'Saving copy…' : 'Save as private copy'}
             </Button>
-            {canApply && (
-              <Button variant="primary" onClick={() => handleSave('apply')} disabled={!canSave}>
-                {saveKind === 'apply' ? 'Applying…' : 'Apply to this deck'}
-              </Button>
-            )}
           </div>
         </footer>
       </div>

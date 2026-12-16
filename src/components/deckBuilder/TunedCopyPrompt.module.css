@@ -1,0 +1,21 @@
+.name {
+  color: var(--gold);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.actions button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  white-space: normal;
+}
+
+@media (max-width: 480px) {
+  .actions button { flex-basis: 100%; }
+}
