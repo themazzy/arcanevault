@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import {
   BuilderIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon,
   CoinsIcon, CollectionIcon, CommentIcon, CopyIcon, CrownIcon, DecksIcon,
@@ -34,17 +34,11 @@ const TYPE_ICONS = {
 }
 
 function TopBar({ user, onBack, builderId, onCopy, copying, copyDone, onTune }) {
-  const { pathname, search } = useLocation()
-  const classic = new URLSearchParams(search)
-  classic.delete('style')
   return (
     <header className={styles.masthead}>
       <div className={styles.wrap}>
         <Link to="/" className={styles.brand}><img src={BRAND_MARK} alt="" />DeckLoom</Link>
         {user && onBack && <button className={styles.back} onClick={onBack}><ChevronLeftIcon size={13} />Back</button>}
-        <Link className={styles.classic} aria-label="Classic view" to={{ pathname, search: classic.toString() }}>
-          Classic<span> view</span>
-        </Link>
         {!user && <>
           <Link className={styles.signIn} to="/login">Sign in</Link>
           <Link className={styles.outline} to="/login">Create account</Link>
@@ -108,7 +102,7 @@ function ArtBanner({ cards, meta, children }) {
 function CopyDialog({ kind, buildDecklist, onClose }) {
   const { id } = useParams()
   const sharing = kind === 'share'
-  const text = sharing ? getPublicAppUrl(`/d/${id}?style=fantasy`) : buildDecklist()
+  const text = sharing ? getPublicAppUrl(`/d/${id}`) : buildDecklist()
   const area = useRef(null)
   const [status, setStatus] = useState(null)
   const copy = async () => {
@@ -277,6 +271,7 @@ export default function FantasyDeckView(props) {
       <TopBar user={user} />
       {error ? <div className={styles.empty}><h1>{error}</h1><Link to="/">Go to DeckLoom</Link></div> :
         <div className={styles.skeleton} role="status"><span className="sr-only">Loading deck</span></div>}
+      {error && <PublicPageFooter />}
     </div>
   )
   const tabs = [

@@ -53,8 +53,8 @@
 .brand { gap: 9px; font: 700 1.24rem var(--display); letter-spacing: .085em; color: var(--gold); }
 .brand img { width: 35px; height: 35px; margin-left: -5px; }
 .back { border-left: 1px solid var(--border); padding-left: 22px; gap: 6px; }
-.classic { margin-left: auto; }
-.classic, .back, .signIn { padding-block: 9px; color: var(--text-dim); }
+.masthead .signIn, .masthead .back + .outline { margin-left: auto; }
+.back, .signIn { padding-block: 9px; color: var(--text-dim); }
 .masthead :is(a, button):hover { color: var(--gold); }
 .outline, .primary, .actions > button {
   justify-content: center;
@@ -71,11 +71,10 @@
 }
 .primary, .actions > .primary {
   color: #271d0d;
-  background: linear-gradient(110deg, #f8dca1, #dfb46c);
-  border: 1px solid #f4d396;
-  box-shadow: inset 0 0 0 2px #1f120c1c, 0 3px 14px #0003;
+  background: var(--gold);
+  border: 1px solid transparent;
 }
-.primary:hover:not(:disabled) { filter: brightness(1.09); }
+.primary:hover:not(:disabled) { background: #f5d69c; }
 .masthead .outline { min-height: 36px; border-color: #dfb77175; background: #dab3730b; color: var(--gold); font-size: .81rem; gap: 4px; padding-inline: 14px; }
 .masthead .outline svg { margin-right: 4px; }
 .outline:hover, .actions > button:not(.primary):hover { background-color: #433829; border-color: var(--gold); }
@@ -364,7 +363,7 @@
   .masthead .outline { padding: 0 10px; font-size: .74rem; min-height: 34px; }
   .brand { font-size: 1rem; gap: 4px; letter-spacing: .045em; }
   .brand img { width: 28px; height: 28px; }
-  .back, .classic span, .masthead .outline span { display: none; }
+  .back, .masthead .outline span { display: none; }
   .hero .wrap { display: block; padding-block: clamp(146px, 38vw, 200px) 40px; }
   .hero::before { background-position: -180px 200px; opacity: .17; }
   .art { height: clamp(245px, 68vw, 370px); left: 0; transform: none; width: 100%; object-position: center 30%; mask-image: linear-gradient(#000 42%, transparent); }

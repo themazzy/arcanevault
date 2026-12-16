@@ -884,7 +884,7 @@ A linked collection deck navigates to `/builder/<linked_builder_id>` rather than
 | `src/pages/DeckBuilder.module.css` | Styles for DeckBuilder — do not confuse with `DeckView.module.css` |
 | `src/pages/DeckGoldfish.jsx` | Deck playtester at `/builder/:id/playtest` |
 | `src/pages/DeckBrowser.jsx` | Card browser inside a deck — list/stacks/grid/text/table views |
-| `src/pages/DeckView.jsx` | Shared deck view page (collection decks + builder decks); public shortlink at `/d/:id` |
+| `src/pages/DeckView.jsx` | Shared deck view page (collection decks + builder decks); public shortlink at `/d/:id`. Data and actions only: since 2026-12-16 it always renders `FantasyDeckView.jsx` (the former opt-in `?style=fantasy` layout, now the only one; old `?style=` links still open it and share links carry no parameter) |
 | `src/pages/DeckView.module.css` | Styles for DeckView — do not confuse with `DeckBuilder.module.css` |
 | `src/pages/UpcomingSets.jsx` | Public release calendar at `/sets` — announced sets, companion products nested under their parent |
 | `src/pages/SetSpoiler.jsx` | Public spoiler page at `/sets/:code` — card grid, rarity/colour/type breakdowns, mechanics with new-mechanic detection, card detail + add to wishlist |

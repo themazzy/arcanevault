@@ -40,7 +40,7 @@ describe('GuestCta', () => {
 // renders fine, it just stops asking — which is why it is asserted rather than
 // left to review. Join/share lobbies are deliberately not on this list.
 const CTA_PAGES = [
-  'DeckView',
+  'FantasyDeckView',
   'Profile',
   'Trade',
   'SetSpoiler',

@@ -36,7 +36,7 @@ const example = {
   ],
 }
 
-function openDeck(query = '?style=fantasy') {
+function openDeck(query = '') {
   render(
     <MemoryRouter initialEntries={['/d/a' + query]}>
       <Routes><Route path="/d/:id" element={<DeckViewPage />} /></Routes>
@@ -57,7 +57,7 @@ afterEach(() => {
 })
 
 describe('public deck layouts', () => {
-  it('shows official authors and current bracket labels in the preview', async () => {
+  it('shows official authors and current bracket labels in the default view', async () => {
     useOfficialAccounts.mockReturnValue(new Map([['owner', 'Deckloom']]))
     fetchDeckForView.mockResolvedValue({
       ...example, meta: { ...example.meta, bracket: 2, bracketRules: BRACKET_RULES_ID },
@@ -67,7 +67,7 @@ describe('public deck layouts', () => {
     expect(screen.getByText(/^Bracket 2 · /)).toBeTruthy()
   })
 
-  it('keeps pre-December bracket numbers out of the preview', async () => {
+  it('keeps pre-December bracket numbers out of the default view', async () => {
     fetchDeckForView.mockResolvedValue({
       ...example, meta: { ...example.meta, bracket: 4, bracketManual: true },
     })
@@ -76,24 +76,18 @@ describe('public deck layouts', () => {
     expect(screen.queryByText(/^Bracket 4/)).toBeNull()
   })
 
-  it.each(['', '?style=unknown'])('keeps classic as the default for /d/a%s', async query => {
+  it.each(['', '?style=unknown', '?style=fantasy', '?style=classic'])('uses the single shared layout for /d/a%s', async query => {
     openDeck(query)
-    expect(await screen.findByText('Find Combos')).toBeTruthy()
-    expect(screen.queryByRole('link', { name: /Classic/ })).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Mainboard 13' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /^(classic|fantasy) view$/i })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy')
+    expect(screen.getByRole('link', { name: 'Create a free account' }).getAttribute('href')).toBe('/login')
+    fireEvent.click(screen.getByRole('button', { name: 'Stats' }))
     expect(screen.getByText('Stats for 2 rows')).toBeTruthy()
-  })
-
-  it('allows comparison on the same deck while preserving other parameters', async () => {
-    openDeck('?from=profile&style=fantasy')
-    const classic = await screen.findByRole('link', { name: 'Classic view' })
-    expect(classic.getAttribute('href')).toBe('/d/a?from=profile')
-    expect(await screen.findByRole('link', { name: 'Avery' })).toBeTruthy()
-    fireEvent.click(classic)
-    expect(await screen.findByText('Find Combos')).toBeTruthy()
-    expect(screen.getByText('Stats for 2 rows')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Combos' }))
+    expect(screen.getByText('Find Combos')).toBeTruthy()
     expect(fetchDeckForView).toHaveBeenCalledTimes(1)
   })
-
   it('separates boards, counts copies, and exports every board even during a search', async () => {
     openDeck()
     const main = await screen.findByRole('button', { name: 'Mainboard 13' })
@@ -140,12 +134,12 @@ describe('public deck layouts', () => {
     expect(screen.queryByRole('button', { name: /illustration/i })).toBeNull()
   })
 
-  it('keeps the preview URL and exposes the primer', async () => {
-    openDeck()
+  it('shares the plain deck URL even from an old Fantasy link and exposes the primer', async () => {
+    openDeck('?style=fantasy')
     fireEvent.click(await screen.findByRole('button', { name: 'Primer' }))
     expect(screen.getByText('A deck primer.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Share' }))
-    expect(screen.getByRole('textbox', { name: 'Deck link' }).value).toMatch(/\/d\/a\?style=fantasy$/)
+    expect(screen.getByRole('textbox', { name: 'Deck link' }).value).toMatch(/\/d\/a$/)
   })
 
   it('retains the owner action and hides public actions on a private deck with no art', async () => {

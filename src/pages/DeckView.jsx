@@ -1,11 +1,8 @@
-import { lazy, Suspense, useState, useEffect, useMemo, useCallback } from 'react'
-import { useParams, Link, useLocation, useNavigate } from 'react-router-dom'
-import PublicPageFooter from '../components/PublicPageFooter'
-import GuestCta from '../components/GuestCta'
+import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
 import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
-import OfficialBadge from '../components/OfficialBadge'
 import { useOfficialAccounts } from '../lib/officialAccounts'
 import { withNewDeckVisibility } from '../lib/newDeckVisibility'
 import { makeDeckCopyMeta } from '../lib/deckDuplicate'
@@ -20,26 +17,23 @@ import styles from './DeckView.module.css'
 import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { fetchDeckForView } from '../lib/deckViewData'
 import { getPrice, formatPrice, getScryfallKey } from '../lib/scryfall'
-import { Modal, DropdownMenu, DropdownTrigger, SearchInput } from '../components/UI'
+import { Modal } from '../components/UI'
 import { CardBrowserContent } from '../components/CardBrowserViews'
 import CardImg from '../components/CardImg'
 import { CardDetail } from '../components/CardComponents'
-import { BuilderIcon, ChevronDownIcon, GridViewIcon, SearchIcon, SortIcon, StacksViewIcon, TextViewIcon, TableViewIcon } from '../icons'
-import BRAND_MARK from '../icons/DeckLoom_logo.png'
+import { ChevronDownIcon } from '../icons'
 import Markdown, { extractHeadings } from '../lib/miniMarkdown.jsx'
-import { DeckLikeButton, DeckComments } from '../components/community/DeckSocial'
 import { resolveBracketChoice, EDH_FORMAT_IDS, isUnofficialBracketFormat } from '../lib/commanderBracket'
-import DeckBracketPill from '../components/DeckBracketPill'
 import { fetchDeckBracketStates } from '../lib/deckSync'
 import { scryfallCardDetailUrls } from '../lib/cardDetailUrls'
 import { useComboCardImage } from '../hooks/useComboCardImage'
 import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
 import { lookupCombos } from '../lib/comboLookup'
+import FantasyDeckView from './FantasyDeckView'
 
 // Tune on a shared deck runs the Build Assistant in its tune-only mode. Lazy:
 // it is the builder's largest module and most visitors never open it.
 const BuildAssistant = lazyModal(() => import('../components/deckBuilder/BuildAssistant'), 'BuildAssistant')
-const FantasyDeckView = lazy(() => import('./FantasyDeckView'))
 
 // Keep in sync with `.hoverPreview` in DeckView.module.css — CardImg picks the
 // image tier from the width the preview actually paints at.
@@ -238,104 +232,6 @@ function ComboCard({ combo, deckNames, deckImages, dim, onOpenDetail }) {
   )
 }
 
-// Top bar + guest banner. Shared by the loaded page and the skeleton: none of
-// it depends on deck data, so a visitor arriving on a share link gets the brand,
-// the sign-in call to action and the banner on the very first paint instead of
-// after two round trips.
-function DeckViewChrome({ user, onBack, ownerAction = null }) {
-  return (
-    <>
-      {/* Back sits in the left cluster, opposite the forward actions: it's a
-          retreat, and grouping it with "Open in Deck Builder" on the right
-          read as one more thing to do with the deck. The logo stays leftmost
-          so the brand is anchored where it is on every other page. */}
-      <div className={styles.topBar}>
-        <div className={styles.topLeft}>
-          <Link to="/" className={styles.logo}>
-            <img className={styles.brandMark} src={BRAND_MARK} alt="" aria-hidden="true" />
-            <span className={styles.logoText}>Deck<span>Loom</span></span>
-          </Link>
-          {user && (
-            <button type="button" className={styles.backBtn} onClick={onBack}>
-              <span aria-hidden="true" className={styles.backArrow}>←</span>
-              <span>Back</span>
-            </button>
-          )}
-        </div>
-
-        <div className={styles.topActions}>
-          {!user ? (
-            <>
-              <Link to="/login" className={styles.signInBtn}>Sign In</Link>
-              <Link to="/login" className={styles.actionLink}>Create Account</Link>
-            </>
-          ) : ownerAction}
-        </div>
-      </div>
-
-      {!user && (
-        <div className={styles.guestBanner}>
-          Want to try DeckLoom?{' '}
-          <Link to="/login" className={styles.guestBannerLink}>Sign up.</Link>
-        </div>
-      )}
-    </>
-  )
-}
-
-// Shown while the deck loads. Deliberately not a branded splash: this is the
-// public share landing page, and a centred logo made every shared link look
-// like it was still booting the app rather than opening a deck.
-function DeckViewSkeleton({ user, onBack }) {
-  return (
-    <div className={styles.page} aria-busy="true">
-      <span className="sr-only" role="status">Loading deck</span>
-      <DeckViewChrome user={user} onBack={onBack} />
-      <div className={styles.deckHeader} aria-hidden="true">
-        <div className={styles.deckHeaderInner}>
-          <div className={styles.deckInfo}>
-            <span className={`${styles.skelBar} ${styles.skelTitle}`} />
-            <span className={`${styles.skelBar} ${styles.skelCreator}`} />
-            <div className={styles.skelPillRow}>
-              {Array.from({ length: 4 }).map((_, i) => (
-                <span key={i} className={`${styles.skelBar} ${styles.skelPill}`} />
-              ))}
-            </div>
-          </div>
-          {/* A signed-out visitor always gets the viewer banner; a signed-in one
-              gets the compact action row. Sizing the placeholder to whichever
-              will land keeps the header from jumping on the swap. */}
-          <div className={styles.skelHeaderAside}>
-            <span
-              className={`${styles.skelBar} ${user ? styles.skelHeaderAction : styles.skelHeaderBanner}`}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Same two-column body as the loaded page: the card grid is a third of
-          the deck-list column, not a third of the viewport. */}
-      <div className={styles.skelBody} aria-hidden="true">
-        <div className={styles.skelListPanel}>
-          <div className={styles.skelListHeader}>
-            <span className={`${styles.skelBar} ${styles.skelListLabel}`} />
-            <span className={`${styles.skelBar} ${styles.skelListToolbar}`} />
-          </div>
-          <div className={styles.skelGrid}>
-            {Array.from({ length: 9 }).map((_, i) => (
-              <span key={i} className={`${styles.skelBar} ${styles.skelCard}`} />
-            ))}
-          </div>
-        </div>
-        <div className={styles.skelSidebar}>
-          <span className={`${styles.skelBar} ${styles.skelPanel}`} />
-          <span className={`${styles.skelBar} ${styles.skelPanelShort}`} />
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // Pointer movement should reposition only the preview, not re-render the deck.
 function HoverPreview({ image }) {
   const [pos, setPos] = useState(null)
@@ -357,8 +253,6 @@ export default function DeckViewPage() {
 }
 
 function DeckView({ id }) {
-  const { search: query } = useLocation()
-  const fantasy = new URLSearchParams(query).get('style') === 'fantasy'
   const [board, setBoard] = useState('main')
   const { user } = useAuth()
   const { price_source, new_decks_public } = useSettings()
@@ -386,8 +280,6 @@ function DeckView({ id }) {
   // Default to the medium tile size. Viewers can still pick a smaller or larger
   // size from the card-size control.
   const [cardSize,  setCardSize]  = useState('comfortable')
-  const [showDecklist, setShowDecklist] = useState(false)
-  const [decklistCopied, setDecklistCopied] = useState(false)
   const [sfMap,     setSfMap]     = useState({})
   const [combosIncluded, setCombosIncluded] = useState([])
   const [combosLoading, setCombosLoading] = useState(false)
@@ -626,8 +518,6 @@ function DeckView({ id }) {
     setTuneOpen(false)
     navigate(`/builder/${saved.id}`, { state: { tunedCopyId: saved.id } })
   }
-  const allCardsTotal = useMemo(() => cards.reduce((s, c) => s + c.qty, 0), [cards])
-  const attractionCount = useMemo(() => cards.filter(c => normalizeBoard(c.board) === 'attraction').reduce((s, c) => s + c.qty, 0), [cards])
   const boards = useMemo(() => BOARD_ORDER.map(key => ({
     board: key,
     label: BOARD_LABELS[key],
@@ -731,48 +621,19 @@ function DeckView({ id }) {
   }, [price_source, sfMap, sortBy])
 
   const groupedCards  = useMemo(() => groupDeckCards(cards), [cards])
-  const sortedFlat = useMemo(() => sortCards(fantasy
-    ? visibleCards.filter(card => normalizeBoard(card.board) === activeBoard?.board)
-    : visibleCards
-  ), [activeBoard, fantasy, sortCards, visibleCards])
-  // Split the deck into board sections (Mainboard / Attraction Deck / Sideboard /
-  // Maybeboard) so supplementary boards never blend into the maindeck under the
-  // chosen grouping. Headers only appear when a deck actually has more than one
-  // board — the common single-board deck renders exactly as before.
-  const boardSections = useMemo(() => {
-    const buckets = new Map()
-    for (const card of sortedFlat) {
-      const board = normalizeBoard(card.board)
-      if (!buckets.has(board)) buckets.set(board, [])
-      buckets.get(board).push(card)
+  const section = useMemo(() => {
+    const rows = visibleCards.filter(card => normalizeBoard(card.board) === activeBoard?.board)
+    if (!rows.length) return null
+    return {
+      ...activeBoard,
+      cards: sortCards(rows),
+      count: rows.reduce((sum, card) => sum + (card.qty || 0), 0),
     }
-    return BOARD_ORDER
-      .filter(board => buckets.get(board)?.length)
-      .map(board => ({
-        board,
-        label: BOARD_LABELS[board],
-        cards: buckets.get(board),
-        count: buckets.get(board).reduce((sum, card) => sum + (card.qty || 0), 0),
-      }))
-  }, [sortedFlat])
+  }, [activeBoard, sortCards, visibleCards])
   const effectiveViewMode = viewMode === 'list' ? 'table' : viewMode
 
-  // Detail-modal Prev/Next. Each board section renders its own browser, so the
-  // page order is the sections' reported orders concatenated in render order.
-  // A combo suggestion (opened by name, not part of the deck) reports no index
-  // and gets no stepper.
-  const [boardOrders, setBoardOrders] = useState({})
-  const reportBoardOrder = useCallback((board, keys) => {
-    setBoardOrders(prev => {
-      const cur = prev[board]
-      if (cur && cur.length === keys.length && cur.every((k, i) => k === keys[i])) return prev
-      return { ...prev, [board]: keys }
-    })
-  }, [])
-  const browseOrder = useMemo(
-    () => boardSections.flatMap(section => boardOrders[section.board] || []),
-    [boardSections, boardOrders]
-  )
+  // Prev/Next follows the visible order on the selected board.
+  const [browseOrder, setBrowseOrder] = useState([])
   const cardById = useMemo(() => new Map(cards.map(c => [c.id, c])), [cards])
   const openDetailByKey = useCallback(key => {
     const next = cardById.get(key)
@@ -851,20 +712,7 @@ function DeckView({ id }) {
   }, [cards, groupBy, groupedCards, sortCards])
 
   // ── Loading / error states ─────────────────────────────────────────────────
-  if (fantasy && (loading || error)) return (
-    <Suspense fallback={null}>
-      <FantasyDeckView loading={loading} error={error} user={user} />
-    </Suspense>
-  )
-  if (loading) return <DeckViewSkeleton user={user} onBack={() => navigate('/decks')} />
-
-  if (error) return (
-    <div className={styles.signinPage}>
-      <div className={styles.signinMsg}>{error}</div>
-      <Link to="/" className={styles.signinLink}>Go to DeckLoom</Link>
-    </div>
-  )
-
+  if (loading || error) return <FantasyDeckView loading={loading} error={error} user={user} />
   const onBack = () => {
     if (window.history.length > 1) navigate(-1)
     else navigate(deck?.type === 'builder_deck' ? '/builder' : '/decks')
@@ -986,12 +834,12 @@ function DeckView({ id }) {
       onSelect={card => setDetailCard(card)}
       onHover={effectiveViewMode !== 'grid' ? img => setHoverImg(img) : undefined}
       onHoverEnd={effectiveViewMode !== 'grid' ? () => setHoverImg(null) : undefined}
-      onVisibleOrder={keys => reportBoardOrder(section.board, keys)}
+      onVisibleOrder={setBrowseOrder}
     />
   )
 
-  if (fantasy) return (
-    <Suspense fallback={null}>
+  return (
+    <>
       <FantasyDeckView
         deck={deck} meta={deckMeta} format={format} officialLabel={officialAccounts.get(deck.user_id)}
         user={user} creator={creatorNick} totalCards={totalCards} value={totalValueFmt}
@@ -1001,7 +849,7 @@ function DeckView({ id }) {
         onTune={canTune ? () => setTuneOpen(true) : null}
         buildDecklist={buildDecklist}
         boards={boards} activeBoard={activeBoard} setBoard={setBoard}
-        section={boardSections[0]} renderBoard={renderBoard}
+        section={section} renderBoard={renderBoard}
         search={search} setSearch={setSearch}
         sort={{ value: sortBy, change: setSortBy, options: SORT_OPTIONS }}
         group={{ value: groupBy, change: setGroupBy, options: GROUP_OPTIONS }}
@@ -1013,240 +861,6 @@ function DeckView({ id }) {
       {detail}
       {tune}
       {preview}
-    </Suspense>
-  )
-
-  // ── Render ──────────────────────────────────────────────────────────────────
-  return (
-    <div className={styles.page}>
-
-      {/* Card detail modal */}
-      {detail}
-      {tune}
-
-      <DeckViewChrome
-        user={user}
-        onBack={onBack}
-        ownerAction={isOwner ? (
-          <Link to={`/builder/${builderEditId}`} className={styles.actionLink}>
-            <BuilderIcon size={12} /> Open in Deck Builder
-          </Link>
-        ) : null}
-      />
-
-      {/* ── Deck header ── */}
-      <div className={styles.deckHeader}>
-        <div className={styles.deckHeaderInner}>
-          <div className={styles.deckInfo}>
-            <div className={styles.deckTitleRow}>
-              <h1 className={styles.deckTitle}>{deck.name}</h1>
-              {deckMeta.is_public && <DeckLikeButton deckId={id} user={user} />}
-            </div>
-            {creatorNick && (
-              <div className={styles.deckCreator}>
-                by{' '}
-                <Link to={`/profile/${encodeURIComponent(creatorNick)}`} className={styles.deckCreatorLink}>
-                  {creatorNick}
-                </Link>
-                {' '}<OfficialBadge label={officialAccounts.get(deck.user_id)} />
-              </div>
-            )}
-            <div className={styles.deckMeta}>
-              {format && <span className={styles.metaPill}>{format.label}</span>}
-              <DeckBracketPill meta={deckMeta} className={styles.metaPill} />
-              <span className={styles.metaPill}>{totalCards} cards</span>
-              {attractionCount > 0 && <span className={styles.metaPill}>{attractionCount} attractions</span>}
-              {totalValueFmt && <span className={`${styles.metaPill} ${styles.deckValue}`}>{totalValueFmt}</span>}
-              {deckMeta.commanders?.length > 0 && (
-                <span className={styles.commanderBadge}>⚔ {deckMeta.commanders.map(c => c.name).join(' + ')}</span>
-              )}
-              {!deckMeta.commanders?.length && deckMeta.commanderName && (
-                <span className={styles.commanderBadge}>⚔ {deckMeta.commanderName}</span>
-              )}
-            </div>
-          </div>
-
-          {isViewer ? (
-            <div className={styles.viewerBanner}>
-              <div className={styles.viewerCopy}>
-                <div className={styles.viewerEyebrow}>Shared Deck</div>
-                <div className={styles.viewerText}>Copy this list straight into your deckbuilder.</div>
-              </div>
-              <div className={styles.viewerActions}>
-                <button
-                  onClick={copyDeck}
-                  disabled={copying || copyDone}
-                  className={`${styles.actionBtn}${copyDone ? ' ' + styles.actionBtnDone : ''}`}
-                >
-                  {copyDone ? 'Added to Deckbuilder' : copying ? 'Copying...' : '+ Copy to My Deckbuilder'}
-                </button>
-                {canTune && (
-                  <button
-                    className={styles.actionBtn}
-                    onClick={() => setTuneOpen(true)}
-                    title="Preview swaps that make this deck stronger, softer, or fit another bracket, using your collection. Saves as your own private copy."
-                  >
-                    Tune a Copy
-                  </button>
-                )}
-                <button
-                  className={`${styles.actionBtn}${showDecklist ? ' ' + styles.actionBtnActive : ''}`}
-                  onClick={() => setShowDecklist(v => !v)}
-                >
-                  Copy Decklist
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className={styles.deckHeaderActions}>
-              <button
-                className={`${styles.actionBtn}${showDecklist ? ' ' + styles.actionBtnActive : ''}`}
-                onClick={() => setShowDecklist(v => !v)}
-              >
-                Copy Decklist
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {primer}
-
-      {/* ── Inline decklist panel ── */}
-      {showDecklist && (() => {
-        const text = buildDecklist()
-        return (
-          <div className={styles.decklistInline}>
-            <div className={styles.decklistInlineHeader}>
-              <span className={styles.decklistTitle}>Decklist</span>
-              <button
-                className={`${styles.actionBtn}${decklistCopied ? ' ' + styles.actionBtnDone : ''}`}
-                onClick={() => {
-                  navigator.clipboard.writeText(text)
-                  setDecklistCopied(true)
-                  setTimeout(() => setDecklistCopied(false), 2000)
-                }}
-              >
-                {decklistCopied ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-            <pre className={styles.decklistText}>{text}</pre>
-          </div>
-        )
-      })()}
-
-      {/* ── Body: deck list (dominant) + right sidebar ── */}
-      <div className={styles.body}>
-
-        {/* ── Left: deck list — the star of the page ── */}
-        <div className={styles.deckListPanel}>
-
-          {/* Header: label + controls */}
-          <div className={styles.listHeader}>
-            <div className={styles.listHeading}>
-              <span className={styles.listLabel}>Decklist</span>
-              <span className={styles.listCount}>
-                {visibleCards.reduce((sum, card) => sum + (card.qty || 0), 0)} / {allCardsTotal}
-              </span>
-            </div>
-            <div className={styles.listToolbar}>
-              <label className={styles.searchBox}>
-                <SearchIcon size={14} />
-                <SearchInput
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  onClear={() => setSearch('')}
-                  placeholder="Search deck..."
-                  aria-label="Search deck"
-                />
-              </label>
-              {/* Sort menu */}
-              <DropdownMenu
-                options={SORT_OPTIONS} value={sortBy} onChange={setSortBy}
-                title="Sort"
-                trigger={({ open, toggle }) => (
-                  <DropdownTrigger className={styles.controlBtn} open={open} toggle={toggle}
-                    icon={SortIcon} label="Sort" value={SORT_OPTIONS.find(option => option.id === sortBy)?.label}
-                    aria-label={"Sort deck by " + SORT_OPTIONS.find(option => option.id === sortBy)?.label} />
-                )}
-              />
-              <DropdownMenu
-                options={GROUP_OPTIONS} value={groupBy} onChange={setGroupBy}
-                title="Group"
-                trigger={({ open, toggle }) => (
-                  <DropdownTrigger className={styles.controlBtn} open={open} toggle={toggle}
-                    icon={StacksViewIcon} label="Group" value={GROUP_OPTIONS.find(option => option.id === groupBy)?.label}
-                    aria-label={"Group deck by " + GROUP_OPTIONS.find(option => option.id === groupBy)?.label} />
-                )}
-              />
-              <DropdownMenu
-                options={CARD_SIZE_OPTIONS} value={cardSize} onChange={setCardSize}
-                title="Card Size"
-                trigger={({ open, toggle }) => (
-                  <DropdownTrigger className={styles.controlBtn} open={open} toggle={toggle}
-                    icon={GridViewIcon} label="Size" value={CARD_SIZE_OPTIONS.find(option => option.id === cardSize)?.label}
-                    aria-label={"Card size " + CARD_SIZE_OPTIONS.find(option => option.id === cardSize)?.label} />
-                )}
-              />
-              {/* View toggle — all 5 modes */}
-              <div className={styles.viewToggles}>
-                {[
-                  { id: 'stacks', Icon: StacksViewIcon, label: 'Stacks' },
-                  { id: 'text',   Icon: TextViewIcon,   label: 'Text' },
-                  { id: 'grid',   Icon: GridViewIcon,   label: 'Grid' },
-                  { id: 'table',  Icon: TableViewIcon,  label: 'Table' },
-                ].map(m => (
-                  <button
-                    key={m.id}
-                    className={`${styles.vBtn}${effectiveViewMode === m.id ? ' ' + styles.vBtnActive : ''}`}
-                    title={m.label}
-                    onClick={() => setViewMode(m.id)}
-                  ><m.Icon size={13} /></button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* ── Card browser content (one section per board) ── */}
-          <div className={styles.browserContent}>
-            {boardSections.map(section => (
-              <div key={section.board} className={styles.boardSection}>
-                {boardSections.length > 1 && (
-                  <div className={styles.boardHeader}>
-                    <span>{section.label}</span>
-                    <span className={styles.boardCount}>{section.count}</span>
-                  </div>
-                )}
-                {renderBoard(section)}
-              </div>
-            ))}
-          </div>
-
-          {cards.length === 0 && (
-            <div className={styles.emptyDeck}>This deck has no cards yet.</div>
-          )}
-          {cards.length > 0 && visibleCards.length === 0 && (
-            <div className={styles.emptyDeck}>No cards match this search.</div>
-          )}
-        </div>
-
-        {preview}
-
-        {/* ── Right sidebar ── */}
-        <div className={styles.sidebar}>
-          {cards.length > 0 && combos}
-          {cards.length > 0 && (
-            <div>
-              <div className={styles.sectionLabel}>Stats</div>
-              {stats}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {deckMeta.is_public && <DeckComments deckId={id} user={user} />}
-      <GuestCta show={!user} />
-      <PublicPageFooter />
-    </div>
+    </>
   )
 }

@@ -37,7 +37,7 @@ describe('PublicPageFooter', () => {
 // losing it from one page is silent, which is why this is asserted rather than
 // left to review. A new public route belongs on this list.
 const PUBLIC_PAGES = [
-  'DeckView',
+  'FantasyDeckView', // DeckView renders this layout for every shared link.
   'Profile',
   'Trade',
   'Share',

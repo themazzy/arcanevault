@@ -74,10 +74,8 @@ export default defineConfig({
         // android-chrome-512x512.png (63 KB) is read only by the browser's
         // install prompt and by link crawlers (og:image), never by the app, so
         // a first visit has no reason to download it in the background.
-        // The shared-deck experiment is opt-in. Fetch its lazy JS and CSS
-        // only for visitors opening ?style=fantasy.
         globIgnores: [
-          'rules/**', 'set-icons/**', 'scanner/**', '**/*.map', 'android-chrome-512x512.png', 'assets/FantasyDeckView-*',
+          'rules/**', 'set-icons/**', 'scanner/**', '**/*.map', 'android-chrome-512x512.png',
           // Keep the generated SEO pages on the server. Controlled navigations
           // already use index.html below and RouteHeadSync sets each page's metadata.
           ...PUBLIC_PAGES.filter(page => page.path !== '/').map(page => htmlFileFor(page.path)),
