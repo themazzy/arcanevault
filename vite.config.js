@@ -76,7 +76,12 @@ export default defineConfig({
         // a first visit has no reason to download it in the background.
         // The shared-deck experiment is opt-in. Fetch its lazy JS and CSS
         // only for visitors opening ?style=fantasy.
-        globIgnores: ['rules/**', 'set-icons/**', 'scanner/**', '**/*.map', 'android-chrome-512x512.png', 'assets/FantasyDeckView-*'],
+        globIgnores: [
+          'rules/**', 'set-icons/**', 'scanner/**', '**/*.map', 'android-chrome-512x512.png', 'assets/FantasyDeckView-*',
+          // Keep the generated SEO pages on the server. Controlled navigations
+          // already use index.html below and RouteHeadSync sets each page's metadata.
+          ...PUBLIC_PAGES.filter(page => page.path !== '/').map(page => htmlFileFor(page.path)),
+        ],
         navigateFallback: 'index.html',
         // /d/ is excluded so shared-deck opens actually reach the network.
         // navigateFallback is precache-first, not offline-only: with the SW

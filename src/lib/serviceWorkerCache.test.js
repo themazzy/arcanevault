@@ -10,8 +10,10 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'fs'
 import path from 'path'
+import { PUBLIC_PAGES, htmlFileFor } from './seoRoutes'
 
-const SW = path.join(process.cwd(), 'dist', 'sw.js')
+const DIST = path.join(process.cwd(), 'dist')
+const SW = path.join(DIST, 'sw.js')
 const hasSw = fs.existsSync(SW)
 
 /**
@@ -31,6 +33,16 @@ function cacheOption(source, cacheName, option) {
 
 describe.skipIf(!hasSw)('service worker runtime caches', () => {
   const sw = hasSw ? fs.readFileSync(SW, 'utf8') : ''
+
+  it('ships the public HTML pages but only precaches one copy of the app shell', () => {
+    expect(sw).toContain('url:"index.html"')
+    for (const { path: route } of PUBLIC_PAGES) {
+      if (route === '/') continue
+      const file = htmlFileFor(route)
+      expect(fs.existsSync(path.join(DIST, file)), file).toBe(true)
+      expect(sw).not.toContain(`url:"${file}"`)
+    }
+  })
 
   // The card-image cache must clear the largest real collection (11,354
   // distinct prints as of 2026-08-16) in one pass. Below that it does not cap

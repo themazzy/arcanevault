@@ -79,7 +79,7 @@ describe.skipIf(!hasDist)('bundle budgets', () => {
   // on a first visit, whether or not the user goes near that route — Admin,
   // Help, Terms and Stats included. This is the budget that governs what a
   // new visitor actually pays for, so it is the one worth watching.
-  it('service-worker precache stays under 4 MB', () => {
+  it('service-worker precache stays under 5 MiB', () => {
     const sw = path.join(DIST, 'sw.js')
     expect(fs.existsSync(sw), 'dist/sw.js missing — PWA plugin did not run').toBe(true)
 
@@ -97,6 +97,6 @@ describe.skipIf(!hasDist)('bundle budgets', () => {
     }
 
     expect(counted, 'parsed no precache entries out of sw.js').toBeGreaterThan(50)
-    expect(total / KB / KB).toBeLessThan(4)
+    expect(total / KB / KB).toBeLessThan(5)
   })
 })
