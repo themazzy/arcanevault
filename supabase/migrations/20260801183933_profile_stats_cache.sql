@@ -1,6 +1,6 @@
 -- Make public profiles load in one indexed row read.
 --
--- 20260801190000 fixed the worst of it (stale visibility map + a too-narrow
+-- 20260801183550 fixed the worst of it (stale visibility map + a too-narrow
 -- covering index took get_public_profile from 15.5s to ~0.8s), but measuring the
 -- result five times gave 232ms, 4,052ms and 5,545ms for the SAME call. The
 -- variance is structural, not noise: card_prints is ~110MB and card_prices
@@ -211,7 +211,7 @@ $function$;
 
 -- REVOKE FROM PUBLIC, not from anon/authenticated. Postgres grants EXECUTE to
 -- PUBLIC on every new function and those roles inherit it, so revoking from
--- them by name is a no-op — see 20260801220000_fix_profile_stats_function_grants.
+-- them by name is a no-op — see 20260801204247_fix_profile_stats_function_grants.
 revoke execute on function public.refresh_profile_stats(uuid) from public, anon, authenticated;
 
 -- Owner-triggered refresh. Safe to expose: it can only ever rebuild the caller's

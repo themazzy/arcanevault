@@ -1,6 +1,6 @@
 -- SECURITY FIX — privilege escalation via the default PUBLIC grant.
 --
--- 20260801193000 tried to lock the refresh functions down with:
+-- 20260801183933 tried to lock the refresh functions down with:
 --   revoke execute on function ... from anon, authenticated;
 -- which does NOTHING. Postgres grants EXECUTE to PUBLIC on every newly created
 -- function, and anon/authenticated inherit that grant. Revoking from those roles

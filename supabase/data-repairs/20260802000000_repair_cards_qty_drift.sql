@@ -1,3 +1,8 @@
+-- ONE-OFF DATA REPAIR, not a migration. It ran on production on 2026-08-01
+-- outside the migration history (no schema_migrations row), so it lives here:
+-- inside supabase/migrations/ the Supabase GitHub integration treats it as a
+-- pending migration and would run it again. Kept for the record.
+--
 -- DATA REPAIR. 35 `cards` rows violated the invariant CLAUDE.md states as
 -- load-bearing: "cards.qty must always equal the sum of its placements".
 --
@@ -36,7 +41,7 @@
 -- `create table ... as` does not enable RLS and Supabase's default privileges on
 -- public granted anon full SELECT/INSERT/UPDATE/DELETE on it, exposing 35 rows
 -- of (user_id, qty) over the REST API. Moved to the unexposed `maintenance`
--- schema by 20260802010000. Operational artifacts must never be created in
+-- schema by 20260801211100. Operational artifacts must never be created in
 -- `public`.
 --
 -- Verified after: 0 mismatches, 0 orphans, 0 rows with qty < 1 across all

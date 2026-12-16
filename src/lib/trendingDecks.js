@@ -10,7 +10,7 @@ import { sb } from './supabase'
 // inside the window with all-time likes only as the tiebreak. It is NOT an
 // all-time leaderboard, and the window is NOT about when the deck was last
 // edited. Both of those were true until 2026-09-03; see
-// 20260903103000_trending_by_recent_likes.sql for what that produced.
+// 20260903074713_trending_by_recent_likes.sql for what that produced.
 //
 // The windowing belongs to the RPC (`p_recent_days`), not to the caller. Doing
 // it here would mean filtering rows the server had already truncated to

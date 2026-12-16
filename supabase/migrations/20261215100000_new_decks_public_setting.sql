@@ -14,7 +14,7 @@
 -- (PR #4) put in production, plus the one emptiness predicate. Production
 -- already has this 11-argument signature, so there it is a plain replace. On a
 -- replay where #4's migration is not in the history yet, the 10-argument
--- version from 20260903103000 still exists and would become an ambiguous
+-- version from 20260903074713 still exists and would become an ambiguous
 -- overload for PostgREST, so drop it first, exactly as #4 does. A no-op in
 -- production.
 

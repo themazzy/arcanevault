@@ -129,6 +129,26 @@ curl -s https://deckloom.app/assets/<chunk>.js | grep -c '<a string you just add
 
 Moving the origin to Cloudflare Pages retires this too: a `_headers` file sets `/sw.js` → `Cache-Control: no-cache` directly, with no dashboard rule and no cross-provider cache chain.
 
+### Supabase Preview check — a migration file's version must be the version production recorded
+
+The Supabase GitHub integration posts a **Supabase Preview** check on every push to `main`. It
+compares `supabase_migrations.schema_migrations` with the files in `supabase/migrations/` and
+fails with *"Remote migration versions not found in local migrations directory"* when production
+has a version no file carries. From July to 2026-12-16 it failed on every push: 53 migrations had
+been applied through the MCP (which stamps the apply time as the version) but committed under
+hand-picked round versions, and 11 were never committed at all. The files were renamed to the
+recorded versions and the missing ones recovered verbatim from `schema_migrations.statements`.
+
+- Name a migration file with the version production records for it. If it was applied with the
+  MCP or `supabase db push`, read the version back (`list_migrations`) and rename the file before
+  committing. If Jan runs it in the SQL Editor, the `schema_migrations` insert must use the file's
+  version.
+- A local file with no production row is a **pending** migration to the integration. If *Deploy
+  to production* is ever on in its settings, a push to `main` applies it, and also deploys the
+  Edge Functions declared in `supabase/config.toml`. One-off data repairs therefore live in
+  `supabase/data-repairs/`, not in `migrations/`.
+- `npm run check:migrations` is the same comparison run locally.
+
 ### Search engines — public pages are prerendered, because Pages 404s everything else
 
 GitHub Pages has no SPA fallback: a URL with no file behind it is answered by `public/404.html`

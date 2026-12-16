@@ -14,7 +14,7 @@ import { ADJECTIVES, NOUNS } from './nicknameGenerator'
 
 const MIGRATION = fileURLToPath(
   new URL(
-    '../../supabase/migrations/20260808120000_assign_default_user_settings_on_signup.sql',
+    '../../supabase/migrations/20260808203517_assign_default_user_settings_on_signup.sql',
     import.meta.url,
   ),
 )

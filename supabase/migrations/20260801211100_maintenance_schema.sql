@@ -1,7 +1,7 @@
 -- A `maintenance` schema for operational artifacts, and the fix for one that
 -- should never have been in `public`.
 --
--- The rollback snapshot from 20260802000000_repair_cards_qty_drift was created
+-- The rollback snapshot from supabase/data-repairs/20260802000000_repair_cards_qty_drift.sql was created
 -- with `create table public.cards_qty_repair_20260802 as select ...`. Two things
 -- about that are wrong and neither is obvious:
 --

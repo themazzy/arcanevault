@@ -3,7 +3,7 @@
 //
 // NOTE: nothing imports this at runtime. Assignment happens server-side in the
 // `generate_nickname` / `assign_default_user_settings` Postgres functions (see
-// supabase/migrations/20260808120000_assign_default_user_settings_on_signup.sql),
+// supabase/migrations/20260808203517_assign_default_user_settings_on_signup.sql),
 // which fire from a trigger on auth.users so every signup path is covered.
 // The word lists below are mirrored there and pinned by nicknameSqlParity.test.js.
 // This module is kept for a future client-side "reroll my handle" control; if
