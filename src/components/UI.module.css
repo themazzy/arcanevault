@@ -741,10 +741,52 @@
   .closeBtn { width: 44px; height: 44px; }
 }
 
+/* Page actions share the browse controls. Dialog and game buttons keep their
+   own sizing and variants. */
+.pageActions {
+  composes: bar from '../styles/browse.module.css';
+}
+.pageActions .btn, .pageActions button[aria-expanded] {
+  --btn-bg: var(--inlay);
+  --btn-border: var(--inlay-edge);
+  --btn-color: var(--text);
+  --btn-hover-bg: var(--bg3);
+  --btn-hover-border: var(--gilt-edge);
+  --btn-hover-color: var(--text);
+  min-height: var(--browse-height);
+  padding: 6px 12px;
+  font: 550 var(--browse-font)/1.3 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+  border-radius: 6px;
+  gap: 7px;
+  box-shadow: none;
+}
+.pageActions button[aria-expanded="false"] {
+  background: var(--inlay);
+  border-color: var(--inlay-edge);
+  color: var(--text);
+}
+.pageActions .btn:is(.default, .primary, .purple) {
+  --btn-bg: var(--action-fill);
+  --btn-border: transparent;
+  --btn-color: var(--bg);
+  --btn-hover-bg: var(--action-hover);
+  --btn-hover-color: var(--bg);
+  font-weight: 650;
+}
+.pageActions .btn.danger {
+  --btn-color: var(--red);
+  --btn-hover-color: var(--red);
+  --btn-hover-border: var(--red);
+}
+.pageActions button[aria-expanded]:hover { border-color: var(--gilt-edge); }
+
 /* Section header */
 .sectionHeader {
+  composes: pageActions;
   display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
   gap: 12px;
 }
 .sectionTitle {
@@ -843,6 +885,7 @@
 }
 
 .headerFloatingToolbar {
+  composes: bar from '../styles/browse.module.css';
   display: none;
 }
 
@@ -877,159 +920,70 @@
     z-index: 130;
   }
 
-  /* Floating action pills — matches the DeckBuilder mobile toolbar: no
-     background slab; each action is its own glass pill with the icon
-     stacked over a tiny uppercase label. */
+  /* All items get the same track, including nested dropdown triggers. */
   .headerFloatingToolbar {
     position: fixed;
-    /* match the page gutter so the pills line up with content edges */
     left: var(--page-gutter, 8px);
     right: var(--page-gutter, 8px);
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     box-sizing: border-box;
     z-index: 100;
-    /* Grid, not flex: with flex-basis 0 the base size resolves on the content
-       box, so a padded pill (the primary CTA) ends up padding+border wider
-       than its unpadded wrapper siblings. Equal 1fr tracks ignore padding. */
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
-    align-items: stretch;
-    gap: 7px;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    overflow: visible;
+    gap: 4px;
+    padding: 5px;
+    border: 1px solid var(--gilt-edge);
+    border-radius: var(--radius-lg);
+    background: var(--bg2);
+    box-shadow: 0 6px 26px color-mix(in srgb, var(--bg) 64%, transparent);
   }
-
-  .headerFloatingToolbar > * {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-
-  .headerFloatingToolbar button {
-    flex: 1 1 0;
-    box-sizing: border-box;
-    width: 100%;
-    min-width: 0;
-    max-width: none;
-    /* Content-driven height with a 48px floor: a wrapped two-line label grows
-       its pill. The tallest pill's content sets the track height (percentages
-       resolve to auto during intrinsic sizing), then 100% makes every sibling
-       fill the track — including buttons nested inside menu-wrap divs, which
-       the grid's align-items: stretch alone cannot reach. */
-    height: 100%;
-    min-height: 48px;
+  .headerFloatingToolbar > * { min-width: 0; }
+  .headerFloatingToolbar button:is(.btn, [aria-expanded]) {
     display: inline-flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
-    padding: 5px 6px 4px;
-    border: 1px solid var(--s-border2);
-    border-radius: var(--radius-lg);
-    background: linear-gradient(180deg,
-      color-mix(in srgb, var(--bg3) 92%, transparent),
-      color-mix(in srgb, var(--bg2) 88%, transparent));
-    backdrop-filter: blur(18px) saturate(135%);
-    -webkit-backdrop-filter: blur(18px) saturate(135%);
-    box-shadow:
-      0 9px 24px color-mix(in srgb, var(--bg) 48%, transparent),
-      inset 0 1px 0 var(--s-border);
+    box-sizing: border-box;
+    gap: 4px;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 48px;
+    padding: 5px 1px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    box-shadow: none;
     color: var(--text-dim);
-    overflow: hidden;
-    line-height: 1;
-  }
-
-  .headerFloatingToolbar button > span {
-    /* Labels must stay readable at any width: wrap to two centered lines
-       before ever truncating (317px-wide phones exist). */
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: normal;
-    text-align: center;
-    color: currentColor;
-    font-family: var(--font-display);
-    font-size: 0.58rem;
-    letter-spacing: 0.04em;
-    line-height: 1.15;
-    text-transform: uppercase;
   }
-
-  .headerFloatingToolbar button svg {
+  .headerFloatingToolbar button > span {
     display: block;
-    flex-shrink: 0;
-    margin: 0;
+    font: 550 .68rem/1.15 var(--font-sans);
+    text-transform: none;
+    letter-spacing: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+    color: inherit;
+    max-width: 100%;
   }
-
-  /* Trailing glyphs (dropdown chevrons — bare or span-wrapped) don't fit
-     the stacked icon-over-label layout */
+  .headerFloatingToolbar button svg { flex: none; }
   .headerFloatingToolbar button svg ~ svg,
   .headerFloatingToolbar button[aria-expanded] > span + b,
-  .headerFloatingToolbar button > span:has(svg) {
-    display: none;
+  .headerFloatingToolbar button > span:has(svg) { display: none; }
+  .headerFloatingToolbar button:is([aria-expanded="true"], [aria-pressed="true"], .default):not(:first-child) {
+    background: var(--gilt-wash);
+    color: var(--gilt);
   }
-
-  /* Variant-aware emphasis: the primary create CTA keeps its gold weight,
-     destructive bulk actions keep their red identity. */
-  .headerFloatingToolbar button.default,
-  .headerFloatingToolbar button.primary {
-    background: linear-gradient(180deg,
-      color-mix(in srgb, var(--gold) 36%, var(--bg3)),
-      color-mix(in srgb, var(--gold) 22%, var(--bg2)));
-    border-color: color-mix(in srgb, var(--gold) 70%, var(--s-border2));
-    color: color-mix(in srgb, var(--gold) 84%, var(--text));
-    box-shadow:
-      0 10px 28px color-mix(in srgb, var(--gold) 20%, transparent),
-      inset 0 1px 0 color-mix(in srgb, var(--gold) 28%, transparent);
+  .headerFloatingToolbar .responsiveMenuWrap button[aria-expanded="true"] { color: var(--gilt); background: var(--gilt-wash); }
+  .headerFloatingToolbar > button.btn:is(.default, .primary, .purple):first-child {
+    color: var(--bg);
+    background: var(--action-fill);
   }
-
-  .headerFloatingToolbar button.danger {
-    background: linear-gradient(180deg,
-      color-mix(in srgb, var(--red) 24%, var(--bg3)),
-      color-mix(in srgb, var(--red) 14%, var(--bg2)));
-    border-color: color-mix(in srgb, var(--red) 55%, var(--s-border2));
-    color: color-mix(in srgb, var(--red) 72%, var(--text));
-  }
-
-  .headerFloatingToolbar button.purple {
-    background: linear-gradient(180deg,
-      color-mix(in srgb, var(--purple) 30%, var(--bg3)),
-      color-mix(in srgb, var(--purple) 18%, var(--bg2)));
-    border-color: color-mix(in srgb, var(--purple) 55%, var(--s-border2));
-    color: color-mix(in srgb, var(--purple) 82%, var(--text));
-    box-shadow:
-      0 10px 28px color-mix(in srgb, var(--purple) 18%, transparent),
-      inset 0 1px 0 color-mix(in srgb, var(--purple) 26%, transparent);
-  }
-
-  .headerFloatingToolbar button:disabled {
-    opacity: 0.5;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .headerFloatingToolbar button:hover:not(:disabled) {
-      color: var(--gold);
-      border-color: color-mix(in srgb, var(--gold) 35%, var(--s-border2));
-    }
-  }
+  .headerFloatingToolbar > button.btn.danger { color: var(--red); }
+  .headerFloatingToolbar button:enabled:hover { border-color: var(--gilt-edge); }
 }
-
-@media (max-width: 380px) {
-  .headerFloatingToolbar {
-    gap: 5px;
-  }
-  .headerFloatingToolbar button > span {
-    letter-spacing: 0.02em;
-  }
-}
-
 
 [data-theme-mode="light"] .headerMenuBtn {
   border-color: rgba(116,82,24,0.2);

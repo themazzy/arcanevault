@@ -391,7 +391,7 @@
 .tabActive {
   color: var(--gold);
   border-bottom-color: color-mix(in srgb, var(--gold) 75%, transparent);
-  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--gold) 6%, transparent));
+  background: var(--gilt-wash);
 }
 
 .rightTabBar {
@@ -401,14 +401,10 @@
   background: color-mix(in srgb, var(--bg2) 28%, transparent);
 }
 
-/* Deck-actions gear — sits at the end of the tab row, inside the banner width */
-.tabBarGear {
-  display: inline-flex;
-  align-items: center;
-  align-self: center;
-  flex: 0 0 auto;
-  margin-left: 6px;
-}
+.tabMenu { display: flex; }
+.tabMenu .tab[aria-expanded="true"] { color: var(--gilt); }
+.tabMenu .tab[aria-expanded="true"] svg { transform: rotate(180deg); }
+.rightTab:focus-visible { outline: 2px solid var(--gilt); outline-offset: -3px; }
 
 .rightTab {
   min-height: 32px;
@@ -1086,19 +1082,14 @@
 
 /* Build Assistant — promoted, more prominent accent than a plain primary */
 .headerBtnAssist {
-  background: linear-gradient(135deg,
-    color-mix(in srgb, var(--gold) 32%, var(--s3)),
-    color-mix(in srgb, var(--gold) 16%, var(--s2)));
-  border: 1px solid color-mix(in srgb, var(--gold) 55%, var(--s-border2));
-  color: var(--gold);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 8%, transparent) inset;
+  background: var(--action-fill);
+  border: 1px solid transparent;
+  color: var(--bg);
 }
 
 .headerBtnAssist:hover:not(:disabled) {
-  background: linear-gradient(135deg,
-    color-mix(in srgb, var(--gold) 42%, var(--s3)),
-    color-mix(in srgb, var(--gold) 24%, var(--s2)));
-  border-color: color-mix(in srgb, var(--gold) 70%, var(--s-border2));
+  background: var(--action-hover);
+  border-color: transparent;
 }
 
 /* Touch devices: comfortable tap target without affecting mouse/desktop UIs. */
@@ -1126,158 +1117,133 @@
   50% { opacity: 1; }
 }
 
-/* Commander banner — compact strip */
+/* Commander banner. Each visible painting is a separate card target. */
 .cmdArt {
-  flex-shrink: 0;
-  height: 80px;
-  max-height: 80px;
   position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  flex: none;
   display: flex;
   align-items: center;
-  border-bottom: 1px solid var(--s-border);
-  overflow: hidden;
-  gap: 10px;
-  padding: 0 14px 0 8px;
-  opacity: 1;
-  transition: max-height 180ms ease, padding 180ms ease, opacity 140ms ease, border-color 140ms ease;
+  background: radial-gradient(ellipse at 68% 0, var(--gilt-wash), transparent 68%), var(--bg2);
+  border-radius: 8px;
 }
 
-/* No commander set yet (or non-EDH format) — plain gradient instead of art */
-.cmdArtNoCmdr {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--gold) 16%, transparent) 0%, rgba(138,111,196,0.12) 100%);
-}
-
-/* Blurred background layer */
 .cmdArtBg {
   position: absolute;
-  inset: -8px;
-  background-size: cover;
-  background-position: center 20%;
-  filter: blur(14px) brightness(0.28) saturate(1.3);
+  inset: -14px;
+  width: calc(100% + 28px);
+  height: calc(100% + 28px);
+  object-fit: cover;
+  object-position: center 30%;
+  filter: blur(14px);
+  opacity: .25;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent, black);
 }
-
-/* Art thumbnail(s) — clickable, shown sharp at small size */
+.cmdArtNoCmdr .cmdArtBg { opacity: .6; filter: blur(4px); }
 .cmdArtPane {
   position: relative;
-  flex-shrink: 0;
-  width: 96px;
-  height: 64px;
-  border-radius: var(--radius-xs);
+  display: flex;
+  min-width: 0;
   overflow: hidden;
-  cursor: pointer;
-  border: 1px solid var(--s-border2);
-  box-shadow: 0 2px 8px rgba(0,0,0,0.6);
 }
-
-.cmdArtImg {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 15%;
-  display: block;
-}
-
-.cmdArtImgPlaceholder {
-  width: 100%;
-  height: 100%;
-  background: var(--s2);
-}
-
-/* Two-commander crossfade — same blend technique as the deck-tile art on the
-   Builder index (src/pages/Builder.module.css .deckArtSlice), but split
-   left/right instead of top/bottom since this pane is landscape. */
 .cmdArtSlice {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  background-size: cover;
-  background-position: center 15%;
-  background-repeat: no-repeat;
-  cursor: pointer;
-}
-.cmdArtSlice:first-child {
-  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 74%, transparent 100%);
-  mask-image: linear-gradient(to right, #000 0%, #000 74%, transparent 100%);
-}
-.cmdArtSlice:last-child {
-  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 26%, #000 100%);
-  mask-image: linear-gradient(to right, transparent 0%, #000 26%, #000 100%);
-}
-
-/* Info section — left: name/colors/commander/meta stack, right: notes (desktop) */
-.cmdArtOverlay {
-  position: relative;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 16px;
+  height: 100%;
+  border: none;
+  padding: 0;
+  background: var(--bg3);
+  color: var(--gilt);
+  cursor: pointer;
 }
-
+.cmdArtSlice:focus-visible { outline: 2px solid var(--gilt); outline-offset: -5px; z-index: 1; }
+.cmdArtImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+  object-position: 50% 30%;
+  transition: filter .2s ease;
+}
+.cmdArtSlice + .cmdArtSlice {
+  margin-left: -9%;
+  mask-image: linear-gradient(90deg, transparent, black 28%);
+}
+.cmdArtSlice:hover .cmdArtImg { filter: brightness(1.12); }
+.cmdArtOverlay { position: relative; min-width: 0; }
 .cmdArtInfo {
-  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 7px;
 }
-
-.cmdArtNameRow {
+.cmdKicker, .cmdValue, .cmdArtCommanderRow, .cmdArtNameRow, .cmdArtMeta {
   display: flex;
-  align-items: center;
   gap: 8px;
+  align-items: center;
   min-width: 0;
 }
-
+.cmdKicker {
+  color: var(--gilt);
+  font: 650 .71rem/1.3 var(--font-sans);
+  text-transform: uppercase;
+  letter-spacing: .12em;
+}
+.cmdKicker span {
+  padding-left: 10px;
+  border-left: 1px solid var(--gilt-edge);
+  color: var(--text-dim);
+  font-weight: 500;
+  letter-spacing: .045em;
+}
 .cmdArtNameInput {
-  flex: 1;
+  width: 100%;
   min-width: 0;
+  padding: 0;
   background: none;
-  border: none;
+  border: 0;
   border-bottom: 1px solid transparent;
   outline: none;
-  padding: 1px 0;
-  font-family: var(--font-serif);
-  font-weight: 600;
-  font-size: 0.95rem;
-  letter-spacing: 0.03em;
-  color: #e0d0b0;
-  text-shadow: 0 1px 3px rgba(0,0,0,0.9);
-  white-space: nowrap;
-  overflow: hidden;
+  font: 650 clamp(1.42rem, 2.1vw, 2.18rem)/1.2 var(--font-display);
+  color: var(--text);
   text-overflow: ellipsis;
-  transition: border-color 0.15s;
 }
-.cmdArtNameInput:focus { border-bottom-color: var(--gold); }
-
-.cmdArtCommanderRow {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
+.cmdArtNameInput:hover, .deckNameInput:hover { border-bottom-color: var(--gilt-edge); }
+.cmdArtNameInput:focus, .deckNameInput:focus { border-bottom-color: var(--gold); }
 .cmdArtCommander {
+  color: var(--text);
+  font: 500 .86rem/1.35 var(--font-sans);
   min-width: 0;
-  font-size: 0.72rem;
-  color: var(--gold);
-  text-shadow: 0 1px 3px rgba(0,0,0,0.9);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.cmdArtCommander svg { color: var(--gilt); vertical-align: -.16em; margin-right: 7px; }
+.cmdArtCommanderRow:empty, .cmdArtMeta:empty { display: none; }
+.cmdValue { font: 550 .84rem/1.3 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text); }
+.cmdValue svg { color: var(--gilt); flex: none; }
 
-.cmdArtMeta {
-  font-size: 0.75rem;
-  color: var(--text-dim);
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.cmdArtBracketRow {
-  padding: 2px 0;
+@media (min-width: 901px) {
+  .cmdArt { padding: clamp(16px, 1.55vw, 26px); min-height: 164px; }
+  .cmdArtNoCmdr { min-height: 112px; }
+  .cmdArtPane {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 51%;
+    mask-image: linear-gradient(90deg, transparent, #000b 27%, black 57%, #000b);
+  }
+  .cmdArtImg { filter: blur(1.6px); }
+  .cmdArtOverlay { width: 55%; }
+  .cmdArtNoCmdr .cmdArtOverlay { width: 72%; }
+  .cmdArtInfo { flex-flow: row wrap; gap: 8px 14px; align-items: center; }
+  .cmdKicker, .cmdArtNameRow, .cmdArtCommanderRow { flex-basis: 100%; }
+  .cmdArtBracketRow { max-width: 100%; }
 }
 
 /* Description + tags panel */
@@ -2527,7 +2493,6 @@
 @media (max-width: 540px) {
   /* Banner: hide details panel on very narrow screens to avoid crowding */
   /* Shrink thumbnail slightly */
-  .cmdArtPane { width: 84px; height: 60px; }
 
   .leftTop {
     padding: 10px;
@@ -3069,7 +3034,7 @@
   padding: 5px 7px;
   border: 1px solid color-mix(in srgb, var(--gold) 28%, transparent);
   border-radius: var(--radius-md);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 8%, transparent), color-mix(in srgb, var(--gold) 3%, transparent));
+  background: var(--gilt-wash);
   color: var(--gold);
   cursor: pointer;
   font-family: var(--font-display);
@@ -3548,9 +3513,8 @@
     flex: 1 1 auto;
     width: 100%;
     min-width: 0;
-    font-size: 0.98rem;
-    line-height: 1.2;
-    text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+    font: 650 1.04rem/1.2 var(--font-display);
+    color: var(--text);
   }
 
   .deckHeaderMobile .deckMeta {
@@ -3611,62 +3575,30 @@
      Row 1: Search input + filter funnel (shared row)
      Row 2: full-width segmented Board filter (All/Main/Side/Maybe)
      Row 3: View ▾ · Columns ▾  (split 50/50) */
-  /* One mobile surface: deck identity spans the first row; commander art and
-     playability context share the second. This replaces the old stacked
-     header + banner treatment and keeps the card list closer to the top. */
   .cmdArt {
-    /* Border-box: 2px border + 16px padding + rows (44 + 6 gap + 60) = 128.
-       Anything less clips the bottom padding under the bracket badge. */
-    height: 128px;
-    max-height: 128px;
     display: grid;
     grid-template-columns: 84px minmax(0, 1fr);
-    grid-template-rows: 44px 60px;
-    column-gap: 10px;
-    row-gap: 6px;
-    padding: 8px;
+    gap: 6px 10px;
+    padding: 8px 8px 12px;
     margin-bottom: 6px;
-    border: 1px solid var(--s-border2);
-    border-radius: var(--radius-xs);
-    transition: max-height 180ms ease, padding 180ms ease, margin 180ms ease, opacity 140ms ease, border-color 140ms ease;
   }
   .cmdArtPane {
-    grid-column: 1;
-    grid-row: 1 / span 2;
+    grid-area: 1 / 1 / 3 / 2;
     width: 84px;
     height: 104px;
+    border-radius: 6px;
+    border: 1px solid var(--gilt-edge);
   }
-  .cmdArtOverlay {
-    grid-column: 2;
-    grid-row: 2;
-    align-items: center;
-  }
-  .cmdArtInfo {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto 38px;
-    align-items: center;
-    gap: 4px 8px;
-  }
-  .cmdArtCommanderRow {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    gap: 6px;
-  }
-  .cmdArtCommander { font-size: 0.76rem; }
-  .cmdArtMeta {
-    grid-column: 1;
-    grid-row: 2;
-    font-size: 0.72rem;
-  }
-  .cmdArtBracketRow {
-    grid-column: 2;
-    grid-row: 2;
-    padding: 0;
-  }
-  .cmdArtNoCmdr .cmdArtOverlay {
-    grid-column: 1 / -1;
-  }
+  .cmdArtOverlay { grid-area: 2 / 2; }
+  .cmdArtInfo { flex-flow: row wrap; gap: 4px 8px; align-items: center; }
+  .cmdArtCommanderRow { flex-basis: 100%; }
+  .cmdArtCommander, .cmdValue { font-size: .77rem; }
+  .cmdArtNoCmdr .deckHeaderMobile { grid-column: 1 / -1; margin-left: 44px; }
+  .cmdArtNoCmdr .mobileBackToDecks { left: -44px; }
+  .cmdArtNoCmdr .cmdArtOverlay { grid-column: 1 / -1; margin-left: 44px; }
+  .cmdArtBg { opacity: .14; }
+  .cmdArtNoCmdr .cmdArtBg { opacity: .2; }
+
   /* Full-screen Add Cards workspace header. Equal outer grid columns keep the
      title centred independently of the back button. */
   .page:not(.showRight) .mobileLeftHeader {
@@ -3962,23 +3894,17 @@
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     z-index: 100;
     margin: 0;
-    padding: 0;
-    gap: 7px;
+    padding: 5px;
+    gap: 4px;
     flex-wrap: nowrap;
     overflow: visible;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
+    border: 1px solid var(--gilt-edge);
+    border-radius: var(--radius-lg);
+    background: var(--bg2);
+    box-shadow: 0 6px 26px color-mix(in srgb, var(--bg) 64%, transparent);
     display: flex;
     align-items: center;
-    justify-content: stretch;
   }
-  .deckToolbar::-webkit-scrollbar { display: none; }
-
-  /* Hide the "View" / "Sort" prelabels — pure icons in the mobile controls */
-  /* Desktop groups stay structurally present but lose their chrome on mobile. */
-  /* Each action owns its glass surface; there is no background slab. */
   .deckToolbar .columnMenuWrap {
     display: inline-flex;
     align-items: center;
@@ -3986,28 +3912,10 @@
     min-width: 36px;
   }
   .deckToolbar .groupToggle {
-    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    width: 100%;
-    min-width: 36px;
-    height: 36px;
-    min-height: 36px;
-    padding: 0;
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--s-border2);
-    background: linear-gradient(180deg,
-      color-mix(in srgb, var(--bg3) 92%, transparent),
-      color-mix(in srgb, var(--bg2) 88%, transparent));
-    backdrop-filter: blur(18px) saturate(135%);
-    -webkit-backdrop-filter: blur(18px) saturate(135%);
-    box-shadow:
-      0 9px 24px color-mix(in srgb, var(--bg) 48%, transparent),
-      inset 0 1px 0 var(--s-border);
     color: var(--text-dim);
-    flex: 1 1 0;
     line-height: 1;
   }
   .deckToolbar .groupToggle svg { display: block; }
@@ -4019,17 +3927,6 @@
     opacity: 0.5;
     cursor: not-allowed;
   }
-  .deckToolbar .groupToggleActive {
-    background: linear-gradient(180deg,
-      color-mix(in srgb, var(--gold) 20%, var(--bg3)),
-      color-mix(in srgb, var(--gold) 12%, var(--bg2)));
-    border-color: color-mix(in srgb, var(--gold) 52%, var(--s-border2));
-    color: var(--gold);
-    box-shadow:
-      0 9px 24px color-mix(in srgb, var(--bg) 48%, transparent),
-      inset 0 1px 0 color-mix(in srgb, var(--gold) 20%, transparent);
-  }
-
   .deckToolbar > .mobileToolbarAction,
   .deckToolbar .mobileToolbarItem {
     flex: 1 1 0;
@@ -4045,24 +3942,27 @@
     position: relative;
     width: 100%;
     min-width: 0;
-    height: 48px;
+    height: auto;
     min-height: 48px;
-    padding: 5px 6px 4px;
-    gap: 3px;
+    padding: 5px 1px;
+    gap: 4px;
     flex-direction: column;
-    border-radius: var(--radius-lg);
+    border-radius: 6px;
+    background: none;
+    border-color: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
   }
-
+  .deckToolbar .mobileToolbarAction.groupToggleActive { color: var(--gilt); background: var(--gilt-wash); }
   .deckToolbar .mobileToolbarAction .toggleLabel {
-    display: inline-flex;
-    align-items: center;
-    margin-left: 0;
+    display: block;
+    margin: 0;
     color: currentColor;
-    font-family: var(--font-display);
-    font-size: 0.58rem;
-    letter-spacing: 0.04em;
-    line-height: 1;
-    text-transform: uppercase;
+    font: 550 .68rem/1.15 var(--font-sans);
+    letter-spacing: normal;
+    text-transform: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .deckToolbar .mobileToolbarAction .filterCountBadge {
@@ -4073,21 +3973,13 @@
   }
 
   .deckToolbar .mobileToolbarPrimary {
-    background: linear-gradient(180deg,
-      color-mix(in srgb, var(--gold) 36%, var(--bg3)),
-      color-mix(in srgb, var(--gold) 22%, var(--bg2)));
-    border-color: color-mix(in srgb, var(--gold) 70%, var(--s-border2));
-    color: color-mix(in srgb, var(--gold) 84%, var(--text));
-    box-shadow:
-      0 10px 28px color-mix(in srgb, var(--gold) 20%, transparent),
-      inset 0 1px 0 color-mix(in srgb, var(--gold) 28%, transparent);
+    background: var(--action-fill);
+    color: var(--bg);
   }
-
   .deckToolbar .mobileToolbarPrimary:hover:not(:disabled) {
-    background: linear-gradient(180deg,
-      color-mix(in srgb, var(--gold) 36%, var(--bg3)),
-      color-mix(in srgb, var(--gold) 22%, var(--bg3)));
-    border-color: color-mix(in srgb, var(--gold) 72%, var(--s-border2));
+    background: var(--action-hover);
+    color: var(--bg);
+    border-color: transparent;
   }
 
   .mobileOrganizeDisclosure {
@@ -4214,22 +4106,6 @@
 
 .mobileOrganizeOption { composes: row from '../components/DropdownMenu.module.css'; }
 .mobileOrganizeOptionActive { composes: active from '../components/DropdownMenu.module.css'; }
-
-/* Compact spacing inside the pill on the smallest devices */
-@media (max-width: 380px) {
-  .deckToolbar { gap: 5px; }
-  .deckToolbar .columnMenuWrap { min-width: 32px; }
-  .deckToolbar .groupToggle {
-    min-width: 32px;
-    height: 32px;
-    min-height: 32px;
-  }
-  .deckToolbar .mobileToolbarAction {
-    min-width: 0;
-    height: 46px;
-    min-height: 46px;
-  }
-}
 
 /* Full-screen Add Cards header is mobile-only. */
 .mobileLeftHeader { display: none; }
@@ -4963,20 +4839,11 @@
   align-items: stretch;
   gap: 8px;
 }
-/* Rows stack, so the experimental row needs its own top gap — the parent lays
-   these out as siblings, not as a gap-ed column. */
-.leftActionsRow + .leftActionsRow { margin-top: 8px; }
-
-.leftActionBtn {
+.leftActionsRow .leftActionBtn {
   flex: 1;
   min-width: 0;
-  padding: 6px;
-  min-height: 34px;
+  padding-inline: 8px;
   white-space: normal;
-  text-align: center;
-  line-height: 1;
-  font-size: 0.62rem;
-  letter-spacing: 0.03em;
 }
 
 /* Admin-only experimental entry point. Deliberately muted and dashed so it
@@ -4994,42 +4861,7 @@
   color: var(--text-dim);
 }
 
-/* ── Right tab badge — plain inline count ("Deck 100/100") ── */
-.tabBadge {
-  margin-left: 5px;
-  font-size: inherit;
-  letter-spacing: inherit;
-  color: inherit;
-}
 .tabBadgeOver { color: var(--red); }
-
-/* ── Deck search funnel (board filter) ── */
-/* ── Tab bar gear (deck actions) — pinned next to Deck/Stats/Combos tabs ── */
-.cmdArtGearBtn {
-  min-height: var(--control-height);
-  padding: 0 var(--control-padding-x);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--s-border2);
-  background: var(--s2);
-  color: var(--text-dim);
-  cursor: pointer;
-  font-family: var(--font-display);
-  font-size: var(--control-font-size);
-  letter-spacing: var(--label-tracking);
-  text-transform: uppercase;
-  white-space: nowrap;
-  transition: color 0.15s, border-color 0.15s;
-}
-.cmdArtGearBtn:focus-visible { outline: 1px solid var(--border-hi); outline-offset: 2px; }
-.cmdArtGearBtn:hover {
-  color: var(--gold);
-  border-color: color-mix(in srgb, var(--gold) 45%, var(--s-border2));
-  background: var(--s3);
-}
-.cmdArtGearBtn svg { display: block; flex-shrink: 0; }
 
 /* ── Desktop layout — left panel spans full height, hero banner ── */
 @media (min-width: 901px) {
@@ -5078,39 +4910,198 @@
     background: color-mix(in srgb, var(--bg) 90%, black);
     border-left: 1px solid color-mix(in srgb, var(--gold) 16%, transparent);
   }
-  /* Tab switcher aligned to the banner width — the right inset also compensates
-     for the list's scrollbar so the gear lands exactly on the banner's edge. */
-  .rightTabBar { padding: 0 calc(24px + var(--deck-scrollbar-w, 0px)) 0 24px; }
+  .rightTabBar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(max-content, 1fr));
+    padding: 0 calc(24px + var(--deck-scrollbar-w, 0px)) 0 24px;
+    container-type: inline-size;
+  }
   .deckList { padding: 0 24px 16px; scrollbar-gutter: stable; }
 
-  /* Hero banner */
-  .cmdArt {
-    /* Tall enough for the info stack incl. the bracket pill (~120px) plus
-       24px padding — shorter and the centered stack clips at both edges. */
-    height: 144px;
-    max-height: 144px;
-    padding: 12px 14px;
-    gap: 16px;
-    border-bottom: 0;
-    border-radius: 0 0 var(--radius-xs) var(--radius-xs);
-  }
-  .cmdArtBg { filter: blur(7px) brightness(0.52) saturate(1.55); }
-  .cmdArtPane { width: 166px; height: 106px; }
-  .cmdArtOverlay { align-items: center; gap: 16px; }
-  /* Info needs enough width for long deck names — cap it below the notes
-     column's cap so neither one dominates the banner's free space. */
-  .cmdArtInfo { flex: 1 1 auto; justify-content: center; gap: 5px; }
-  .cmdArtNameInput { font-size: 1.28rem; }
-  .cmdArtCommander { font-size: 0.86rem; }
-  .cmdArtMeta { font-size: 0.8rem; gap: 8px; }
-  .cmdArtBracketRow { padding: 0; }
-  .cmdArtNoCmdr { height: 100px; max-height: 100px; }
-  /* Push down to line up with the colors row, not the (taller) deck name row */
-  /* Toolbar / filter bar — flush with the list, no divider chrome */
-  .deckToolbar { border-bottom: 0; padding: 8px 0; margin-bottom: 0; }
-  /* Board header shows just the label — no count pill (per design) */
   .boardCount { display: none; }
 }
+
+/* The same tab strip frames the search and deck panes. */
+.page .tabBar { border-bottom: 1px solid var(--inlay-edge); }
+.page .tabBar .tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 46px;
+  padding: 8px;
+  font: 550 .84rem/1.3 var(--font-sans);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.page .tabBar .tabActive {
+  background: transparent;
+  border-bottom-color: var(--gold);
+  color: var(--gilt);
+}
+.tabBadge {
+  margin: 0;
+  border-radius: 4px;
+  border: 1px solid var(--inlay-edge);
+  background: var(--inlay);
+  font-size: .73rem;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 5px;
+}
+.tabActive .tabBadge { border-color: var(--gilt-edge); }
+.left .formatSelect, .left .cmdInput,
+.left .searchInput, .left .searchSyntaxHelp, .right .deckSearchInput {
+  background: var(--inlay);
+  border: 1px solid var(--inlay-edge);
+  border-radius: 6px;
+  min-height: 39px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text);
+  font: 500 .84rem/1.35 var(--font-sans);
+}
+.left :is(.formatSelect, .cmdInput, .searchInput, .searchSyntaxHelp):focus,
+.right .deckSearchInput:focus {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px var(--gilt-wash);
+}
+.left .formatLabel, .left .cmdLabel {
+  color: var(--text-dim);
+  font: 600 .68rem/1.45 var(--font-sans);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.quickSearch { padding: 12px 0; }
+.quickSearch > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.quickSearch button {
+  padding: 8px;
+  min-height: 40px;
+  background: var(--inlay);
+  border: 1px solid var(--inlay-edge);
+  border-radius: 6px;
+  color: var(--text);
+  font: 500 .81rem/1.4 var(--font-sans);
+  cursor: pointer;
+}
+.quickSearch button:hover { color: var(--gilt); border-color: var(--gold); }
+.searchRow, .recRow { border-radius: 6px; padding-inline: 6px; }
+.searchName { display: flex; align-items: center; }
+.searchAddedFeedback { flex: none; }
+.resultTitle {
+  display: block;
+  max-width: 100%;
+  padding: 2px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: 600 .86rem/1.35 var(--font-sans);
+  cursor: pointer;
+}
+.resultTitle:hover { color: var(--gilt); }
+.resultTitle:focus-visible { outline: 2px solid var(--gilt); outline-offset: -2px; }
+.searchType, .recType { color: var(--text-dim); }
+.left .addBtn {
+  min-width: 36px;
+  min-height: 36px;
+  background: var(--gilt-wash);
+  border: 1px solid var(--gilt-edge);
+  color: var(--gilt);
+  border-radius: 6px;
+}
+.left .addBtn:hover { color: var(--bg); background: var(--action-fill); }
+.left .cmdSection .cmdAddRow {
+  border-radius: 6px;
+  font: 500 .81rem/1.3 var(--font-sans);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.searchRow:hover, .recRow:hover { background: var(--gilt-wash); }
+
+.boardHeader::after, .groupHeader .groupHeaderMain::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(to right, var(--gilt-edge), var(--s-border));
+}
+.groupHeader {
+  background: transparent;
+  padding: 7px 4px;
+  min-height: 40px;
+  gap: 8px;
+}
+.groupHeader:hover { background: var(--gilt-wash); }
+.groupHeaderMain { gap: 9px; }
+.groupHeader .groupName {
+  color: var(--text);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 600 1.04rem/1.3 var(--font-serif);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.groupHeader .groupArrow { color: var(--gilt); }
+.groupHeader .groupPrice {
+  order: 1;
+  color: var(--text-dim);
+  opacity: 1;
+  font: 500 .78rem/1.3 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.groupHeader .groupCount {
+  font: 550 .75rem/1.35 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  background: var(--inlay);
+  border: 1px solid var(--inlay-edge);
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+.visualGrid { gap: clamp(7px, .75vw, 14px); }
+.visualCard {
+  min-width: 0;
+  border-radius: 9px;
+  background: var(--inlay);
+  box-shadow: 0 0 0 1px var(--s-border);
+}
+.visualCard:hover, .visualCard:focus-within { box-shadow: 0 0 0 1px var(--gilt-edge); }
+.visualCardBottom { padding: 0 4px 5px; gap: 6px; }
+.visualCardControls, .stackControlsRow { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+:is(.visualCardControls, .stackControlsRow) :is(.editBtn, .imageCardQtyBtn, .imageCardRemoveBtn),
+.deckCardRow :is(.qtyBtn, .editBtn) {
+  font-family: var(--font-sans);
+  border-radius: 5px;
+  border-color: var(--inlay-edge);
+  background: var(--bg2);
+}
+:is(.visualCardControls, .stackControlsRow) .imageCardQtyBtn { font-size: 1rem; color: var(--text); }
+:is(.visualCardControls, .stackControlsRow) .editBtn { color: var(--gilt); }
+:is(.visualCardControls, .stackControlsRow) .imageCardRemoveBtn { width: 100%; color: var(--red); }
+:is(.visualCardControls, .stackControlsRow) button:hover:enabled { background: var(--gilt-wash); border-color: currentColor; }
+.deckCardRow:hover, .compactRow:hover, .stackGroupHeader:hover { background-color: var(--gilt-wash); }
+
+@media (min-width: 901px) {
+  .leftContent { overflow-y: auto; }
+  .left .searchPanel, .left .recsPanel { min-height: 220px; }
+  .deckToolbar { border: none; padding: 14px 0; margin: 0; }
+  .rightTabBar { margin-bottom: 14px; }
+  @container (max-width: 32rem) {
+    .page .rightTabBar .tab { gap: 4px; padding-inline: 3px; }
+    .rightTabBar > .rightTab > svg { display: none; }
+  }
+}
+@media (max-width: 900px) {
+  .page .rightTabBar .tab { flex: 1 1 auto; min-width: 0; gap: 5px; font-size: .79rem; padding-inline: 4px; }
+  .left .formatSelect, .left .cmdInput, .left .searchInput, .left .searchSyntaxHelp,
+  .quickSearch button { min-height: 44px; }
+  .left input.searchInput, .left input.cmdInput { font-size: max(16px, .9rem); }
+}
+@media (max-width: 370px) {
+  .page .rightTabBar .tab > svg { display: none; }
+}
+[data-high-contrast="true"] .cmdArtBg { display: none; }
 
 /* ── Cold-open skeleton ──────────────────────────────────────────────────────
    Sits inside the real .page / .left / .right grid so the swap to the loaded

@@ -107,6 +107,22 @@ describe('saveTunedDeckCopy', () => {
     expect(calls.some(c => c.op === 'delete')).toBe(false)
   })
 
+  it('tunes a collection deck without inheriting its builder link or writing to inventory', async () => {
+    prepare.mockResolvedValue({ prepared: [resolved('Watery Grave', 'Land')], skippedNames: [] })
+    await saveTunedDeckCopy({
+      userId: 'owner', sourceRows, sourceName: 'Paper Commander', swaps, goal: 'stronger',
+      sourceMeta: { format: 'commander', is_public: true, linked_builder_id: 'builder', sync_state: { version: 1 } },
+    })
+    const folder = calls.find(c => c.table === 'folders').payload
+    expect(folder.type).toBe('builder_deck')
+    const meta = JSON.parse(folder.description)
+    expect(meta.is_public).toBe(false)
+    expect(meta).not.toHaveProperty('linked_builder_id')
+    expect(meta).not.toHaveProperty('sync_state')
+    expect(calls.every(c => c.op === 'insert' && ['folders', 'deck_cards', 'deck_categories'].includes(c.table))).toBe(true)
+    expect(calls.find(c => c.table === 'deck_cards').payload.every(row => row.deck_id === 'new-deck')).toBe(true)
+  })
+
   it('offers only the reviewed binder printing to the resolver and buys another copy for owned elsewhere', async () => {
     const binderCard = { name: 'Watery Grave', scryfall_id: 'sf-grave', card_print_id: 'p-grave', foil: true }
     prepare.mockResolvedValue({

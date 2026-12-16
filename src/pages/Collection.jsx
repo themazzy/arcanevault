@@ -1319,6 +1319,21 @@ export default function CollectionPage() {
   // BulkActionBar is in-flow (no floatingMobile), so the toolbar is the only
   // claimant and it stands down while the bulk bar is up.
   const collectionToolbarMounted = !(selectMode && selected.size > 0)
+  const openImport = () => {
+    if (blockOfflineChange()) return
+    setImportModalText('')
+    setShowImportModal(true)
+  }
+  const transferActions = close => (
+    <>
+      <button className={uiStyles.responsiveMenuAction} disabled={!isOnline} onClick={() => { openImport(); close() }}>
+        <span><ImportIcon size={14} /> Import</span>
+      </button>
+      <button className={uiStyles.responsiveMenuAction} onClick={() => { setShowExport(true); close() }}>
+        <span><ExportIcon size={14} /> Export</span>
+      </button>
+    </>
+  )
   useBottomBarClearance({
     active: collectionToolbarMounted,
     height: MOBILE_TOOLBAR_HEIGHT,
@@ -1343,7 +1358,7 @@ export default function CollectionPage() {
                   disabled={!isOnline}
                   title={!isOnline ? 'Reconnect to add cards' : undefined}
                 >
-                  + Add Card
+                  <AddIcon size={15} /> Add Card
                 </Button>
               )}
             </div>
@@ -1393,15 +1408,19 @@ export default function CollectionPage() {
           hideActionsMobile
           hideSortFilterMobile
           extra={
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                className={styles.refreshBtn}
-                onClick={() => { if (blockOfflineChange()) return; setImportModalText(''); setShowImportModal(true) }}
-                disabled={!isOnline}
-                title={!isOnline ? 'Reconnect to import cards' : undefined}
-              >↑ Import</button>
-              <button className={styles.refreshBtn} onClick={() => setShowExport(true)}>↓ Export</button>
-            </div>
+            <>
+              <div className={styles.transfers}>
+                <button className={styles.transferBtn} onClick={openImport} disabled={!isOnline}
+                  title={!isOnline ? 'Reconnect to import cards' : undefined}>
+                  <ImportIcon size={15} /> Import
+                </button>
+                <button className={styles.transferBtn} onClick={() => setShowExport(true)}><ExportIcon size={15} /> Export</button>
+              </div>
+              <DropdownMenu title="Collection Actions" portal wrapClassName={styles.transferMenu}
+                trigger={({ open, toggle }) => <DropdownTrigger open={open} toggle={toggle} label="More" aria-label="More collection actions" />}>
+                {({ close }) => <div className={uiStyles.responsiveMenuList}>{transferActions(close)}</div>}
+              </DropdownMenu>
+            </>
           }
         />
         </>
@@ -1416,10 +1435,10 @@ export default function CollectionPage() {
           <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             {!enriching && <span>Value: <strong style={{ color: 'var(--green)' }}>{formatPrice(totalValue, price_source)}</strong></span>}
             <span className={styles.collectionViewToggle} aria-label="Collection view">
-              <button className={viewMode === 'grid' ? styles.collectionViewActive : ''} onClick={() => setViewMode('grid')} title="Grid view" aria-label="Grid view" aria-pressed={viewMode === 'grid'}>
+              <button onClick={() => setViewMode('grid')} title="Grid view" aria-label="Grid view" aria-pressed={viewMode === 'grid'}>
                 <GridViewIcon size={14} />
               </button>
-              <button className={viewMode === 'table' ? styles.collectionViewActive : ''} onClick={() => setViewMode('table')} title="Table view" aria-label="Table view" aria-pressed={viewMode === 'table'}>
+              <button onClick={() => setViewMode('table')} title="Table view" aria-label="Table view" aria-pressed={viewMode === 'table'}>
                 <TableViewIcon size={14} />
               </button>
             </span>
@@ -1496,8 +1515,9 @@ export default function CollectionPage() {
                 onClick={() => { if (!blockOfflineChange()) setShowAdd(true) }}
                 disabled={!isOnline}
                 title={!isOnline ? 'Reconnect to add cards' : 'Add card'}
+                aria-label="Add card"
               >
-                <AddIcon size={14} /> <span>Add Card</span>
+                <AddIcon size={14} /> <span>Add</span>
               </Button>
             )}
             <DropdownMenu
@@ -1517,6 +1537,11 @@ export default function CollectionPage() {
             >
               <FilterIcon size={14} /> <span>Filters</span>
             </Button>
+            {!selectMode && (
+              <Button variant="ghost" size="sm" onClick={toggleSelectMode} aria-label="Select cards">
+                <CheckIcon size={14} /> <span>Select</span>
+              </Button>
+            )}
             <DropdownMenu
               title="Collection Actions"
               portal
@@ -1526,19 +1551,7 @@ export default function CollectionPage() {
             >
               {({ close }) => (
                 <div className={uiStyles.responsiveMenuList}>
-                  <button
-                    className={uiStyles.responsiveMenuAction}
-                    disabled={!isOnline}
-                    onClick={() => { if (blockOfflineChange()) return; setImportModalText(''); setShowImportModal(true); close() }}
-                  >
-                    <span><ImportIcon size={14} /> Import</span>
-                  </button>
-                  <button className={uiStyles.responsiveMenuAction} onClick={() => { setShowExport(true); close() }}>
-                    <span><ExportIcon size={14} /> Export</span>
-                  </button>
-                  <button className={uiStyles.responsiveMenuAction} onClick={() => { toggleSelectMode(); close() }}>
-                    <span><CheckIcon size={14} /> {selectMode ? 'Exit select mode' : 'Select cards'}</span>
-                  </button>
+                  {transferActions(close)}
                   <button
                     className={`${uiStyles.responsiveMenuAction}${viewMode === 'grid' ? ' ' + uiStyles.responsiveMenuActionActive : ''}`}
                     onClick={() => { setViewMode('grid'); close() }}

@@ -199,132 +199,117 @@
 
 /* ── Filter bar ─────────────────────────────────────────────────── */
 .filterBar {
+  composes: bar from '../styles/browse.module.css';
+  container: deck-tools / inline-size;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 16px 0 20px;
-  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--browse-gap);
+  margin: 0 0 16px;
 }
-
-.filterInput {
-  min-height: var(--control-height);
-  background: var(--s3);
-  border: 1px solid var(--s-border2);
-  border-radius: var(--radius-sm);
-  padding: 0 var(--control-padding-x);
-  color: var(--text);
-  font-size: var(--font-md);
-  outline: none;
-  width: 200px;
-  transition: border-color 0.15s, background 0.15s;
-}
-.filterInput::placeholder { color: var(--text-faint); font-style: italic; }
-.filterInput:hover { background: var(--s2); border-color: var(--border-hi); }
-.filterInput:focus { background: var(--s2); border-color: var(--border-hi); box-shadow: var(--input-focus); }
-
-.filterGroup {
+.filterBar .deckSearch { flex: 1 1 15rem; min-width: 0; }
+.filterInput { composes: search from '../styles/browse.module.css'; }
+.filterGroup, .sortControls {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 4px;
 }
-
-/* Filter pills are buttons, so they take the control tokens and the button
-   radius — they are deliberately NOT --radius-pill (DESIGN.md §4: a chip and a
-   button must never be mistakable). */
-.filterPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: var(--control-height);
-  background: transparent;
-  border: 1px solid var(--s-border2);
-  border-radius: var(--radius-sm);
-  color: var(--text-dim);
-  cursor: pointer;
-  font-family: var(--font-display);
-  font-size: var(--control-font-size);
-  letter-spacing: var(--control-letter-spacing);
-  line-height: 1;
-  padding: 0 var(--control-padding-x);
-  transition: color 0.15s, border-color 0.15s, background 0.15s;
+.filterPill, .selectDecks, .sortDirBtn, .modeCycleBtn, .filtersClearBtn {
+  white-space: nowrap;
 }
-.filterPill:hover:not(.filterPillActive) {
-  color: var(--text);
-  background: var(--s-medium);
-  border-color: var(--s-border3);
-}
-
-.filterPillActive {
-  background: color-mix(in srgb, var(--gold) 12%, transparent);
-  border-color: color-mix(in srgb, var(--gold) 35%, transparent);
-  color: var(--gold);
-}
-.filterPillActive:hover { background: color-mix(in srgb, var(--gold) 18%, transparent); border-color: var(--gold-dim); }
-
-/* Sort direction toggle — an icon-only sibling of the sort pill. */
+.filterPill { composes: control from '../styles/browse.module.css'; }
+.filterPillActive { composes: selected from '../styles/browse.module.css'; }
+.selectDecks { composes: control from '../styles/browse.module.css'; }
 .sortDirBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--control-height);
-  height: var(--control-height);
-  background: transparent;
-  border: 1px solid var(--s-border2);
-  border-radius: var(--radius-sm);
-  color: var(--text-dim);
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s, background 0.15s;
+  composes: control from '../styles/browse.module.css';
+  min-width: var(--browse-height);
+  padding: 0;
 }
-.sortDirBtn:hover { color: var(--gold); background: var(--s-medium); border-color: var(--s-border3); }
+.modeCycleBtn { composes: control from '../styles/browse.module.css'; }
+.filtersClearBtn { composes: control from '../styles/browse.module.css'; align-self: flex-start; }
+.sortMenuWrap, .filtersTriggerWrap, .mobileSortWrap { display: flex; min-width: 0; }
+.filterBar :is(.sortMenuWrap, .filtersTriggerWrap, .mobileSortWrap) > button {
+  min-height: var(--browse-height);
+  font-size: var(--browse-font);
+  color: var(--text);
+  border-color: var(--inlay-edge);
+  background: var(--inlay);
+}
+.filterBar :is(.sortMenuWrap, .filtersTriggerWrap) > button:is(.filterPillActive, [aria-expanded="true"]) {
+  background: var(--gilt-wash);
+  border-color: var(--gilt-edge);
+  color: var(--gilt);
+}
+.typeGroup { gap: 0; }
+.typeGroup button:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.typeGroup button + button { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
+.typeGroup button[aria-pressed="true"] { z-index: 1; }
 
-.sortMenuWrap { position: relative; }
-
-/* ── Phone filters sheet (≤640px, matches DropdownMenu's sheet breakpoint) ── */
-/* display:contents keeps the inline groups participating in .filterBar's flex
-   wrap on desktop/tablet; the phone rule below swaps them for the sheet. */
-.inlineFilters { display: contents; }
-.filtersTriggerWrap { display: none; }
-
+/* Promote shortcuts as the available line grows. The menu carries the
+   complete filter set at every width where any shortcut is hidden. */
+.inlineFilters, .extraFilters { display: none; }
+@container deck-tools (min-width: 54rem) {
+  .inlineFilters { display: contents; }
+  .communityBar .mobileSortWrap { display: none; }
+}
+@container deck-tools (min-width: 84rem) {
+  .communityBar .extraFilters { display: contents; }
+  .communityBar .filtersTriggerWrap { display: none; }
+}
+@container deck-tools (min-width: 126rem) {
+  .extraFilters { display: contents; }
+  .filtersTriggerWrap { display: none; }
+}
+@container deck-tools (max-width: 42rem) {
+  .sortControls .sortMenuWrap > button > b, .mobileSortWrap > button > b { display: none; }
+  .sortControls .sortMenuWrap > button > span, .mobileSortWrap > button > span { color: inherit; }
+}
+.filtersPanel { composes: bar from '../styles/browse.module.css'; }
+@media (min-width: 641px) {
+  .filtersPanel.filtersPanel { width: min(390px, calc(100vw - 24px)); }
+}
 .filtersMenuBody {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-bottom: 4px;
+  gap: 9px;
+  padding: 4px;
 }
 .filtersMenuLabel {
-  composes: labelSm from '../styles/typography.module.css';
-  font-family: var(--font-display);
-  color: var(--text-faint);
-  margin-top: 4px;
+  font: 600 .77rem/1.35 var(--font-sans);
+  color: var(--text-dim);
+  margin-top: 6px;
 }
 .filtersMenuLabel:first-child { margin-top: 0; }
-.filtersMenuGroup {
+.filtersMenuGroup, .filtersMenuGroup .filterGroup {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
 }
-.filtersClearBtn {
-  align-self: flex-start;
-  margin-top: 6px;
-  min-height: var(--control-height);
-  background: none;
-  border: 1px solid var(--s-border2);
-  border-radius: var(--radius-sm);
-  color: var(--text-dim);
-  cursor: pointer;
-  font-family: var(--font-display);
-  font-size: var(--control-font-size);
-  letter-spacing: var(--control-letter-spacing);
-  line-height: 1;
-  padding: 0 var(--control-padding-x);
+.filtersMenuGroup .filterPill { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+@media (max-width: 680px) {
+  .filterBar {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) var(--browse-height) minmax(0, 1fr);
+    margin-bottom: 12px;
+  }
+  .communityBar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filterBar .deckSearch { grid-column: 1 / -1; width: 100%; }
+  .sortControls { display: contents; }
+  .filterBar :is(.filtersTriggerWrap, .mobileSortWrap, .sortMenuWrap) > button[aria-expanded],
+  .filterBar .selectDecks {
+    width: 100%;
+    padding-inline: 3px;
+    gap: 4px;
+    white-space: normal;
+    line-height: 1.2;
+  }
 }
-.filtersClearBtn:hover { color: var(--text); background: var(--s-medium); }
-
-@media (max-width: 640px) {
-  .inlineFilters { display: none; }
-  .filtersTriggerWrap { display: inline-flex; }
-  .filterInput { width: 100%; }
+@media (max-width: 440px) {
+  .filtersTriggerWrap > button > svg:first-child { display: none; }
+}
+@media (max-width: 380px) {
+  .filterBar :is(.sortMenuWrap, .filtersTriggerWrap) > button > svg:last-child { display: none; }
+  .filterBar .selectDecks, .filterBar :is(.sortMenuWrap, .filtersTriggerWrap) > button { font-size: min(.78rem, 4vw); }
 }
 
 /* ── Deck grid ──────────────────────────────────────────────────── */
@@ -693,17 +678,17 @@
 
 /* ── Community deck browser extras ─────────────────────────────────── */
 .colorFilterPip {
-  width: var(--control-height);
-  height: var(--control-height);
+  width: var(--browse-height);
+  height: var(--browse-height);
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: var(--s2);
   border: 1px solid var(--s-border);
-  border-radius: 50%;
+  border-radius: 6px;
   cursor: pointer;
-  opacity: 0.5;
+  opacity: .8;
   transition: opacity 0.14s, border-color 0.14s, transform 0.1s;
 }
 .colorFilterPip img { width: 16px; height: 16px; }
@@ -725,26 +710,6 @@
   flex: none;
 }
 
-/* Match-mode cycle button — shared by the colour filter (Includes / Exactly /
-   At most) and the tag filter (Any tag / All tags). */
-.modeCycleBtn {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--control-height);
-  background: var(--s2);
-  border: 1px solid var(--s-border2);
-  border-radius: var(--radius-sm);
-  color: var(--gold);
-  cursor: pointer;
-  font-family: var(--font-display);
-  font-size: var(--control-font-size);
-  letter-spacing: var(--control-letter-spacing);
-  line-height: 1;
-  padding: 0 10px;
-  white-space: nowrap;
-  transition: background 0.15s, border-color 0.15s;
-}
-.modeCycleBtn:hover { background: var(--s-medium); border-color: var(--s-border3); }
 
 /* ── Active-filter chips row ── */
 .chipsRow {
@@ -755,7 +720,7 @@
   margin: -8px 0 16px;
 }
 .chipsCount {
-  font-size: 0.72rem;
+  font: 500 .81rem/1.4 var(--font-sans);
   color: var(--text-dim);
   margin-right: 4px;
   white-space: nowrap;
@@ -851,7 +816,6 @@
 /* ── Responsive ─────────────────────────────────────────────────── */
 @media (max-width: 768px) {
   .page { padding-bottom: 16px; }
-  .filterInput { width: 100%; }
   .grid {
     grid-template-columns: 1fr;
     gap: 12px;
@@ -865,9 +829,6 @@
 
 @media (max-width: 480px) {
   .page { padding-bottom: 12px; }
-  /* Search takes its own full-width row; the Filters/Sort/Select pills share
-     the next row (the heavy filter groups live in the sheet at this width). */
-  .filterBar { gap: 6px; }
   .filterGroup { flex-wrap: wrap; }
   .grid { grid-template-columns: 1fr; gap: 10px; }
   .card,

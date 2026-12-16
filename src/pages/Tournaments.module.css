@@ -44,6 +44,7 @@
 }
 
 .heroActions {
+  composes: pageActions from '../components/UI.module.css';
   display: flex;
   gap: 10px;
   flex-wrap: wrap;

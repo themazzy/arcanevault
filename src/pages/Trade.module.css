@@ -9,6 +9,7 @@
 }
 
 .header {
+  composes: pageActions from '../components/UI.module.css';
   display: flex;
   align-items: flex-end;
   justify-content: space-between;

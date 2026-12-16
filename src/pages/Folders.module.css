@@ -245,29 +245,7 @@
   align-items: center;
   gap: 8px;
 }
-.folderSearch {
-  min-width: 200px;
-  max-width: 280px;
-  height: var(--control-height);
-  background: var(--s-subtle);
-  border: 1px solid var(--s-border2);
-  border-radius: 4px;
-  padding: 6px 11px;
-  color: var(--text);
-  font-family: var(--font-serif);
-  font-size: 0.86rem;
-  line-height: 1;
-  outline: none;
-  box-sizing: border-box;
-  transition: border-color 0.15s, background 0.15s;
-}
-.folderSearch:focus {
-  border-color: var(--border-hi);
-  background: var(--s2);
-}
-.folderSearch::placeholder {
-  color: var(--text-faint);
-}
+.folderSearch { composes: search from '../styles/browse.module.css'; }
 
 .desktopOnlySearch {
   /* Flex + center so the input is vertically centered like the sibling buttons.
@@ -283,6 +261,7 @@
 }
 
 .overviewStickySearch {
+  composes: bar from '../styles/browse.module.css';
   display: none;
 }
 
@@ -291,28 +270,13 @@
   max-width: none;
   min-width: 0;
 }
-.viewAllBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  height: var(--control-height);
-  background: rgba(201,168,76,0.14);
-  border: 1px solid rgba(201,168,76,0.5);
-  border-radius: 4px;
-  color: var(--gold);
-  font-family: var(--font-display);
-  font-size: var(--control-font-size);
-  letter-spacing: var(--control-letter-spacing);
-  text-transform: uppercase;
-  padding: 6px var(--control-padding-x);
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-  white-space: nowrap;
+.viewAllMenuItem.viewAllMenuItem { display: none; }
+@media (max-width: 1180px) {
+  button.viewAllBtn.viewAllBtn.viewAllBtn { display: none; }
+  .viewAllMenuItem.viewAllMenuItem { display: flex; }
 }
-.viewAllBtn:hover {
-  background: rgba(201,168,76,0.24);
-  border-color: rgba(201,168,76,0.7);
+@media (max-width: 540px) {
+  .newActionNoun { display: none; }
 }
 .selectModeBtn {
   display: inline-flex;
@@ -870,6 +834,7 @@
   font-weight: 600;
 }
 .browserHeaderActionsDesktop {
+  composes: pageActions from '../components/UI.module.css';
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1227,20 +1192,7 @@
     display: block;
     margin: 10px 0 12px;
   }
-  .overviewStickySearch .folderSearch {
-    height: 46px;
-    padding: 0 14px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    /* --s1 is a translucent overlay; layer it on solid --bg so scrolling
-       tiles can't ghost through while the bar is stuck. */
-    background: linear-gradient(var(--s1), var(--s1)) var(--bg);
-    transition: border-color 0.18s, background 0.18s;
-  }
-  .overviewStickySearch .folderSearch:focus {
-    border-color: rgba(201,168,76,0.4);
-    background: linear-gradient(var(--s2), var(--s2)) var(--bg);
-  }
+  .overviewStickySearch .folderSearch { min-height: 44px; }
   .desktopOnlySearch {
     display: none;
   }
@@ -1461,16 +1413,13 @@
     height: 34px;
     min-height: 34px;
   }
-  /* Search is the dock card's last row, 34px like the buttons above it */
+  /* Let the shared toolbar size search and its help button together. */
   .browserPage [class*="filterWrap"] {
     padding: 6px 0 0;
     background: none;
   }
   .browserPage [class*="filterWrap"] [class*="filterBar"] {
     margin: 0;
-  }
-  .browserPage [class*="filterWrap"] input {
-    height: 34px;
   }
   /* Header meta already covers totals; the count row is not worth the space */
   .binderControlBar { margin: 0; }

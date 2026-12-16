@@ -208,6 +208,15 @@ export function FilterIcon(p) {
   )
 }
 
+export function SortDirectionIcon({ ascending, ...p }) {
+  return (
+    <Icon {...p}>
+      <path d="M8 2v12M3 9l5 5 5-5" transform={ascending ? 'rotate(180 8 8)' : undefined}
+        stroke={p.color ?? 'currentColor'} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </Icon>
+  )
+}
+
 export function SortIcon(p) {
   return (
     <Icon {...p}>

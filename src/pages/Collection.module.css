@@ -13,31 +13,9 @@
 
 .gridHeader {
   display: flex; justify-content: space-between; align-items: center;
-  margin-bottom: 14px; color: var(--text-dim); font-size: 0.82rem;
+  margin-bottom: 14px; color: var(--text-dim); font: 500 .81rem/1.4 var(--font-sans);
 }
-.collectionViewToggle {
-  display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--s-border);
-  border-radius: var(--radius-sm);
-  background: var(--s-subtle);
-}
-.collectionViewToggle button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-}
-.collectionViewToggle button:hover { color: var(--text); background: var(--s-medium); }
-.collectionViewActive { color: var(--gold) !important; background: color-mix(in srgb, var(--gold) 12%, transparent) !important; }
-
+.collectionViewToggle { composes: segments from '../styles/browse.module.css'; }
 /* Pairs with Layout's .mainEdgeScroll (applied on the /collection route):
    .main drops its right padding, the page re-adds it for the top controls,
    and only the grid viewport bleeds to the screen edge so the scrollbar
@@ -143,30 +121,11 @@
   color: var(--text);
 }
 
-.refreshBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  box-sizing: border-box;
-  font-family: var(--font-display);
-  height: var(--control-height);
-  font-size: var(--control-font-size);
-  letter-spacing: var(--control-letter-spacing);
-  padding: 6px var(--control-padding-x);
-  border-radius: 4px;
-  cursor: pointer;
-  background: var(--s-subtle);
-  border: 1px solid var(--s-border);
-  color: var(--gold);
-  transition: all 0.15s;
-}
-.refreshBtn:hover:not(:disabled) {
-  background: var(--s-medium);
-  border-color: var(--s-border2);
-  color: var(--gold);
-}
-.refreshBtn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
+.transferBtn { composes: control from '../styles/browse.module.css'; }
+.transfers { display: flex; gap: var(--browse-gap); }
+.transferMenu { display: none; }
+@container card-tools (max-width: 57rem) {
+  .transfers { display: none; }
+  .transferMenu { display: flex; }
+  .transferMenu > button { width: 100%; min-height: var(--browse-height); font-size: var(--browse-font); }
 }

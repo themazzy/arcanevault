@@ -61,7 +61,13 @@
 .headerMeta { display: flex; align-items: baseline; gap: 7px; color: var(--text-dim); font-size: 0.85rem; flex-wrap: wrap; }
 .metaSep { color: var(--text-faint); }
 .deckValue { color: var(--green); font-family: var(--font-display); font-size: 1rem; font-weight: 600; }
-.headerActionsDesktop { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.headerActionsDesktop {
+  composes: pageActions from '../components/UI.module.css';
+  display: flex;
+  align-items: center;
+  gap: var(--browse-gap);
+  flex-wrap: wrap;
+}
 /* Mobile-only Edit-in-Builder copy, inlined next to the back button.
    Compound selector: it must outrank .editInBuilderBtn's display regardless
    of source order. */
@@ -370,50 +376,13 @@
   min-width: 0; flex-shrink: 1;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.desktopControls { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-/* Group toggle + view toggle stay side by side, never splitting across rows. */
-.controlLeft { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
-/* Group + view toggles share one segmented-control pattern: framed container,
-   borderless inner buttons, gold active tint (same family as Collection's
-   view toggle). Total height = --control-height, matching sibling controls. */
-.groupByToggle,
-.viewToggle {
-  display: inline-flex;
-  background: var(--s-subtle);
-  border: 1px solid var(--s-border);
-  border-radius: var(--radius-sm);
-  padding: 2px;
-  gap: 1px;
+.desktopControls { display: flex; min-width: 0; }
+.controlLeft { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.groupByToggle { composes: segments from '../styles/browse.module.css'; }
+.viewToggle { composes: segments from '../styles/browse.module.css'; }
+@media (max-width: 1150px) {
+  .viewToggle button span { display: none; }
 }
-.groupByBtn,
-.viewBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  box-sizing: border-box;
-  background: transparent;
-  height: calc(var(--control-height) - 4px);
-  border: 0;
-  border-radius: var(--radius-xs);
-  padding: 0 10px;
-  color: var(--text-dim);
-  font-size: var(--control-font-size);
-  font-family: var(--font-display);
-  letter-spacing: var(--control-letter-spacing);
-  cursor: pointer;
-  transition: all 0.15s;
-  white-space: nowrap;
-}
-.groupByBtn:hover,
-.viewBtn:hover { color: var(--text); background: var(--s-medium); }
-.groupByActive,
-.viewActive {
-  color: var(--gold) !important;
-  background: rgba(201,168,76,0.12) !important;
-  box-shadow: none;
-}
-
 /* ── Deck List View ──────────────────────────────────────────────────────── */
 .deckList { display: flex; flex-direction: column; gap: 10px; }
 
@@ -677,11 +646,13 @@
 }
 .textRow {
   display: flex; align-items: center; gap: 8px;
+  width: 100%; text-align: left; font: inherit; cursor: pointer;
+  border: none; background: none;
   padding: 3px 4px; border-radius: 3px;
   transition: background 0.1s;
 }
 .textRow:hover { background: var(--s-subtle); }
-.textRowSelectable { cursor: pointer; }
+@media (pointer: coarse) { .textRow { min-height: 44px; } }
 .textRowSelected { background: rgba(201,168,76,0.1) !important; outline: 1px solid rgba(201,168,76,0.3); }
 .textCheckbox {
   width: 14px; height: 14px; flex-shrink: 0;
@@ -936,11 +907,6 @@
   }
 }
 
-/* ── Control Bar Extensions ──────────────────────────────────────────────── */
-.controlLeft { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-/* .groupByToggle / .groupByBtn / .groupByActive share the segmented-control
-   definitions with the view toggle — see the "Group + view toggles" block. */
-
 /* ── Bottom pill toolbar (shared styling from UI.module.css) ──
    The in-deck mobile layout switches at 768; the shared bar turns on at 980 —
    suppress it in the gap where the desktop controls are still visible.
@@ -1062,17 +1028,13 @@
      unaffected by the collapsed height. */
   .controlBar { margin: 0; }
   .countInfo { display: none; }
-  /* Search is the dock card's last row — no extra chrome of its own, and it
-     matches the 34px geometry of the back/edit buttons above it. */
+  /* Let the shared toolbar size search and its help button together. */
   .deckBrowser [class*="filterWrap"] {
     padding: 6px 0 0;
     background: none;
   }
   .deckBrowser [class*="filterWrap"] [class*="filterBar"] {
     margin: 0;
-  }
-  .deckBrowser [class*="filterWrap"] input {
-    height: 34px;
   }
 }
 

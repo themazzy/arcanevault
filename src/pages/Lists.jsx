@@ -1530,7 +1530,7 @@ export default function ListsPage() {
             primary={!selectMode ? (
               <Button size="sm" onClick={() => setShowNewFolder(true)} title="New wishlist" aria-label="New wishlist">
                 <AddIcon size={14} />
-                <span>New Wishlist</span>
+                <span>New<span className={styles.newActionNoun}> Wishlist</span></span>
               </Button>
             ) : null}
             menuLabel="Wishlist actions"
@@ -1560,8 +1560,6 @@ export default function ListsPage() {
                 </>
               ) : (
                 <>
-                {/* Browse action, not the page CTA — secondary so the gold
-                    stays reserved for New Wishlist (incl. the mobile pill bar) */}
                 <Button variant="secondary" size="sm" className={styles.viewAllBtn} onClick={() => setShowAllCards(true)} title="View all cards" aria-label="View all cards">
                   <CollectionIcon size={14} />
                   <span>All Cards</span>
@@ -1578,6 +1576,9 @@ export default function ListsPage() {
                 <div className={styles.desktopOnlyAction}>
                   <SortDropdown value={sort} onChange={handleSortChange} options={SORT_OPTIONS} compact />
                 </div>
+                <Button variant="ghost" size="sm" onClick={() => setSelectMode(true)}>
+                  <CheckIcon size={14} /> <span>Select</span>
+                </Button>
                 <DropdownMenu
                   title="Wishlist Actions"
                   portal
@@ -1587,6 +1588,9 @@ export default function ListsPage() {
                 >
                   {({ close }) => (
                     <div className={uiStyles.responsiveMenuList}>
+                      <button className={`${uiStyles.responsiveMenuAction} ${styles.viewAllMenuItem}`} onClick={() => { setShowAllCards(true); close() }}>
+                        <span><CollectionIcon size={14} /> All Cards</span>
+                      </button>
                       <button className={uiStyles.responsiveMenuAction} onClick={() => { setShowNewGroup(true); close() }}>
                         <span><StacksViewIcon size={14} /> New Group</span>
                       </button>
@@ -1595,9 +1599,6 @@ export default function ListsPage() {
                       </button>
                       <button className={uiStyles.responsiveMenuAction} onClick={() => { handleExportAll(); close() }}>
                         <span><ExportIcon size={14} /> Export</span>
-                      </button>
-                      <button className={uiStyles.responsiveMenuAction} onClick={() => { setSelectMode(true); close() }}>
-                        <span><CheckIcon size={14} /> Select</span>
                       </button>
                     </div>
                   )}

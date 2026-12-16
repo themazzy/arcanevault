@@ -19,8 +19,8 @@ import { useToast } from '../components/ToastContext'
 import OfficialBadge from '../components/OfficialBadge'
 import { useOfficialAccounts } from '../lib/officialAccounts'
 import {
-  CheckIcon, CloseIcon, DeleteIcon, ChevronDownIcon, ChevronUpIcon, ChevronLeftIcon, ChevronRightIcon,
-  FilterIcon, LightningIcon, ImportIcon, DeckIcon, BuilderDeckIcon, SettingsIcon, EditIcon, CopyIcon,
+  AddIcon, CheckIcon, CloseIcon, DeleteIcon, ChevronLeftIcon, ChevronRightIcon,
+  FilterIcon, SearchIcon, SortDirectionIcon, LightningIcon, ImportIcon, DeckIcon, BuilderDeckIcon, SettingsIcon, EditIcon, CopyIcon,
   GlobeIcon, LockIcon, SyncIcon, HeartIcon, CommentIcon, FlameIcon,
 } from '../icons'
 import { GuidedCommanderPicker } from '../components/deckBuilder/GuidedCommanderPicker'
@@ -453,14 +453,14 @@ const COMMUNITY_SORTS = [
 
 // ── Filter-bar building blocks (shared by My Decks + community tab) ──────────
 
-function PillMenu({ label, title, options, value, onChange, active }) {
+function PillMenu({ label, title, options, value, onChange, active, mobileOnly = false }) {
   const current = options.find(([v]) => v === value)
   const isActive = active != null ? active : value !== options[0]?.[0]
   return (
     <DropdownMenu
       title={title || label}
       options={options} value={value} onChange={onChange}
-      wrapClassName={styles.sortMenuWrap}
+      wrapClassName={mobileOnly ? styles.mobileSortWrap : styles.sortMenuWrap}
       trigger={({ toggle, open }) => (
         <DropdownTrigger className={isActive ? styles.filterPillActive : ''} open={open} toggle={toggle}
           label={label} value={current?.[1] ?? value} />
@@ -543,7 +543,7 @@ function cycleColorMode(mode) {
 function SortControl({ sortBy, sortDir, onChangeSort, onToggleDir }) {
   const dirLabel = describeSortDirection(sortBy, sortDir)
   return (
-    <div className={styles.filterGroup}>
+    <div className={styles.sortControls}>
       <PillMenu
         title="Sort By"
         label="Sort"
@@ -552,21 +552,23 @@ function SortControl({ sortBy, sortDir, onChangeSort, onToggleDir }) {
         onChange={onChangeSort}
         active={false}
       />
-      <button className={styles.sortDirBtn} onClick={onToggleDir}
+      <button type="button" className={styles.sortDirBtn} onClick={onToggleDir}
         title={dirLabel} aria-label={`Sort direction: ${dirLabel}`}>
-        {sortDir === 'asc' ? <ChevronUpIcon size={12} /> : <ChevronDownIcon size={12} />}
+        <SortDirectionIcon ascending={sortDir === 'asc'} />
       </button>
     </div>
   )
 }
 
-// Phone-only "Filters" pill + bottom sheet. The inline pill groups are hidden
-// ≤640px (DropdownMenu's sheet breakpoint) and re-rendered inside the sheet.
+// One filter menu for compact desktop toolbars and the phone bottom sheet.
 function FiltersSheet({ count, children }) {
   return (
     <DropdownMenu
       title="Filters"
       wrapClassName={styles.filtersTriggerWrap}
+      panelClassName={styles.filtersPanel}
+      portal
+      align="right"
       trigger={({ open, toggle }) => (
         <DropdownTrigger open={open} toggle={toggle} icon={FilterIcon} label={count ? `Filters (${count})` : 'Filters'}
           className={count ? styles.filterPillActive : ''} />
@@ -1187,7 +1189,7 @@ export default function BuilderPage() {
       <SectionHeader
         title={pageTab === 'my' ? 'My Decks' : 'Deck Browser'}
         subtitle={pageTab === 'my' ? 'Build and manage your MTG decks' : 'Browse and copy public decks from the community'}
-        action={pageTab === 'my' ? <Button onClick={() => setShowNew(true)}>+ New Deck</Button> : null}
+        action={pageTab === 'my' ? <Button onClick={() => setShowNew(true)}><AddIcon size={15} /> New Deck</Button> : null}
       />
 
       {/* ── My Decks tab ── */}
@@ -1195,17 +1197,19 @@ export default function BuilderPage() {
         <div className={styles.filterBar}>
           <SearchInput
             className={styles.filterInput}
-            wrapStyle={{ flex: '0 0 auto', width: 200 }}
+            wrapClassName={styles.deckSearch}
+            leadingIcon={<SearchIcon size={15} />}
             value={filters.search}
             onChange={e => setFilters(f => ({ ...f, search: e.target.value }))}
             onClear={() => setFilters(f => ({ ...f, search: '' }))}
-            placeholder="Search decks, commanders, tags…"
+            aria-label="Search decks, commanders or tags"
+            placeholder="Deck, commander or tag…"
           />
           <div className={styles.inlineFilters}>
             {/* Type stays a segmented group; visibility moved into a labelled
                 menu because two adjacent unlabelled "All" pills gave no clue
                 which axis either one belonged to. */}
-            <div className={styles.filterGroup} role="group" aria-label="Deck type">
+            <div className={`${styles.filterGroup} ${styles.typeGroup}`} role="group" aria-label="Deck type">
               {TYPE_LABELS.map(([v, label]) => (
                 <button key={v}
                   className={`${styles.filterPill}${filters.type === v ? ' ' + styles.filterPillActive : ''}`}
@@ -1215,6 +1219,8 @@ export default function BuilderPage() {
                 </button>
               ))}
             </div>
+          </div>
+          <div className={styles.extraFilters}>
             <PillMenu
               title="Visibility"
               label="Visibility"
@@ -1348,7 +1354,7 @@ export default function BuilderPage() {
             onToggleDir={() => setSort(s => ({ ...s, dir: s.dir === 'asc' ? 'desc' : 'asc' }))}
           />
           <button
-            className={`${styles.filterPill}${selectMode ? ' ' + styles.filterPillActive : ''}`}
+            className={styles.selectDecks}
             aria-pressed={selectMode}
             onClick={toggleSelectMode}>
             {selectMode ? 'Cancel' : 'Select'}
@@ -1432,16 +1438,18 @@ export default function BuilderPage() {
 
       {/* ── Community / Deck Browser ── */}
       {pageTab === 'community' && <>
-        <div className={styles.filterBar}>
+        <div className={`${styles.filterBar} ${styles.communityBar}`}>
           <SearchInput
             className={styles.filterInput}
-            wrapStyle={{ flex: '0 0 auto', width: 200 }}
+            wrapClassName={styles.deckSearch}
+            leadingIcon={<SearchIcon size={15} />}
             value={communitySearch}
             onChange={e => setCommunitySearch(e.target.value)}
             onClear={() => setCommunitySearch('')}
-            placeholder="Search decks, commanders, tags…"
+            aria-label="Search decks, commanders or tags"
+            placeholder="Deck, commander or tag…"
           />
-          <div className={styles.inlineFilters}>
+          <div className={styles.extraFilters}>
             <PillMenu
               title="Format"
               options={[['all', 'All Formats'], ...FORMATS.map(f => [f.id, f.label])]}
@@ -1466,6 +1474,8 @@ export default function BuilderPage() {
             {communityTags.length > 0 && (
               <TagsMenu tags={communityTags} selected={communityFilters.tags} onToggle={toggleCommunityTag} />
             )}
+          </div>
+          <div className={styles.inlineFilters}>
             <div className={styles.filterGroup} role="group" aria-label="Sort decks">
               {COMMUNITY_SORTS.map(([v, label]) => (
                 <button key={v}
@@ -1510,15 +1520,14 @@ export default function BuilderPage() {
                 ))}
               </SheetSection>
             )}
-            <SheetSection label="Sort">
-              <SheetPills options={COMMUNITY_SORTS} value={communitySort} onChange={setCommunitySort} />
-            </SheetSection>
             {communityChips.length > 0 && (
               <button className={styles.filtersClearBtn} onClick={clearCommunityFilters}>
                 Clear filters
               </button>
             )}
           </FiltersSheet>
+          <PillMenu mobileOnly title="Sort decks" label="Sort" options={COMMUNITY_SORTS}
+            value={communitySort} onChange={setCommunitySort} active={false} />
         </div>
 
         <FilterChips

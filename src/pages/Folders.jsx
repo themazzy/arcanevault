@@ -2150,7 +2150,7 @@ export default function FoldersPage({ type }) {
             primary={!selectMode ? (
               <Button size="sm" onClick={() => setShowNewFolder(true)} title={`New ${noun}`} aria-label={`New ${noun}`}>
                 <AddIcon size={14} />
-                <span>New {noun}</span>
+                <span>New<span className={styles.newActionNoun}> {noun}</span></span>
               </Button>
             ) : null}
             menuLabel={`${noun}s actions`}
@@ -2198,6 +2198,9 @@ export default function FoldersPage({ type }) {
                 <div className={styles.desktopOnlyAction}>
                   <SortDropdown value={sort} onChange={handleSortChange} options={SORT_OPTIONS} compact />
                 </div>
+                <Button variant="ghost" size="sm" onClick={() => setSelectMode(true)}>
+                  <CheckIcon size={14} /> <span>Select</span>
+                </Button>
                 <DropdownMenu
                   title={`${noun} Actions`}
                   portal
@@ -2215,9 +2218,6 @@ export default function FoldersPage({ type }) {
                       </button>
                       <button className={uiStyles.responsiveMenuAction} onClick={() => { handleExportAll(); close() }}>
                         <span><ExportIcon size={14} /> Export</span>
-                      </button>
-                      <button className={uiStyles.responsiveMenuAction} onClick={() => { setSelectMode(true); close() }}>
-                        <span><CheckIcon size={14} /> Select</span>
                       </button>
                     </div>
                   )}

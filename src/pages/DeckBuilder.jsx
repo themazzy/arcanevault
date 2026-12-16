@@ -38,7 +38,9 @@ import DeckWarningPanel from '../components/deckBuilder/DeckWarningPanel'
 import DeckStats, { normalizeDeckBuilderCards, CAT_COLORS, CAT_ORDER } from '../components/DeckStats'
 import BracketBadge from '../components/BracketBadge'
 import { analyzeBracket, fetchGameChangerNames, resolveBracketChoice, bracketEstimateNeedsWrite, withPendingLegacyBracket, BRACKET_RULES_ID, isUnofficialBracketFormat } from '../lib/commanderBracket'
-import { getScryfallKey, formatPrice, getPrice } from '../lib/scryfall'
+import { getScryfallKey, formatPrice, getPrice, scryfallImageUrlFromId } from '../lib/scryfall'
+import { getDeckCoverArt } from '../lib/deckArt'
+import fantasy from '../styles/fantasy.module.css'
 import { getCardCategoryFromCard, isTypeFallbackCategory } from '../lib/cardCategory'
 import { pickPrintingForMode, PRINTING_MODES } from '../lib/printingOptimize'
 import { BASIC_LAND_TYPES, BASIC_LAND_NAMES, isBasicLandName } from '../lib/basicLands'
@@ -106,6 +108,7 @@ import { makeDeckCopyMeta, getNextCopyDeckName } from '../lib/deckDuplicate'
 import { saveTunedDeckCopy } from '../lib/tunedDeckCopy'
 import { undoLastTune, fetchTuneUndoStatus, deckUndoSignature } from '../lib/tuneApply'
 import {
+  CoinsIcon, CrownIcon, StarIcon, StatsIcon,
   ListViewIcon,
   StacksViewIcon,
   GridViewIcon,
@@ -264,7 +267,7 @@ const SearchResultRow = memo(function SearchResultRow({ card, priceSource, owned
       }
       <div className={styles.searchInfo}>
         <div className={styles.searchName}>
-          <span style={{ cursor: 'pointer' }} onClick={() => onOpenDetail?.(card)} {...hoverableProps}>{card.name}</span>
+          <button type="button" className={styles.resultTitle} onClick={() => onOpenDetail?.(card)} {...hoverableProps}>{card.name}</button>
           {addFeedback?.count > 0 && (
             <span className={styles.searchAddedFeedback}>
               {`+${addFeedback.count}`}
@@ -669,7 +672,7 @@ function RecRow({ rec, imageUri, displayPrinting, priceSource, ownedQty, onAdd, 
         : <div className={styles.recThumbPlaceholder} />
       }
       <div className={styles.recInfo}>
-        <div className={styles.recName} onClick={() => onOpenDetail?.(rec.name, displayPrinting)} style={{ cursor: 'pointer' }} {...hoverableProps}>{rec.name}</div>
+        <button type="button" className={`${styles.recName} ${styles.resultTitle}`} onClick={() => onOpenDetail?.(rec.name, displayPrinting)} {...hoverableProps}>{rec.name}</button>
         <div className={styles.recMeta}>
           {rec.type && <span className={styles.recType}>{rec.type}</span>}
           {rec.cmc != null && rec.cmc > 0 && <span className={styles.recCmc}>{rec.cmc} CMC</span>}
@@ -2394,8 +2397,8 @@ export default function DeckBuilderPage() {
   }
 
   // Tune deck sits beside Build Assistant on every layout (header, side panel,
-  // phone toolbar). Commander builder decks only, as the panel itself.
-  const canTuneHere = isEDH && !isCollectionDeck
+  // phone toolbar). Both deck types save to an unlinked, private builder copy.
+  const canTuneHere = isEDH
   function openTune() {
     if (!requireHydratedDeck()) return
     setAssistantLab(false)
@@ -5777,6 +5780,10 @@ export default function DeckBuilderPage() {
     : syncStatus.dirty
       ? `${syncStatus.count || 0} Unsynced`
       : 'Synced'
+  const cover = getDeckCoverArt(deckMeta)
+  const commanderArt = commanderCards.map(card => toArtCropImg(card.image_uri)
+    || scryfallImageUrlFromId(card.scryfall_id, 'art_crop') || cover)
+  const banner = commanderArt[0] || cover
   const renderDeckHeader = (variantClassName = '') => (
     <div className={`${styles.deckHeader}${variantClassName ? ' ' + variantClassName : ''}`}>
       <div className={styles.deckTitleBlock}>
@@ -5791,6 +5798,8 @@ export default function DeckBuilderPage() {
           </Link>
           <input
             className={styles.deckNameInput}
+            aria-label="Deck name"
+            placeholder="Untitled deck"
             value={deckName}
             onChange={e => setDeckName(e.target.value)}
             onBlur={saveNameBlur}
@@ -5896,17 +5905,17 @@ export default function DeckBuilderPage() {
   )
 
   const collectionActionButton = (isCollectionDeck || deckMeta.linked_deck_id) ? (
-    <button className={`${styles.headerBtnPrimary} ${styles.leftActionBtn}`} onClick={() => { if (requireHydratedDeck()) setShowSync(true) }} disabled={syncRunning} title="Sync collection">
-      {syncLabel}
+    <button className={`${fantasy.action} ${styles.leftActionBtn}`} onClick={() => { if (requireHydratedDeck()) setShowSync(true) }} disabled={syncRunning} title="Sync collection">
+      <SyncIcon size={15} />{syncLabel}
     </button>
   ) : (
-    <button className={`${styles.headerBtnPrimary} ${styles.leftActionBtn}`} onClick={() => { if (requireHydratedDeck()) setShowMakeDeck(true) }} disabled={makeDeckRunning} title="Make Collection Deck">
-      {makeDeckRunning ? 'Creating...' : 'Make Collection Deck'}
+    <button className={`${fantasy.action} ${styles.leftActionBtn}`} onClick={() => { if (requireHydratedDeck()) setShowMakeDeck(true) }} disabled={makeDeckRunning} title="Make Collection Deck">
+      <CollectionIcon size={15} />{makeDeckRunning ? 'Creating...' : 'Make Collection Deck'}
     </button>
   )
 
   return (
-    <div className={`${styles.page}${showRight ? ' ' + styles.showRight : ''}${leftCollapsed ? ' ' + styles.leftCollapsed : ''}`}>
+    <div className={`${fantasy.surface} ${styles.page}${showRight ? ' ' + styles.showRight : ''}${leftCollapsed ? ' ' + styles.leftCollapsed : ''}`}>
       {/* Mobile-only workspace header for the full-screen Add Cards panel. */}
       <header className={styles.mobileLeftHeader}>
         <button
@@ -5962,20 +5971,20 @@ export default function DeckBuilderPage() {
           <div className={styles.leftActionsRow}>
             {isEDH && (
               <button
-                className={`${styles.headerBtnPrimary} ${styles.headerBtnAssist} ${styles.leftActionBtn}`}
+                className={`${fantasy.primary} ${styles.leftActionBtn}`}
                 onClick={() => { if (requireHydratedDeck()) { setAssistantLab(false); setShowBuildAssistant(true) } }}
                 title="Open the guided deck builder — fill each role from your collection"
               >
-                Build Assistant
+                <LightningIcon size={15} />Build Assistant
               </button>
             )}
             {canTuneHere && (
               <button
-                className={`${styles.headerBtnPrimary} ${styles.leftActionBtn}`}
+                className={`${fantasy.action} ${styles.leftActionBtn}`}
                 onClick={openTune}
                 title="Tune deck: swap cards to make it stronger, softer, or fit another bracket"
               >
-                Tune Deck
+                <TargetIcon size={15} />Tune Deck
               </button>
             )}
             {!canTuneHere && collectionActionButton}
@@ -5991,7 +6000,7 @@ export default function DeckBuilderPage() {
           {isEDH && isAdmin && (
             <div className={styles.leftActionsRow}>
               <button
-                className={`${styles.headerBtnPrimary} ${styles.leftActionBtn} ${styles.leftActionBtnLab}`}
+                className={`${fantasy.action} ${styles.leftActionBtn} ${styles.leftActionBtnLab}`}
                 onClick={() => { if (requireHydratedDeck()) { setAssistantLab(true); setShowBuildAssistant(true) } }}
                 title="Build Assistant with the experimental scoring signals — admin only"
               >
@@ -6240,7 +6249,7 @@ export default function DeckBuilderPage() {
             className={`${styles.tab}${leftTab === 'search' ? ' ' + styles.tabActive : ''}`}
             onClick={() => setLeftTab('search')}
           >
-            Add Cards
+            <SearchIcon size={15} />Add Cards
           </button>
           <button
             type="button"
@@ -6262,7 +6271,7 @@ export default function DeckBuilderPage() {
               }
             }}
           >
-            Recommendations
+            <StarIcon size={15} />Recommendations
           </button>
         </div>
 
@@ -6272,10 +6281,12 @@ export default function DeckBuilderPage() {
             <div className={styles.searchInputRow}>
               <SearchInput
                 className={styles.searchInput}
+                leadingIcon={<SearchIcon size={16} />}
+                aria-label="Search for cards to add"
                 value={searchQuery}
                 onChange={e => handleSearchInput(e.target.value)}
                 onClear={() => handleSearchInput('')}
-                placeholder="Card name, or t:creature c:g mv<=3"
+                placeholder="Card name or Scryfall query"
               />
               <SearchSyntaxHelp context="scryfall" className={styles.searchSyntaxHelp} onPick={handleSearchInput} />
             </div>
@@ -6291,7 +6302,21 @@ export default function DeckBuilderPage() {
                 <div className={styles.searchEmpty}>No cards found.</div>
               )}
               {!searchLoading && !searchError && searchResults.length === 0 && !meetsCardSearchMinimum(searchQuery) && (
-                <div className={styles.searchEmpty}>Search by card name, or use Scryfall syntax (tap ? for keywords).</div>
+                <div className={styles.quickSearch}>
+                  <span className={styles.formatLabel}>Quick searches</span>
+                  <div>
+                    {[
+                      ['Mana rocks', 't:artifact o:"{T}: add" mv<=2'],
+                      ['Card draw', 'o:"draw a card"'],
+                      ['Board wipes', 'o:"destroy all creatures"'],
+                      ['Nonbasic lands', 't:land -t:basic'],
+                    ].map(([label, query]) => (
+                      <button key={query} type="button" onClick={() => handleSearchInput(query)} title={query}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
               {searchResults.map(c => (
                 <SearchResultRow
@@ -6407,12 +6432,13 @@ export default function DeckBuilderPage() {
           {[
             // "100+" when a Rulebreaker removes the maximum — the minimum is
             // still the target, so going past it isn't an error.
-            { id: 'deck',   label: 'Deck',   badge: `${totalCards}/${deckSize}${deckSizeIsMax ? '' : '+'}`, over: deckSizeIsMax && totalCards > deckSize },
-            { id: 'stats',  label: 'Stats',  badge: null },
-            { id: 'combos', label: 'Combos', badge: combosFetched ? String(combosIncluded.length) : null },
-          ].filter(Boolean).map(({ id, label, badge, over }) => (
+            { id: 'deck',   Icon: DeckIcon, label: 'Deck',   badge: `${totalCards}/${deckSize}${deckSizeIsMax ? '' : '+'}`, over: deckSizeIsMax && totalCards > deckSize },
+            { id: 'stats',  Icon: StatsIcon, label: 'Stats',  badge: null },
+            { id: 'combos', Icon: LightningIcon, label: 'Combos', badge: combosFetched ? String(combosIncluded.length) : null },
+          ].filter(Boolean).map(({ id, Icon, label, badge, over }) => (
             <button
               key={id}
+              aria-pressed={rightTab === id}
               className={`${styles.tab} ${styles.rightTab}${rightTab === id ? ' ' + styles.tabActive : ''}`}
               onClick={() => {
                 setRightTab(id)
@@ -6420,7 +6446,7 @@ export default function DeckBuilderPage() {
                 if (id === 'combos' && !combosFetched && !combosLoading && deckCards.length > 0) fetchCombos()
               }}
             >
-              {label}
+              <Icon size={15} />{label}
               {badge != null && (
                 <span className={`${styles.tabBadge}${over ? ' ' + styles.tabBadgeOver : ''}`}>
                   {badge}
@@ -6428,25 +6454,21 @@ export default function DeckBuilderPage() {
               )}
             </button>
           ))}
-          {/* Deck actions gear — desktop only; pinned to the always-visible tab bar
-              so it never scrolls out of view with the banner. */}
-          <div className={`${styles.tabBarGear} ${styles.deskOnly}`}>
-            <DropdownMenu
-              title="More"
-              align="right"
-              portal
-              trigger={({ toggle }) => (
-                <button className={styles.cmdArtGearBtn} onClick={toggle} title="More" aria-label="More">
-                  <SettingsIcon size={15} />
-                  <span>More</span>
-                </button>
-              )}
-            >
-              {args => renderDeckActionsMenu({ ...args, includeQuickActions: true })}
-            </DropdownMenu>
-          </div>
+          <DropdownMenu
+            title="More"
+            align="right"
+            portal
+            wrapClassName={`${styles.tabMenu} ${styles.deskOnly}`}
+            trigger={({ open, toggle }) => (
+              <button type="button" className={`${styles.tab} ${styles.rightTab}`} aria-expanded={open} onClick={toggle}>
+                More
+                <ChevronDownIcon size={14} />
+              </button>
+            )}
+          >
+            {args => renderDeckActionsMenu({ ...args, includeQuickActions: true })}
+          </DropdownMenu>
         </div>
-
         <DeckWarningPanel
           warnings={visibleDeckWarnings}
           deckCards={deckCards}
@@ -6468,51 +6490,40 @@ export default function DeckBuilderPage() {
         >
             {/* Unified deck banner — identity first, commander context second */}
             <div className={`${styles.cmdArt}${commanderCards.length === 0 ? ' ' + styles.cmdArtNoCmdr : ''}`}>
-              {/* Blurred background layer — falls back to a plain gradient with no commander */}
-              {commanderCards.length > 0 && (
-                <div className={styles.cmdArtBg}
-                  style={{ backgroundImage: `url(${toArtCropImg(commanderCards[0].image_uri)})` }} />
-              )}
+              {banner && <img className={styles.cmdArtBg} src={banner} alt="" aria-hidden="true" />}
+              <span className={fantasy.orrery} aria-hidden="true" />
               {renderDeckHeader(styles.deckHeaderMobile)}
-              {/* Art thumbnail — single pane; two commanders blend into one merged image
-                  (same crossfade technique as the deck-tile art on the Builder index). */}
               {commanderCards.length > 0 && (
-                <div
-                  className={styles.cmdArtPane}
-                  {...(commanderCards.length === 1
-                    ? { onClick: () => openDeckCardDetail(commanderCards[0]), title: 'Click to view card details' }
-                    : {})}
-                >
-                  {commanderCards.length === 1 ? (
-                    commanderCards[0].image_uri
-                      ? <img className={styles.cmdArtImg} src={toArtCropImg(commanderCards[0].image_uri)} alt={commanderCards[0].name} />
-                      : <div className={styles.cmdArtImgPlaceholder} />
-                  ) : (
-                    commanderCards.map((card, i) => {
-                      const isPair = commanderCards.length === 2
-                      return (
-                        <div
-                          key={card.id}
-                          className={styles.cmdArtSlice}
-                          style={{
-                            left: isPair ? (i === 0 ? '0%' : '42%') : `${(i / commanderCards.length) * 100}%`,
-                            width: isPair ? '58%' : `${100 / commanderCards.length}%`,
-                            backgroundImage: card.image_uri ? `url(${toArtCropImg(card.image_uri)})` : undefined,
-                          }}
-                          onClick={() => openDeckCardDetail(card)}
-                          title={`Click to view ${card.name}`}
-                        />
-                      )
-                    })
-                  )}
+                <div className={styles.cmdArtPane}>
+                  {commanderCards.map((card, index) => (
+                    <button
+                      key={card.id}
+                      type="button"
+                      className={styles.cmdArtSlice}
+                      onClick={() => openDeckCardDetail(card)}
+                      aria-label={`View ${card.name}`}
+                      title={card.name}
+                    >
+                      {commanderArt[index]
+                        ? <img className={styles.cmdArtImg} src={commanderArt[index]} alt="" />
+                        : <CrownIcon size={24} />}
+                    </button>
+                  ))}
                 </div>
               )}
               {/* Info panel */}
               <div className={styles.cmdArtOverlay}>
                 <div className={styles.cmdArtInfo}>
+                  <div className={`${styles.cmdKicker} ${styles.deskOnly}`}>
+                    {deckMeta.is_public ? <GlobeIcon size={13} /> : <LockIcon size={13} />}
+                    {format?.label || 'Deck'}
+                    <span>{deckMeta.is_public ? 'Public' : 'Private'}</span>
+                  </div>
                   <div className={`${styles.cmdArtNameRow} ${styles.deskOnly}`}>
                     <input
                       className={styles.cmdArtNameInput}
+                      aria-label="Deck name"
+                      placeholder="Untitled deck"
                       value={deckName}
                       onChange={e => setDeckName(e.target.value)}
                       onBlur={saveNameBlur}
@@ -6523,6 +6534,7 @@ export default function DeckBuilderPage() {
                   <div className={styles.cmdArtCommanderRow}>
                     {(commanderCards.length > 0 || deckMeta.companion) && (
                       <span className={styles.cmdArtCommander}>
+                        {commanderCards.length > 0 && <CrownIcon size={15} />}
                         {commanderCards.map(c => c.name).join(' & ')}
                         {commanderCards.length > 0 && deckMeta.companion && ' · '}
                         {deckMeta.companion && `${deckMeta.companion.name} (Companion)`}
@@ -6538,8 +6550,7 @@ export default function DeckBuilderPage() {
                     )}
                   </div>
                   <div className={styles.cmdArtMeta}>
-                    {format && <span className={styles.deskOnly}>{format.label}</span>}
-                    {totalDeckPrice > 0 && <span style={{ color: 'var(--green)' }}>{formatPrice(totalDeckPrice, price_source)}</span>}
+                    {totalDeckPrice > 0 && <span className={styles.cmdValue}><CoinsIcon size={15} />{formatPrice(totalDeckPrice, price_source)}</span>}
                   </div>
                   {isEDH && bracketAnalysis && (
                     <div className={styles.cmdArtBracketRow}>
@@ -6558,6 +6569,7 @@ export default function DeckBuilderPage() {
                 </div>
 
               </div>
+              <span className={fantasy.rule} aria-hidden="true" />
             </div>
 
             {/* View / Sort / Group toolbar */}
@@ -6701,7 +6713,7 @@ export default function DeckBuilderPage() {
                     aria-label="Open Build Assistant"
                   >
                     <LightningIcon size={18} />
-                    <span className={styles.toggleLabel}>Build Assist</span>
+                    <span className={styles.toggleLabel}>Assist</span>
                   </button>
                 )}
                 {canTuneHere && (
@@ -7427,7 +7439,7 @@ export default function DeckBuilderPage() {
           declaredBracket={bracketChoice.declared}
           initialTune={assistantTune}
           linkedDeckId={getAllocationDeckId()}
-          onSaveTunedCopy={isCollectionDeck ? undefined : handleSaveTunedCopy}
+          onSaveTunedCopy={canTuneHere ? handleSaveTunedCopy : undefined}
           onAddCard={addCardToDeck}
           onAddCards={addCardsToDeckBulk}
           onUndoAutoFill={undoAutoFill}
