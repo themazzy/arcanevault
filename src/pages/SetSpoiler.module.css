@@ -273,24 +273,22 @@
 /* ── Cards ────────────────────────────────────────────────────────────────── */
 
 .toolbar {
+  composes: bar from '../styles/browse.module.css';
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--browse-gap);
   flex-wrap: wrap;
   margin-bottom: 14px;
 }
 .searchWrap { flex: 1; min-width: 200px; max-width: 380px; }
-.search {
-  height: var(--control-height);
-  min-height: var(--control-height);
-  padding: 0 var(--control-padding-x);
-  font-size: var(--control-font-size);
-  box-sizing: border-box;
-}
-.sortSelect {
-  height: var(--control-height);
-  min-height: var(--control-height);
-  font-size: var(--control-font-size);
+.search { composes: search from '../styles/browse.module.css'; }
+.toolbar .sortSelect {
+  min-height: var(--browse-height);
+  font: 500 var(--browse-font)/1.3 var(--font-sans);
+  border-radius: 6px;
+  letter-spacing: normal;
+  background: var(--inlay);
+  border-color: var(--inlay-edge);
 }
 .resultCount {
   font-size: var(--font-xs);
@@ -434,31 +432,6 @@
 
 /* ── Card detail modal ────────────────────────────────────────────────────── */
 
-.detailModal {
-  max-width: 860px;
-  width: 100%;
-  max-height: 88vh;
-}
-.detailBody {
-  display: grid;
-  grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
-  gap: 22px;
-  overflow-y: auto;
-  max-height: calc(88vh - 60px);
-  padding-right: 4px;
-}
-.detailArt {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: stretch;
-}
-.detailImg {
-  width: 100%;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--s-border2);
-  display: block;
-}
 .detailImgEmpty {
   aspect-ratio: 63 / 88;
   display: grid;
@@ -471,7 +444,6 @@
   font-size: var(--font-sm);
 }
 
-.detailInfo { min-width: 0; }
 .detailNameRow {
   display: flex;
   align-items: baseline;
@@ -479,15 +451,9 @@
   gap: 12px;
   flex-wrap: wrap;
 }
-.detailName {
-  font-family: var(--font-display);
-  font-size: var(--font-xl);
-  color: var(--text);
-  margin: 0 0 10px;
-}
 .faceName {
   font-family: var(--font-display);
-  font-size: var(--font-lg);
+  font-size: var(--detail-lead);
   color: var(--text);
   margin: 0;
 }
@@ -500,8 +466,8 @@
 }
 .detailType {
   margin: 4px 0 12px;
-  font-size: var(--font-md);
-  color: var(--text-dim);
+  font-weight: 550;
+  color: var(--gilt);
 }
 
 .manaCost {
@@ -517,8 +483,7 @@
 }
 
 .oracle {
-  font-size: var(--font-md);
-  line-height: 1.55;
+  font: 400 var(--detail-lead)/1.45 var(--font-serif);
   color: var(--text);
 }
 .oracle p { margin: 0 0 8px; }
@@ -526,37 +491,34 @@
 
 .detailStats {
   margin: 4px 0 0;
-  font-family: var(--font-display);
-  font-size: var(--font-lg);
+  font-weight: 600;
+  font-size: var(--detail-body);
   color: var(--text-dim);
 }
 .flavorText {
   margin: 12px 0 0;
-  font-style: italic;
-  color: var(--text-faint);
-  font-size: var(--font-sm);
-  line-height: 1.5;
+  font: italic var(--detail-lead)/1.45 var(--font-serif);
+  color: var(--text-dim);
 }
 
 .detailMeta {
   display: flex;
   flex-wrap: wrap;
-  gap: 18px;
-  margin: 16px 0 0;
+  gap: 10px 18px;
+  margin: 0;
   padding: 12px 0 0;
   border-top: 1px solid var(--s-border);
 }
 .detailMeta div { display: flex; flex-direction: column; gap: 2px; }
-/* `composes` only works on a bare local class, never a descendant selector, so
-   the <dt> carries its own class rather than being reached through .detailMeta. */
 .metaLabel {
-  composes: labelSm from '../styles/typography.module.css';
-  color: var(--text-faint);
+  font-size: var(--detail-small);
+  color: var(--text-dim);
 }
 .detailMeta dd {
   margin: 0;
-  font-size: var(--font-sm);
-  color: var(--text-dim);
+  font-size: var(--detail-small);
+  font-weight: 600;
+  color: var(--text);
 }
 /* Only the rarity is a lowercase enum needing a capital; an artist name is
    already cased, and capitalising it mangles names like "van der Berg". */
@@ -676,11 +638,24 @@
 }
 
 @media (max-width: 640px) {
-  .detailBody {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+  .toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
-  .detailArt { max-width: 240px; margin: 0 auto; }
+  .toolbar > * { min-width: 0; }
+  .toolbar .searchWrap, .toolbar .resultCount {
+    grid-column: 1 / -1;
+    max-width: none;
+    margin-left: 0;
+  }
+  .toolbar .sortSelect, .toolbar .search {
+    min-height: 44px;
+    height: auto;
+    border-radius: 6px;
+    font: 500 .81rem/1.35 var(--font-sans);
+  }
+  .toolbar .search { font-size: max(16px, .9rem); }
 }
 
 @media (max-width: 480px) {

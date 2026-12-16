@@ -3,12 +3,15 @@ import { useNavigate } from 'react-router-dom'
 import { formatAttractionLights } from '../lib/attractions'
 import { cardDetailImageUrl, getImageUri, getPrice, formatPrice, getScryfallKey } from '../lib/scryfall'
 import CardImg from './CardImg'
+import CardLightbox from './CardLightbox'
+import CardDetailFrame from './CardDetailFrame'
 import { DropdownPanel, Modal, Badge, Button, Input, DropdownMenu, DropdownTrigger, Select, SearchInput } from './UI'
 import { ValueSkeleton } from './Skeletons'
 import styles from './CardComponents.module.css'
 import uiStyles from './UI.module.css'
 import { useBottomBarClearance, BULK_BAR_HEIGHT, BULK_BAR_QUERY } from './bottomBarClearance'
-import { AddIcon, BinderIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, DeckIcon, FilterIcon, FolderTypeIcon, SearchIcon, SortIcon, WishlistsIcon } from '../icons'
+import { AddIcon, BinderIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, DeckIcon, DeleteIcon, FilterIcon, FolderTypeIcon, SearchIcon, SortIcon, WishlistsIcon } from '../icons'
+import fantasy from '../styles/fantasy.module.css'
 import { sb } from '../lib/supabase'
 import { putCards } from '../lib/db'
 import { useLongPress } from '../hooks/useLongPress'
@@ -424,15 +427,15 @@ function OracleText({ text }) {
   if (!text) return <span style={{ color: 'var(--text-faint)', fontStyle: 'italic' }}>—</span>
   const lines = text.split('\n')
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+    <div className={styles.oracleText}>
       {lines.map((line, i) => {
         // Split on (reminder text) and {symbols}
         const parts = line.split(/(\([^)]+\)|\{[^}]+\})/)
         return (
-          <p key={i} style={{ margin: 0, lineHeight: 1.6, fontSize: '0.88rem', color: 'var(--text)' }}>
+          <p key={i}>
             {parts.map((part, j) => {
               if (/^\{[^}]+\}$/.test(part)) return <Sym key={j} sym={part} size={14} />
-              if (part.startsWith('(') && part.endsWith(')')) return <em key={j} style={{ color: 'var(--text-faint)' }}>{part}</em>
+              if (part.startsWith('(') && part.endsWith(')')) return <em key={j}>{part}</em>
               return <span key={j}>{part}</span>
             })}
           </p>
@@ -481,28 +484,30 @@ async function fetchPrintingLanguages(setCode, collectorNumber) {
   } catch { return null }
 }
 
-// Fetch full card data from Scryfall — by scryfall_id if available, else by set+collector_number
+// Prefer the exact printing. Suggestions may have only a card name.
 const _fullCardCache = {}
 const _fullCardInFlight = new Map()
 
 // Concurrent calls for one card share a request: the modal preloads the Prev/
 // Next neighbours, and stepping onto one mid-preload must not fetch it twice.
-function fetchFullCard(scryfallId, setCode, collectorNumber) {
-  const cacheKey = scryfallId || `${setCode}-${collectorNumber}`
+function fetchFullCard(scryfallId, setCode, collectorNumber, name) {
+  const cacheKey = scryfallId || (setCode && collectorNumber ? `${setCode}-${collectorNumber}` : name && `name:${name}`)
   if (!cacheKey) return Promise.resolve(null)
   if (_fullCardCache[cacheKey]) return Promise.resolve(_fullCardCache[cacheKey])
   if (_fullCardInFlight.has(cacheKey)) return _fullCardInFlight.get(cacheKey)
-  const request = requestFullCard(scryfallId, setCode, collectorNumber, cacheKey)
+  const request = requestFullCard(scryfallId, setCode, collectorNumber, cacheKey, name)
     .finally(() => _fullCardInFlight.delete(cacheKey))
   _fullCardInFlight.set(cacheKey, request)
   return request
 }
 
-async function requestFullCard(scryfallId, setCode, collectorNumber, cacheKey) {
+async function requestFullCard(scryfallId, setCode, collectorNumber, cacheKey, name) {
   try {
     const url = scryfallId
       ? `https://api.scryfall.com/cards/${scryfallId}`
-      : `https://api.scryfall.com/cards/${setCode}/${collectorNumber}`
+      : setCode && collectorNumber
+        ? `https://api.scryfall.com/cards/${setCode}/${collectorNumber}`
+        : `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(name)}`
     const res = await fetch(url)
     if (!res.ok) return null
     const data = await res.json()
@@ -531,7 +536,7 @@ export function CardDetail(props) {
 
 // Gutter aside: the neighbouring card's art, desaturated, with its button
 // beneath. Rendered outside the dialog (see Modal's `sideRails`) and only from
-// 1000px up — below that the stepper under the artwork takes over. At the ends
+// 1000px up — below that the header stepper takes over. At the ends
 // of the list the aside keeps its space but goes invisible, so reaching the
 // last card doesn't shift the dialog sideways.
 function CardDetailNavAside({ side, peek, disabled, onClick }) {
@@ -572,9 +577,9 @@ function CardDetailNavAside({ side, peek, disabled, onClick }) {
 // `navNext` are optional `{ name, image }` previews for the desktop rails.
 function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, folders, priceSource = 'cardmarket_trend', onSave, currentFolderId = null, currentFolderType = null, readOnly = false, readOnlyDefaultTab = 'prices', actions = null, navIndex = -1, navTotal = 0, onNavigate = null, navPrev = null, navNext = null }) {
   const navigate = useNavigate()
-  // Editable surfaces open on Edit; read-only surfaces open on a caller-chosen
-  // tab (Legality in the deck builder, Prices elsewhere). The Card tab is gone —
-  // its oracle text / stats now live beside the image, visible on every tab.
+  const [zoomed, setZoomed] = useState(false)
+  const scrollRef = useRef(null)
+  const printsRequest = useRef(null)
   const [activeTab, setActiveTab] = useState(readOnly ? readOnlyDefaultTab : 'collection')
 
   useEffect(() => {
@@ -587,7 +592,8 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
   // to, so after a Prev/Next step nothing from the previous card is ever
   // rendered against the new one (it used to be, for a frame or more, and a
   // late image load could even put the previous card's art back).
-  const printKey = `${card.scryfall_id || ''}|${card.set_code || ''}|${card.collector_number || ''}`
+  const printKey = card.scryfall_id || (card.set_code && card.collector_number
+    ? `${card.set_code}/${card.collector_number}` : `name:${card.name}`)
   const [fullState, setFullState] = useState({ key: null, data: null })
   const fullCard = fullState.key === printKey ? fullState.data : null
   const loadingFull = fullState.key !== printKey
@@ -642,15 +648,16 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
     return () => { cancelled = true }
   }, [img])
 
-  useEffect(() => () => { flipTimers.current.forEach(clearTimeout) }, [])
-
+  useEffect(() => () => {
+    flipTimers.current.forEach(clearTimeout)
+    printsRequest.current?.abort()
+  }, [])
   // Prev/Next swaps the `card` prop in place instead of remounting (so the
   // active tab survives the step), which means every piece of per-card state
   // has to be re-derived here. Keyed on the card's identity rather than the
   // object: a save replaces the object with the same card and must not reset
   // the form under the user.
-  const cardIdentity = card._displayKey || card.id ||
-    `${card.scryfall_id || ''}|${card.set_code || ''}|${card.collector_number || ''}|${card.foil ? 1 : 0}`
+  const cardIdentity = card._displayKey || card.id || `${printKey}|${card.foil ? 1 : 0}`
   const isFirstCard = useRef(true)
   useEffect(() => {
     if (isFirstCard.current) { isFirstCard.current = false; return }
@@ -663,6 +670,9 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
     setEditLanguage(card.language || 'en')
     setEditBuyPrice(parseFloat(card.purchase_price) || 0)
     setBuyPriceInput(parseFloat(card.purchase_price) > 0 ? String(parseFloat(card.purchase_price)) : '')
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+    printsRequest.current?.abort()
+    setZoomed(false)
     setPrintings(null)
     setLoadingPrintings(false)
     setSaved(false)
@@ -688,10 +698,10 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
   // ← / → step through the list. Ignored while a field has focus so the arrow
   // keys keep working inside the Edit tab's number inputs and the printing menu.
   useEffect(() => {
-    if (!onNavigate) return
+    if (!onNavigate || zoomed) return
     const onKeyDown = e => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-      if (e.altKey || e.ctrlKey || e.metaKey) return
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
       const el = document.activeElement
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
       e.preventDefault()
@@ -699,17 +709,16 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onNavigate, step])
+  }, [onNavigate, step, zoomed])
 
   useEffect(() => {
     setRulings(null)
     let cancelled = false
-    fetchFullCard(card.scryfall_id, card.set_code, card.collector_number).then(data => {
+    fetchFullCard(card.scryfall_id, card.set_code, card.collector_number, card.name).then(data => {
       if (!cancelled) setFullState({ key: printKey, data })
     })
     return () => { cancelled = true }
-  }, [printKey])  // eslint-disable-line react-hooks/exhaustive-deps -- printKey is built from these three fields
-
+  }, [printKey])  // eslint-disable-line react-hooks/exhaustive-deps -- printKey is built from the printing or fallback name
   // The artwork and the card text are revealed together, once both the full
   // card and its image are in, so a step lands as one change rather than text
   // and art each re-rendering two or three times. HERO_WAIT_MS bounds the wait:
@@ -752,11 +761,16 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
     if (backImg) new Image().src = backImg
   }, [backImg])
 
+  const rulingId = card.scryfall_id || fullCard?.id
+  const waitingForRulingId = !rulingId && !(card.set_code && card.collector_number) && loadingFull
   useEffect(() => {
-    if (activeTab !== 'rulings' || rulings !== null) return
-    fetchRulings(card.scryfall_id, card.set_code, card.collector_number).then(setRulings)
-  }, [activeTab, card.scryfall_id, card.set_code, card.collector_number, rulings])
-
+    if (activeTab !== 'rulings' || rulings !== null || waitingForRulingId) return
+    let cancelled = false
+    fetchRulings(rulingId, card.set_code, card.collector_number).then(data => {
+      if (!cancelled) setRulings(data)
+    })
+    return () => { cancelled = true }
+  }, [activeTab, rulingId, card.set_code, card.collector_number, waitingForRulingId, rulings])
   // Tagged with the printing it describes, so a result for the previous card is
   // never read as this one's (and no reset-setState in the effect body).
   const langKey = `${card.set_code}-${card.collector_number}`
@@ -789,24 +803,23 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
   const setName = fc.set_name || sfCard?.set_name || ''
   const setCode = (card.set_code || fc.set || '').toUpperCase()
   const attractionLights = formatAttractionLights(card, fc)
-  const faces = fc.card_faces || null
-  const hasFaces = Array.isArray(faces) && faces.length > 1
+  // Split and Adventure cards share a single image. Only a physical reverse
+  // face changes the title, rules and stats when the card is turned over.
+  const faces = fc.card_faces?.length ? fc.card_faces : null
+  const hasFaces = faces?.length > 1 && !!cardDetailImageUrl(fc, 1)
   const displayFace = hasFaces ? (faces[face] || fc) : fc
-  const displayName = displayFace.name || fc.name || card.name
+  const displayName = displayFace.name || card.name
   const typeLine = displayFace.type_line || fc.type_line || sfCard?.type_line || ''
-  const manaCost = displayFace.mana_cost || (hasFaces ? faces.map(f => f.mana_cost).filter(Boolean).join(' // ') : fc.mana_cost)
-  const oracleText = displayFace.oracle_text || fc.oracle_text
-  const flavorText = displayFace.flavor_text || fc.flavor_text
-
-  // Merged stat chips shown under the card text (keywords intentionally dropped).
-  const ptVal = faces
-    ? faces.map(f => f.power != null ? `${f.power}/${f.toughness}` : null).filter(Boolean).join(' // ')
-    : (fc.power != null ? `${fc.power}/${fc.toughness}` : '')
+  const manaCost = displayFace.mana_cost ?? faces?.map(f => f.mana_cost).filter(Boolean).join(' // ')
+  const oracleText = displayFace.oracle_text
+  const flavorText = displayFace.flavor_text
+  const ptVal = (faces && !hasFaces ? faces : [displayFace])
+    .filter(f => f.power != null).map(f => `${f.power}/${f.toughness}`).join(' // ')
   const statItems = [
     fc.cmc != null && { label: 'Mana Value', val: fc.cmc },
     ptVal && { label: 'Power / Toughness', val: ptVal },
-    fc.loyalty != null && { label: 'Loyalty', val: fc.loyalty },
-    fc.defense != null && { label: 'Defense', val: fc.defense },
+    displayFace.loyalty != null && { label: 'Loyalty', val: displayFace.loyalty },
+    displayFace.defense != null && { label: 'Defense', val: displayFace.defense },
     fc.color_identity?.length > 0 && { label: 'Identity', val: <ManaSymbols cost={fc.color_identity.map(c => `{${c}}`).join('')} size={14} /> },
     attractionLights && { label: 'Lights', val: attractionLights },
     { label: 'Language', val: LANG_NAMES_FULL[card.language || 'en'] || (card.language || 'en').toUpperCase() },
@@ -962,18 +975,19 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
     if (printings || loadingPrintings) return
     const uri = fc.prints_search_uri
     if (!uri) return
+    const request = new AbortController()
+    printsRequest.current = request
     setLoadingPrintings(true)
     try {
       const sep = uri.includes('?') ? '&' : '?'
-      const res = await fetch(uri + sep + 'order=released&unique=prints')
+      const res = await fetch(uri + sep + 'order=released&unique=prints', { signal: request.signal })
       if (res.ok) {
         const data = await res.json()
-        setPrintings(data.data || [])
+        if (!request.signal.aborted) setPrintings(data.data || [])
       }
     } catch {}
-    setLoadingPrintings(false)
+    if (!request.signal.aborted) setLoadingPrintings(false)
   }
-
   const handleChangePrinting = async (newPrint) => {
     setSaving(true)
     setSaveError('')
@@ -1023,160 +1037,187 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
     }
   }
 
+  const rules = (
+    <div className={styles.rules}>
+      {(oracleText || faces?.some(f => f.oracle_text)) && <h3 className="sr-only">Oracle text</h3>}
+      {faces && !hasFaces ? (
+        faces.map((singleFace, i) => (
+          <div key={i} className={styles.faceBlock}>
+            {faces.length > 1 && <div className={styles.faceTitle}>{singleFace.name}</div>}
+            {singleFace.type_line && <div className={styles.faceType}>{singleFace.type_line}</div>}
+            {singleFace.oracle_text && <OracleText text={singleFace.oracle_text} />}
+            {singleFace.flavor_text && <p className={styles.flavorText}>{singleFace.flavor_text}</p>}
+          </div>
+        ))
+      ) : (
+        <>
+          {oracleText && <OracleText text={oracleText} />}
+          {flavorText && <p className={styles.flavorText}>{flavorText}</p>}
+        </>
+      )}
+      {!oracleText && !faces && loadingFull && <div className={styles.oracleEmpty}>Loading card text…</div>}
+
+      {statItems.length > 0 && (
+        <div className={styles.statLine}>
+          {statItems.map((s, i) => (
+            <span key={i} className={styles.statChip}>
+              <span className={styles.statChipLabel}>{s.label}</span>
+              <span className={styles.statChipVal}>{s.val}</span>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {(fc.scryfall_uri || fc.related_uris || fc.purchase_uris) && (
+        <div className={styles.detailLinks}>
+          {fc.scryfall_uri && <a href={fc.scryfall_uri} target="_blank" rel="noreferrer" className={styles.detailLink}>Scryfall →</a>}
+          {fc.related_uris?.gatherer && <a href={fc.related_uris.gatherer} target="_blank" rel="noreferrer" className={styles.detailLinkMuted}>Gatherer →</a>}
+          {fc.purchase_uris?.tcgplayer && <a href={fc.purchase_uris.tcgplayer} target="_blank" rel="noreferrer" className={styles.detailLinkTcg}>TCGPlayer →</a>}
+          {fc.purchase_uris?.cardmarket && <a href={fc.purchase_uris.cardmarket} target="_blank" rel="noreferrer" className={styles.detailLinkMarket}>Cardmarket →</a>}
+        </div>
+      )}
+    </div>
+  )
   const tabs = [
-    ...(!readOnly ? [{ id: 'collection', label: 'Edit' }] : []),
+    ...(!readOnly ? [{ id: 'collection', label: 'Edit' }, { id: 'rules', label: 'Rules' }] : []),
     { id: 'prices', label: 'Prices' },
     { id: 'rulings', label: 'Rulings' },
     { id: 'legality', label: 'Legality' },
   ]
 
   return (
-    <Modal
+    <CardDetailFrame
+      name={displayName}
+      label={readOnly ? 'Card details' : 'Collection'}
+      artwork={displayFace.image_uris?.art_crop || fc.image_uris?.art_crop || sfCard?.image_uris?.art_crop}
+      image={img}
       onClose={onClose}
-      allowOverflow={false}
-      className={styles.detailModal}
+      scrollRef={scrollRef}
       sideRails={showNav ? {
         before: <CardDetailNavAside side="prev" peek={navPrev} disabled={!canPrev} onClick={() => step(-1)} />,
         after:  <CardDetailNavAside side="next" peek={navNext} disabled={!canNext} onClick={() => step(1)} />,
       } : null}
-    >
-      <div className={styles.detailShell}>
-        {/* Keyed on the card so a step remounts the hero and replays the
-            slide-in; `both` fill keeps the finished state until the class goes. */}
-        <div
-          key={cardIdentity}
-          className={`${styles.detailHero}${!revealed ? ' ' + styles.detailHeroPending : stepDir === 1 ? ' ' + styles.detailHeroStepNext : stepDir === -1 ? ' ' + styles.detailHeroStepPrev : ''}`}
-          onAnimationEnd={e => { if (e.target === e.currentTarget) setStepDir(0) }}
-        >
-          <div className={styles.detailArtCol}>
-            <div className={styles.detailArtWrap}>
-              {img
-                ? <img
-                    className={`${styles.detailCardImg} ${flipPhase === 'out' ? styles.cardFlipOut : flipPhase === 'in' ? styles.cardFlipIn : ''}`}
-                    src={img}
-                    alt={card.name}
-                  />
-                : <div className={styles.imgPlaceholder}>{card.name}</div>}
-            </div>
-            {showNav && (
-              <div className={styles.detailNavRow}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon
-                  className={styles.detailNavStepBtn}
-                  onClick={() => step(-1)}
-                  disabled={!canPrev}
-                  aria-label="Previous card (←)"
-                  title="Previous card (←)"
-                >
-                  <ChevronLeftIcon size={14} />
-                </Button>
-                <span className={styles.detailNavCount}>{navIndex + 1} / {navTotal}</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon
-                  className={styles.detailNavStepBtn}
-                  onClick={() => step(1)}
-                  disabled={!canNext}
-                  aria-label="Next card (→)"
-                  title="Next card (→)"
-                >
-                  <ChevronRightIcon size={14} />
-                </Button>
+      navigation={showNav && (
+        <div className={styles.detailNavRow}>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            className={styles.detailNavStepBtn}
+            onClick={() => step(-1)}
+            disabled={!canPrev}
+            aria-label="Previous card (←)"
+            title="Previous card (←)"
+          >
+            <ChevronLeftIcon size={14} />
+          </Button>
+          <span className={styles.detailNavCount}>{navIndex + 1} / {navTotal}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            className={styles.detailNavStepBtn}
+            onClick={() => step(1)}
+            disabled={!canNext}
+            aria-label="Next card (→)"
+            title="Next card (→)"
+          >
+            <ChevronRightIcon size={14} />
+          </Button>
+        </div>
+      )}
+      footer={(
+        <>
+          {activeTab === 'collection' && (
+            <div className={styles.editActionRow}>
+              <div className={styles.editSaveRow}>
+                <button className={fantasy.primary} onClick={handleSave} disabled={saving || saved}>
+                  <CheckIcon size={15} />
+                  {saved ? 'Saved' : saving ? 'Saving…' : 'Save Changes'}
+                </button>
+                {saveError && <span role="alert" className={styles.detailError}>{saveError}</span>}
               </div>
-            )}
-            {hasFaces && (
-              <button
-                className={`${uiStyles.btn} ${uiStyles.sm} ${uiStyles.ghost}`}
-                style={{ alignSelf: 'flex-start' }}
-                onClick={handleFlip}
-                disabled={flipPhase !== 'idle'}
-              >
-                Flip Face
-              </button>
-            )}
+              {onDelete && (
+                <button className={`${fantasy.action} ${styles.detailDelete}`} onClick={onDelete}>
+                  <DeleteIcon size={15} />
+                  Delete {deleteCount} Card{deleteCount === 1 ? '' : 's'}
+                </button>
+              )}
+            </div>
+          )}
+          {actions && <div className={styles.detailContextActions}>{actions}</div>}
+          {zoomed && img && <CardLightbox image={img} name={displayName} onClose={() => setZoomed(false)} />}
+        </>
+      )}
+    >
+      {/* Keyed on the card so a step remounts the hero and replays the
+          slide-in; `both` fill keeps the finished state until the class goes. */}
+      <div
+        key={cardIdentity}
+        className={`${styles.detailHero}${!revealed ? ' ' + styles.detailHeroPending : stepDir === 1 ? ' ' + styles.detailHeroStepNext : stepDir === -1 ? ' ' + styles.detailHeroStepPrev : ''}`}
+        onAnimationEnd={e => { if (e.target === e.currentTarget) setStepDir(0) }}
+      >
+        <div className={styles.detailArtCol}>
+          <button type="button" className={styles.detailArtWrap} disabled={!img}
+            aria-label={`Enlarge ${displayName}`} onClick={() => setZoomed(true)}>
+            {img
+              ? <img
+                  className={`${styles.detailCardImg} ${flipPhase === 'out' ? styles.cardFlipOut : flipPhase === 'in' ? styles.cardFlipIn : ''}`}
+                  src={img}
+                  alt={displayName}
+                />
+              : <div className={styles.imgPlaceholder}>{card.name}</div>}
+            {img && <span className={styles.zoomHint} aria-hidden="true"><SearchIcon size={15} /></span>}
+          </button>
+          {hasFaces && (
+            <button
+              className={fantasy.action}
+              title={`Show ${faces[(face + 1) % faces.length].name}`}
+              onClick={handleFlip}
+              disabled={flipPhase !== 'idle'}
+            >
+              Flip Face
+            </button>
+          )}
+        </div>
+
+        <div className={styles.detailSummary}>
+          <div className={styles.detailHeader}>
+            <h2 className={styles.detailName}>{displayName}</h2>
+            {manaCost && <ManaSymbols cost={manaCost} />}
+          </div>
+          <div className={styles.detailType}>{typeLine}</div>
+
+          {/* Separators are drawn by CSS on every span after the first, so a
+              missing field can't leave a dangling bullet. */}
+          <div className={styles.detailMetaLine}>
+            <span>{setName || setCode}</span>
+            {setName && setCode && <span>{setCode}</span>}
+            {(card.collector_number || fc.collector_number) && <span>#{card.collector_number || fc.collector_number}</span>}
+            {(displayFace.artist || fc.artist) && <span>{displayFace.artist || fc.artist}</span>}
+            {card.added_at && <span>Added {new Date(card.added_at).toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' })}</span>}
           </div>
 
-          <div className={styles.detailSummary}>
-            <div className={styles.detailHeader}>
-              <div className={styles.detailName}>{displayName}</div>
-              {manaCost && <ManaSymbols cost={manaCost} />}
+          <div className={styles.detailPriceRow}>
+            {fc.rarity && <span className={styles.detailStatBadge}>{fc.rarity}</span>}
+            <div className={styles.detailPriceMain}>
+              {price != null ? fmtOwned(price) : '-'}
+              {displayQty > 1 && price != null && (
+                <span className={styles.detailPriceMeta}>x {displayQty} = {fmtOwned(totalPrice)}</span>
+              )}
             </div>
-            <div className={styles.detailType}>{typeLine}</div>
-
-            {/* Separators are drawn by CSS on every span after the first, so a
-                missing field can't leave a dangling bullet. */}
-            <div className={styles.detailMetaLine}>
-              <span>{setName || setCode}</span>
-              {setName && setCode && <span>{setCode}</span>}
-              {card.collector_number && <span>#{card.collector_number}</span>}
-              {fc.artist && <span>{fc.artist}</span>}
-              {card.added_at && <span>Added {new Date(card.added_at).toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' })}</span>}
-            </div>
-
-            <div className={styles.detailPriceRow}>
-              {fc.rarity && <span className={styles.detailStatBadge}>{fc.rarity}</span>}
-              <div className={styles.detailPriceMain}>
-                {price != null ? fmtOwned(price) : '-'}
-                {displayQty > 1 && price != null && (
-                  <span className={styles.detailPriceMeta}>x {displayQty} = {fmtOwned(totalPrice)}</span>
-                )}
-              </div>
-              {priceIsBuyFallback
-                ? <span className={styles.detailStatusPill}>Buy price</span>
-                : pricesAreLive
-                  ? <span className={`${styles.detailStatusPill} ${styles.detailStatusLive}`}>Live price</span>
-                  : loadingFull
-                    ? <span className={styles.detailLoadingNote}>Fetching live price...</span>
-                    : null}
-            </div>
-
-            {/* Card text + stats — relocated from the former "Card" tab so they
-                stay visible beside the image on every tab. Type / rarity / artist
-                are omitted here; the header above already shows them. */}
-            {faces ? (
-              faces.map((singleFace, i) => (
-                <div key={i} className={styles.faceBlock}>
-                  {faces.length > 1 && <div className={styles.faceTitle}>{singleFace.name}</div>}
-                  {singleFace.type_line && <div className={styles.faceType}>{singleFace.type_line}</div>}
-                  {singleFace.oracle_text && <div className={styles.oracleBox}><OracleText text={singleFace.oracle_text} /></div>}
-                  {singleFace.flavor_text && <p className={styles.flavorText}>{singleFace.flavor_text}</p>}
-                </div>
-              ))
-            ) : (
-              <>
-                {oracleText && <div className={styles.oracleBox}><OracleText text={oracleText} /></div>}
-                {flavorText && <p className={styles.flavorText}>{flavorText}</p>}
-              </>
-            )}
-            {!oracleText && !faces && loadingFull && <div className={styles.oracleEmpty}>Loading card text…</div>}
-
-            {statItems.length > 0 && (
-              <div className={styles.statLine}>
-                {statItems.map((s, i) => (
-                  <span key={i} className={styles.statChip}>
-                    <span className={styles.statChipLabel}>{s.label}</span>
-                    <span className={styles.statChipVal}>{s.val}</span>
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {(fc.scryfall_uri || fc.related_uris || fc.purchase_uris) && (
-              <div className={styles.detailLinks}>
-                {fc.scryfall_uri && <a href={fc.scryfall_uri} target="_blank" rel="noreferrer" className={styles.detailLink}>Scryfall →</a>}
-                {fc.related_uris?.gatherer && <a href={fc.related_uris.gatherer} target="_blank" rel="noreferrer" className={styles.detailLinkMuted}>Gatherer →</a>}
-                {fc.purchase_uris?.tcgplayer && <a href={fc.purchase_uris.tcgplayer} target="_blank" rel="noreferrer" className={styles.detailLinkTcg}>TCGPlayer →</a>}
-                {fc.purchase_uris?.cardmarket && <a href={fc.purchase_uris.cardmarket} target="_blank" rel="noreferrer" className={styles.detailLinkMarket}>Cardmarket →</a>}
-              </div>
-            )}
+            {priceIsBuyFallback
+              ? <span className={styles.detailStatusPill}>Buy price</span>
+              : pricesAreLive
+                ? <span className={`${styles.detailStatusPill} ${styles.detailStatusLive}`}>Live price</span>
+                : loadingFull
+                  ? <span className={styles.detailLoadingNote}>Fetching live price...</span>
+                  : null}
           </div>
         </div>
 
         <div className={styles.detailBody}>
-          {actions && <div className={styles.detailContextActions}>{actions}</div>}
+          {readOnly && rules}
           {/* The sliding underline is a ::after on the bar; it needs to know how
               many tabs there are and which one is live. */}
           <div
@@ -1186,6 +1227,7 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
             {tabs.map(t => (
               <button
                 key={t.id}
+                aria-pressed={activeTab === t.id}
                 className={`${styles.detailTab}${activeTab === t.id ? ' ' + styles.detailTabActive : ''}`}
                 onClick={() => setActiveTab(t.id)}
               >
@@ -1194,7 +1236,8 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
             ))}
           </div>
 
-          <div className={styles.detailLoadingNote} style={{ visibility: loadingFull && activeTab !== 'collection' ? 'visible' : 'hidden' }}>Loading card data...</div>
+          {loadingFull && activeTab !== 'collection' && <div className={styles.detailLoadingNote}>Loading card data…</div>}
+          {activeTab === 'rules' && rules}
 
           {activeTab === 'legality' && (
             <div className={`${styles.detailSection} ${styles.tabContentBox}`}>
@@ -1205,12 +1248,11 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
                   const legal = status === 'legal'
                   const restricted = status === 'restricted'
                   const banned = status === 'banned'
-                  const color = legal ? '#4a9a5a' : restricted ? '#c9a84c' : banned ? '#c05050' : '#6a6a7a'
-                  const bg = legal ? 'rgba(74,154,90,0.1)' : restricted ? 'rgba(201,168,76,0.1)' : banned ? 'rgba(192,80,80,0.1)' : 'rgba(255,255,255,0.03)'
+                  const color = legal ? 'var(--green)' : restricted ? 'var(--gilt)' : banned ? 'var(--red)' : 'var(--text-dim)'
                   return (
-                    <div key={fmtKey} className={styles.legalityRow} style={{ background: bg, borderColor: `${color}44` }}>
+                    <div key={fmtKey} className={styles.legalityRow} style={{ '--status-color': color }}>
                       <span className={styles.legalityFormat}>{label}</span>
-                      <span className={styles.legalityStatus} style={{ color }}>
+                      <span className={styles.legalityStatus}>
                         {legal ? 'Legal' : restricted ? 'Restricted' : banned ? 'Banned' : 'Not legal'}
                       </span>
                     </div>
@@ -1232,6 +1274,7 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
                   ['€', livePrices?.eur_foil,        'Cardmarket foil',         fc.purchase_uris?.cardmarket],
                   ['$', livePrices?.usd,             'TCGPlayer',               fc.purchase_uris?.tcgplayer],
                   ['$', livePrices?.usd_foil,        'TCGPlayer foil',          fc.purchase_uris?.tcgplayer],
+                  ['$', livePrices?.usd_etched,      'TCGPlayer etched foil',   fc.purchase_uris?.tcgplayer],
                   ['$', livePrices?.usd_ck,          'Card Kingdom',            null],
                   ['$', livePrices?.usd_ck_foil,     'Card Kingdom foil',       null],
                   ['$', livePrices?.usd_cs,          'Cardsphere',              null],
@@ -1364,120 +1407,6 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
 
           {activeTab === 'collection' && (
             <div className={`${styles.detailSection} ${styles.tabContentBox}`}>
-              <div className={styles.editControlsGrid}>
-                <div className={styles.editGroupCard}>
-                  <div className={styles.editControlRow}>
-                    <div className={styles.editField}>
-                      <span className={styles.editLabel}>Quantity</span>
-                      <div className={styles.qtyEditor}>
-                        <button className={styles.qtyBtn} onClick={() => setEditQty(q => Math.max(1, q - 1))}>−</button>
-                        <input className={styles.qtyInput} type="number" min="1" name="card-detail-quantity" value={editQty} onChange={e => setEditQty(Math.max(1, parseInt(e.target.value) || 1))} />
-                        <button className={styles.qtyBtn} onClick={() => setEditQty(q => q + 1)}>+</button>
-                      </div>
-                    </div>
-                    <div className={styles.editField}>
-                      <span className={styles.editLabel}>Condition</span>
-                      {/* portal: the modal clips overflow, so an inline panel gets cut off */}
-                      <Select className={styles.editControl} portal value={editCondition} onChange={e => setEditCondition(e.target.value)}>
-                        {Object.entries(CONDITION_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                      </Select>
-                    </div>
-                    {hasFoilVersion && (
-                      <div className={styles.editField}>
-                        <span className={styles.editLabel}>Foil</span>
-                        <button className={`${styles.foilSwitch}${editFoil ? ' ' + styles.foilSwitchOn : ''}`} onClick={() => setEditFoil(v => !v)}>
-                          <span className={styles.foilSwitchKnob} />
-                        </button>
-                      </div>
-                    )}
-                    <div className={styles.editField}>
-                      <span className={styles.editLabel}>Language</span>
-                      <Select className={styles.editControl} portal value={editLanguage} onChange={e => setEditLanguage(e.target.value)}>
-                        {languageOptions.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                      </Select>
-                    </div>
-
-                    <div className={styles.editField}>
-                      <span className={styles.editLabel}>Buy Price (EUR)</span>
-                      <input type="number" min="0" step="0.01" name="card-detail-buy-price" value={buyPriceInput}
-                        className={`${styles.buyPriceInput} ${styles.editControl}`}
-                        onChange={e => setBuyPriceInput(e.target.value)}
-                        onBlur={saveBuyPrice}
-                        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
-                        placeholder="0.00" />
-                    </div>
-
-                  {fc.prints_search_uri && (
-                    <div className={styles.editField}>
-                      <span className={styles.editLabel}>Printing</span>
-                      <DropdownMenu
-                        title="Select Printing"
-                        align="left"
-                        panelClassName={styles.printingsMenuPanel}
-                        onOpenChange={open => { if (open) loadPrintings() }}
-                        portal
-                        trigger={({ open, toggle }) => (
-                          // Borrows the Select shell: it opens a picker, so it should
-                          // read as the same kind of control as Condition/Language.
-                          <button
-                            className={`${uiStyles.select} ${open ? uiStyles.selectOpen : ''} ${styles.editControl}`}
-                            onClick={toggle}
-                            aria-haspopup="menu"
-                            aria-expanded={open}
-                          >
-                            <span className={uiStyles.selectLabel}>Change Printing</span>
-                            <span className={uiStyles.selectChevron}><FilterChevron open={open} /></span>
-                          </button>
-                        )}
-                      >
-                        {({ close }) => (
-                          <div className={styles.printingImgGrid}>
-                            {loadingPrintings ? (
-                              <div className={styles.printingImgLoading}>Loading printings…</div>
-                            ) : printings?.map((p, i) => (
-                              <button
-                                key={i}
-                                className={`${styles.printingCard}${p.id === card.scryfall_id ? ' ' + styles.printingCardActive : ''}`}
-                                onClick={() => { handleChangePrinting(p); close() }}
-                              >
-                                <div className={styles.printingCardImgWrap}>
-                                  {p.image_uris?.normal || p.image_uris?.small ? (
-                                    <CardImg className={styles.printingCardImg} url={p.image_uris.normal || p.image_uris.small} width={PRINTING_TILE_W} alt={p.name} loading="lazy" />
-                                  ) : (
-                                    <div className={styles.printingCardImgPlaceholder}>?</div>
-                                  )}
-                                </div>
-                                <div className={styles.printingCardLabel}>
-                                  <span className={styles.printingCardSet}>{p.set_name}</span>
-                                  <span className={styles.printingCardMeta}>{(p.set || '').toUpperCase()} #{p.collector_number}{formatAttractionLights(p) ? ` · Lights ${formatAttractionLights(p)}` : ''}{p.lang && p.lang !== 'en' ? ` · ${p.lang.toUpperCase()}` : ''}</span>
-                                </div>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </DropdownMenu>
-                    </div>
-                  )}
-                  </div>
-                </div>
-              </div>
-
-              <div className={styles.editActionRow}>
-                <div className={styles.editSaveRow}>
-                  <button className={`${uiStyles.btn} ${uiStyles.sm} ${uiStyles.green}${saved ? ` ${uiStyles.btnConfirmed}` : ''}`} onClick={handleSave} disabled={saving || saved}>
-                    {saved
-                      ? <span className={`${uiStyles.btnSwap} ${uiStyles.btnSwapIn}`}>✓ Saved</span>
-                      : saving ? 'Saving...' : 'Save Changes'}
-                  </button>
-                  {saveError && <span className={styles.detailError}>{saveError}</span>}
-                </div>
-                {onDelete && (
-                  <button className={`${uiStyles.btn} ${uiStyles.sm} ${uiStyles.danger}`} onClick={onDelete}>
-                    Delete {deleteCount} Card{deleteCount === 1 ? '' : 's'}
-                  </button>
-                )}
-              </div>
-
               {currentFolders.length > 0 && (
                 <div className={styles.detailSubsection}>
                   <div>
@@ -1496,12 +1425,111 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
                   </div>
                 </div>
               )}
+              <div className={styles.editControlsGrid}>
+                <div className={styles.editGroupCard}>
+                  <div className={styles.editControlRow}>
+                    <div className={styles.editField}>
+                      <span className={styles.editLabel}>Quantity</span>
+                      <div className={styles.qtyEditor}>
+                        <button className={styles.qtyBtn} aria-label="Decrease quantity" onClick={() => setEditQty(q => Math.max(1, q - 1))}>−</button>
+                        <input className={styles.qtyInput} type="number" min="1" aria-label="Quantity" name="card-detail-quantity" value={editQty} onChange={e => setEditQty(Math.max(1, parseInt(e.target.value) || 1))} />
+                        <button className={styles.qtyBtn} aria-label="Increase quantity" onClick={() => setEditQty(q => q + 1)}>+</button>
+                      </div>
+                    </div>
+                    <div className={styles.editField}>
+                      <span className={styles.editLabel}>Condition</span>
+                      {/* portal: the modal clips overflow, so an inline panel gets cut off */}
+                      <Select className={styles.editControl} portal value={editCondition} onChange={e => setEditCondition(e.target.value)}>
+                        {Object.entries(CONDITION_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      </Select>
+                    </div>
+                    {hasFoilVersion && (
+                      <div className={styles.editField}>
+                        <span className={styles.editLabel}>Foil</span>
+                        <button className={`${styles.foilSwitch}${editFoil ? ' ' + styles.foilSwitchOn : ''}`} role="switch" aria-label="Foil" aria-checked={!!editFoil} onClick={() => setEditFoil(v => !v)}>
+                          <span className={styles.foilSwitchKnob} />
+                        </button>
+                      </div>
+                    )}
+                    <div className={styles.editField}>
+                      <span className={styles.editLabel}>Language</span>
+                      <Select className={styles.editControl} portal value={editLanguage} onChange={e => setEditLanguage(e.target.value)}>
+                        {languageOptions.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      </Select>
+                    </div>
 
+                    <div className={styles.editField}>
+                      <span className={styles.editLabel}>Buy Price (EUR)</span>
+                      <input type="number" min="0" step="0.01" aria-label="Buy price (EUR)" name="card-detail-buy-price" value={buyPriceInput}
+                        className={`${styles.buyPriceInput} ${styles.editControl}`}
+                        onChange={e => setBuyPriceInput(e.target.value)}
+                        onBlur={saveBuyPrice}
+                        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                        placeholder="0.00" />
+                    </div>
+
+                    {fc.prints_search_uri && (
+                      <div className={styles.editField}>
+                        <span className={styles.editLabel}>Printing</span>
+                        <DropdownMenu
+                          title="Select Printing"
+                          align="left"
+                          panelClassName={styles.printingsMenuPanel}
+                          onOpenChange={open => { if (open) loadPrintings() }}
+                          portal
+                          trigger={({ open, toggle }) => (
+                            // Borrows the Select shell: it opens a picker, so it should
+                            // read as the same kind of control as Condition/Language.
+                            <button
+                              className={`${uiStyles.select} ${open ? uiStyles.selectOpen : ''} ${styles.editControl}`}
+                              onClick={toggle}
+                              aria-haspopup="menu"
+                              aria-expanded={open}
+                            >
+                              <span className={uiStyles.selectLabel}>Change Printing</span>
+                              <span className={uiStyles.selectChevron}><FilterChevron open={open} /></span>
+                            </button>
+                          )}
+                        >
+                          {({ close }) => (
+                            <div className={styles.printingImgGrid}>
+                              {loadingPrintings ? (
+                                <div className={styles.printingImgLoading}>Loading printings…</div>
+                              ) : printings?.map((p, i) => (
+                                <button
+                                  key={i}
+                                  className={`${styles.printingCard}${p.id === card.scryfall_id ? ' ' + styles.printingCardActive : ''}`}
+                                  onClick={() => { handleChangePrinting(p); close() }}
+                                >
+                                  <div className={styles.printingCardImgWrap}>
+                                    {p.image_uris?.normal || p.image_uris?.small ? (
+                                      <CardImg className={styles.printingCardImg} url={p.image_uris.normal || p.image_uris.small} width={PRINTING_TILE_W} alt={p.name} loading="lazy" />
+                                    ) : (
+                                      <div className={styles.printingCardImgPlaceholder}>?</div>
+                                    )}
+                                  </div>
+                                  <div className={styles.printingCardLabel}>
+                                    <span className={styles.printingCardSet}>{p.set_name}</span>
+                                    <span className={styles.printingCardMeta}>{(p.set || '').toUpperCase()} #{p.collector_number}{formatAttractionLights(p) ? ` · Lights ${formatAttractionLights(p)}` : ''}{p.lang && p.lang !== 'en' ? ` · ${p.lang.toUpperCase()}` : ''}</span>
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </DropdownMenu>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <p className={styles.editNote}>
+                Buy price saves when you leave the field.{fc.prints_search_uri && ' Choosing a printing saves it immediately.'}
+              </p>
             </div>
           )}
         </div>
       </div>
-    </Modal>
+    </CardDetailFrame>
   )
 }
 
@@ -1949,10 +1977,11 @@ export function FilterBar({
   }, [mode, search])
   return (
     <div className={styles.filterWrap}>
-      <div className={`${styles.filterBar}${mode === 'lookup' ? ' ' + styles.filterBarLookup : ''}`}>
+      <div className={styles.filterBar}>
         <div className={styles.searchRow}>
           <SearchInput className={styles.searchInput} wrapClassName={styles.searchInputWrap}
-            placeholder={mode === 'lookup' ? 'Card name or t:creature c:r mv<=3' : 'Search cards, sets, or t:creature…'}
+            aria-label={mode === 'lookup' ? 'Look up cards by name or search syntax' : 'Search cards or sets'}
+            placeholder={mode === 'lookup' ? 'Name or t:creature…' : 'Search cards or sets…'}
             leadingIcon={<SearchIcon size={14} />}
             name="card-search"
             value={search} onChange={e => setSearch(e.target.value)}

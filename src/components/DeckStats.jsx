@@ -5,7 +5,9 @@ import { TYPE_GROUPS, classifyCardType } from '../lib/cardTypeGroup'
 import BracketBadge from './BracketBadge'
 import { analyzeBracket, fetchGameChangerNames } from '../lib/commanderBracket'
 import { CloseIcon } from '../icons'
-import { Select } from './UI'
+import { Modal, Select } from './UI'
+import { CardOverlay } from './CardLightbox'
+import { PreviewDetails } from './CardPreview'
 import { hypergeomAtLeast, expectedCount, openingHandLands } from '../lib/deckProbability'
 import { extractTokenExtras, extractTokenNames, fetchDeckTokenCards } from '../lib/deckTokens'
 import styles from './DeckStats.module.css'
@@ -166,7 +168,11 @@ export function normalizeDeckBrowserCards(cards, sfMap) {
       color_identity: sf.color_identity || [],
       oracle_text:    sf.oracle_text || (sf.card_faces?.map(f => f.oracle_text || '').join('\n')) || '',
       keywords:       sf.keywords || [],
-      image_uri:      sf.image_uris?.normal || sf.image_uris?.small || '',
+      image_uri:      sf.image_uris?.normal || sf.image_uris?.small || sf.card_faces?.[0]?.image_uris?.normal || '',
+      scryfall_id:    c.scryfall_id || sf.id,
+      set_code:       c.set_code,
+      collector_number: c.collector_number,
+      foil:           !!c.foil,
       qty:            c._folder_qty || c.qty || 1,
       is_commander:   false,
     }
@@ -193,7 +199,10 @@ export function normalizeDeckBuilderCards(deckCards, sfMap, opts = {}) {
       color_identity: dc.color_identity?.length ? dc.color_identity : (sf.color_identity || []),
       oracle_text:    oracleText,
       keywords:       sf.keywords || dc.keywords || [],
-      image_uri:      dc.image_uri || sf.image_uris?.normal || sf.image_uris?.small || '',
+      image_uri:      dc.image_uri || sf.image_uris?.normal || sf.image_uris?.small || sf.card_faces?.[0]?.image_uris?.normal || '',
+      scryfall_id:    dc.scryfall_id || sf.id,
+      set_code:       dc.set_code,
+      collector_number: dc.collector_number,
       qty:            dc.qty || 1,
       foil:           dc.foil || false,
       price,
@@ -483,53 +492,44 @@ function ManaCurveChart({ curve, avgCmc, curveMode, curveSegData, onModeChange }
   )
 }
 
-function CardPreviewDialog({ label, cards, onClose }) {
+function CardPreviewDialog({ label, cards, onClose, relation = 'in' }) {
   const closeRef = useRef(null)
-
-  useEffect(() => {
-    if (!label) return undefined
-    closeRef.current?.focus()
-    const onKey = event => { if (event.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [label, onClose])
-
+  const [index, setIndex] = useState(null)
   if (!label || !cards.length) return null
   const totalCopies = cards.reduce((sum, card) => sum + (card.qty || 1), 0)
+  const title = `${totalCopies} card${totalCopies !== 1 ? 's' : ''} ${relation} ${label}`
+  const peek = card => card && ({ name: card.name, image: card.image_uri })
 
   return (
-    <div className={styles.previewOverlay} onClick={onClose}>
-      <div
-        className={styles.previewPanel}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${totalCopies} cards in ${label}`}
-        onClick={event => event.stopPropagation()}
-      >
+    <CardOverlay>
+      <Modal ariaLabel={title} autoHeight={false} showClose={false} initialFocusRef={closeRef}
+        onClose={onClose} className={styles.previewPanel} contentClassName={styles.previewContent}>
         <div className={styles.previewHead}>
-          <span className={styles.previewTitle}>
-            {totalCopies} card{totalCopies !== 1 ? 's' : ''} · {label}
-          </span>
+          <span className={styles.previewTitle}>{title}</span>
           <button ref={closeRef} type="button" className={styles.previewClose} onClick={onClose} aria-label="Close card preview">
             <CloseIcon size={15} />
           </button>
         </div>
         <div className={styles.previewGrid}>
-          {cards.map((card, index) => (
-            <div key={`${card.name}-${index}`} className={styles.previewCard}>
+          {cards.map((card, i) => (
+            <button type="button" key={`${card.name}-${i}`} className={styles.previewCard}
+              aria-label={`View ${card.name}`} onClick={() => setIndex(i)}>
               {card.image_uri
-                ? <img className={styles.previewImg} src={card.image_uri} alt={card.name} title={card.name} loading="lazy" />
-                : <div className={styles.previewImgFallback}>{card.name}</div>
-              }
+                ? <img className={styles.previewImg} src={card.image_uri} alt={card.name} loading="lazy" />
+                : <span className={styles.previewImgFallback}>{card.name}</span>}
               {card.qty > 1 && <span className={styles.previewQty}>×{card.qty}</span>}
-            </div>
+            </button>
           ))}
         </div>
-      </div>
-    </div>
+      </Modal>
+      {index !== null && cards[index] && (
+        <PreviewDetails card={cards[index]} navIndex={index} navTotal={cards.length}
+          navPrev={peek(cards[index - 1])} navNext={peek(cards[index + 1])}
+          onNavigate={delta => setIndex(i => i + delta)} onClose={() => setIndex(null)} />
+      )}
+    </CardOverlay>
   )
 }
-
 function cardsWithType(cards, type) {
   return cards.filter(card => getCardType(card.type_line || '') === type)
 }
@@ -657,17 +657,7 @@ function PillFrequency({ label, counts, cards, getMatchingCards, embedded = fals
     [openValue, cards, getMatchingCards]
   )
 
-  // Close on Escape.
-  useEffect(() => {
-    if (!openValue) return
-    const onKey = e => { if (e.key === 'Escape') setOpenValue(null) }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [openValue])
-
   if (!counts.length) return null
-
-  const totalCopies = previewCards.reduce((s, c) => s + (c.qty || 1), 0)
 
   return (
     <div className={embedded ? styles.traitGroup : styles.panel} style={{ padding: '14px 14px 12px' }}>
@@ -690,31 +680,7 @@ function PillFrequency({ label, counts, cards, getMatchingCards, embedded = fals
         ))}
       </div>
 
-      {openValue && previewCards.length > 0 && (
-        <div className={styles.previewOverlay} onClick={() => setOpenValue(null)}>
-          <div className={styles.previewPanel} role="dialog" aria-modal="true" aria-label={`${totalCopies} cards with ${openValue}`} onClick={e => e.stopPropagation()}>
-            <div className={styles.previewHead}>
-              <span className={styles.previewTitle}>
-                {totalCopies} card{totalCopies !== 1 ? 's' : ''} with {openValue}
-              </span>
-              <button type="button" className={styles.previewClose} onClick={() => setOpenValue(null)} aria-label="Close card preview">
-                <CloseIcon size={15} />
-              </button>
-            </div>
-            <div className={styles.previewGrid}>
-              {previewCards.map((c, i) => (
-                <div key={i} className={styles.previewCard}>
-                  {c.image_uri
-                    ? <img className={styles.previewImg} src={c.image_uri} alt={c.name} title={c.name} loading="lazy" />
-                    : <div className={styles.previewImgFallback}>{c.name}</div>
-                  }
-                  {c.qty > 1 && <span className={styles.previewQty}>×{c.qty}</span>}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      <CardPreviewDialog label={openValue} cards={previewCards} relation="with" onClose={() => setOpenValue(null)} />
     </div>
   )
 }

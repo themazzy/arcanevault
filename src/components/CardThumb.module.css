@@ -49,28 +49,6 @@
   height: auto;
 }
 
-/* Tap / click overlay — centered, dismiss by tapping anywhere or Escape. */
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 900;
-  background: rgba(0, 0, 0, 0.8);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  cursor: pointer;
-  animation: cardThumbFade 0.15s ease-out;
-}
-.overlayImg {
-  max-width: min(360px, 86vw);
-  max-height: 86vh;
-  width: auto;
-  height: auto;
-  border-radius: var(--radius-lg);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
-}
-
 @keyframes cardThumbFade {
   from { opacity: 0; }
   to   { opacity: 1; }

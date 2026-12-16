@@ -1,0 +1,86 @@
+/* Only opt in controls that sit in a browse toolbar. Detail forms, dialogs
+   and game controls keep their own sizing. */
+.bar {
+  composes: surface from './fantasy.module.css';
+  --browse-height: 39px;
+  --browse-gap: 8px;
+  --browse-font: .82rem;
+}
+
+.search, .control {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--browse-height, 39px);
+  border: 1px solid var(--inlay-edge);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--inlay);
+  font: 500 var(--browse-font, .82rem)/1.3 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+.control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.control > svg { flex: none; }
+.segments {
+  display: inline-flex;
+  padding: 2px;
+  gap: 1px;
+  border: 1px solid var(--s-border);
+  border-radius: 6px;
+  background: var(--s-subtle);
+}
+.segments button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 33px;
+  min-height: 33px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  font: 500 .79rem/1.3 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.segments button:hover { color: var(--text); background: var(--s-medium); }
+.segments button[aria-pressed="true"] {
+  color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+}
+.search {
+  width: 100%;
+  padding: 6px 12px;
+  font-weight: 400;
+}
+.search::placeholder { color: var(--text-faint); font-style: normal; }
+.search:hover, .control:enabled:hover { border-color: var(--gilt-edge); background: var(--bg3); }
+.control:disabled { opacity: .5; cursor: not-allowed; }
+.control:is([aria-expanded="true"], [aria-pressed="true"]), .control.selected {
+  background: var(--gilt-wash);
+  color: var(--gilt);
+  border-color: var(--gilt-edge);
+}
+.search:focus, .control:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .bar { --browse-height: 44px; }
+  .search { font-size: max(16px, var(--browse-font)); }
+  .segments button { min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .bar { --browse-gap: 6px; --browse-font: .78rem; }
+}

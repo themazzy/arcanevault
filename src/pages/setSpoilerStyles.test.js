@@ -16,8 +16,16 @@ const css = readFileSync(new URL('./SetSpoiler.module.css', import.meta.url), 'u
 const referenced = new Set(
   [...jsx.matchAll(/\bstyles\.([A-Za-z_][\w]*)/g)].map(m => m[1]),
 )
+// CSS Modules export a class wherever it appears in a selector, including as a
+// descendant (`.toolbar .sortSelect`), so read every selector, not just the
+// first class on a line. Comments and url(...) are dropped so a file name such
+// as `x.svg` is not mistaken for a class.
+const selectors = css
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/url\([^)]*\)/g, '')
+  .replace(/\{[^{}]*\}/g, '{}')
 const defined = new Set(
-  [...css.matchAll(/^\s*\.([A-Za-z_][\w]*)/gm)].map(m => m[1]),
+  [...selectors.matchAll(/\.([A-Za-z_][\w]*)/g)].map(m => m[1]),
 )
 
 describe('SetSpoiler stylesheet', () => {

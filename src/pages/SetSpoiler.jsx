@@ -6,7 +6,10 @@ import GuestCta from '../components/GuestCta'
 import CardImg from '../components/CardImg'
 import { useAuth } from '../components/Auth'
 import { useToast } from '../components/ToastContext'
-import { Button, EmptyState, ErrorBox, Modal, SearchInput, Select } from '../components/UI'
+import { Button, EmptyState, ErrorBox, SearchInput, Select } from '../components/UI'
+import CardDetailFrame from '../components/CardDetailFrame'
+import CardLightbox from '../components/CardLightbox'
+import detail from '../components/CardComponents.module.css'
 import { ChevronLeftIcon, ExternalLinkIcon, FilterIcon, SearchIcon, WishlistsIcon } from '../icons'
 import { sb } from '../lib/supabase'
 import { addMissingToWishlist } from '../lib/setCompletion'
@@ -241,6 +244,7 @@ function WishlistAdder({ card }) {
 // ── Card detail ──────────────────────────────────────────────────────────────
 
 function SpoilerCardModal({ card, onClose }) {
+  const [zoomed, setZoomed] = useState(false)
   const [faceIndex, setFaceIndex] = useState(0)
   const images = faceImages(card)
   const hasFaceImages = images.length > 1
@@ -248,11 +252,16 @@ function SpoilerCardModal({ card, onClose }) {
   const faces = textFaces(card, faceIndex, hasFaceImages)
 
   return (
-    <Modal onClose={onClose} className={styles.detailModal} allowOverflow={false} autoHeight={false}>
-      <div className={styles.detailBody}>
-        <div className={styles.detailArt}>
+    <CardDetailFrame name={card.name} label="Set preview" image={image?.url}
+      artwork={card.image_uris?.art_crop} onClose={onClose}>
+      <div className={detail.detailHero}>
+        <div className={detail.detailArtCol}>
           {image
-            ? <img className={styles.detailImg} src={image.url} alt={card.name} />
+            ? (
+              <button type="button" className={detail.detailArtWrap} aria-label={`Enlarge ${card.name}`} onClick={() => setZoomed(true)}>
+                <img className={detail.detailCardImg} src={image.url} alt={card.name} />
+              </button>
+            )
             : <div className={styles.detailImgEmpty}>No image revealed yet</div>}
           {hasFaceImages && (
             <Button size="sm" variant="secondary" onClick={() => setFaceIndex(i => (i + 1) % images.length)}>
@@ -261,12 +270,8 @@ function SpoilerCardModal({ card, onClose }) {
           )}
         </div>
 
-        <div className={styles.detailInfo}>
-          <h2 className={styles.detailName}>{card.name}</h2>
-          {faces.map((face, i) => (
-            <CardFaceText key={face.name || i} face={face} showName={faces.length > 1 || face.name !== card.name} />
-          ))}
-
+        <div className={detail.detailSummary}>
+          <h2 className={detail.detailName}>{card.name}</h2>
           <dl className={styles.detailMeta}>
             <div>
               <dt className={styles.metaLabel}>Rarity</dt>
@@ -275,6 +280,11 @@ function SpoilerCardModal({ card, onClose }) {
             <div><dt className={styles.metaLabel}>Number</dt><dd>{card.collector_number}</dd></div>
             {card.artist && <div><dt className={styles.metaLabel}>Artist</dt><dd>{card.artist}</dd></div>}
           </dl>
+        </div>
+        <div className={detail.detailBody}>
+          {faces.map((face, i) => (
+            <CardFaceText key={face.name || i} face={face} showName={faces.length > 1 || face.name !== card.name} />
+          ))}
 
           {card.preview?.source && (
             <p className={styles.previewSource}>
@@ -295,10 +305,11 @@ function SpoilerCardModal({ card, onClose }) {
           )}
         </div>
       </div>
-    </Modal>
+      {zoomed && image && <CardLightbox image={image.url} name={card.name} onClose={() => setZoomed(false)} />}
+    </CardDetailFrame>
+
   )
 }
-
 // ── Card grid ────────────────────────────────────────────────────────────────
 
 function SpoilerCardTile({ card, onOpen, previewProps, priceSource }) {

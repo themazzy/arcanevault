@@ -1162,51 +1162,6 @@
   to { opacity: 1; transform: none; }
 }
 
-/* Touch: centered lightbox, tap anywhere to dismiss. */
-.previewLightbox {
-  position: fixed;
-  inset: 0;
-  z-index: 2000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
-  animation: afOverlayIn 0.18s ease-out;
-}
-
-/* Column: Close button bar above, card image below. Wrapper shrinks to the
-   (viewport-capped) image so the bar spans the card width. */
-.previewLightboxInner {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-  max-width: 100%;
-  max-height: 100%;
-}
-
-/* Close button sits above the card, right-aligned to its edge — never over art. */
-.previewLightboxBar {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.previewLightboxImg {
-  display: block;
-  /* Never exceed the device screen (leaving room for the 24px backdrop padding
-     and the Close bar above), keeping the card's aspect ratio via width/height auto. */
-  max-width: min(88vw, 460px);
-  max-height: 78vh;
-  width: auto;
-  height: auto;
-  border-radius: 14px;
-  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.8);
-  animation: afCardIn 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-
 /* Under-100 callout: the run stopped because candidate pools ran dry. */
 .afShortfall {
   display: flex;
@@ -1982,10 +1937,7 @@
   .sectionHead { min-height: 40px; }
   .tileActions { gap: 6px; }
   .themeChip { padding-top: 8px; padding-bottom: 8px; }
-  /* No hover on touch, so show the inline thumbnail bigger, and let the
-     tap-to-enlarge lightbox fill more of the screen. */
   .specThumb { width: 42px; height: 59px; }
-  .previewLightboxImg { max-width: 94vw; max-height: 82vh; }
 }
 
 /* ── Add a specific card (manual search) ─────────────────────────────────── */

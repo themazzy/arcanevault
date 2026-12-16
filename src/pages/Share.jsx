@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import PublicPageFooter from '../components/PublicPageFooter'
 import { sb } from '../lib/supabase'
 import { useAuth } from '../components/Auth'
+import { useSettings } from '../components/SettingsContext'
 import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
 import { CardGrid, CardDetail, FilterBar, applyFilterSort } from '../components/CardComponents'
 import { EmptyState, ProgressBar } from '../components/UI'
@@ -133,6 +134,7 @@ export default function SharePage() {
 
 
 function BinderView({ cards, sfMap, enriching, search, setSearch, sort, setSort, foil, setFoil, selected, setSelected }) {
+  const { price_source } = useSettings()
   const filtered = applyFilterSort(cards, sfMap, search, sort, foil)
   const selectedCard = selected ? cards.find(c => c.id === selected) : null
   const selectedSf = selectedCard ? sfMap[`${selectedCard.set_code}-${selectedCard.collector_number}`] : null
@@ -151,7 +153,7 @@ function BinderView({ cards, sfMap, enriching, search, setSearch, sort, setSort,
       <div className={styles.count}>{filtered.length} cards</div>
       <CardGrid cards={filtered} sfMap={sfMap} loading={enriching} onSelect={c => setSelected(c.id)} />
       {filtered.length === 0 && !enriching && <EmptyState>No cards found.</EmptyState>}
-      {selectedCard && <CardDetail {...detailNav} card={selectedCard} sfCard={selectedSf} readOnly onClose={() => setSelected(null)} />}
+      {selectedCard && <CardDetail {...detailNav} card={selectedCard} sfCard={selectedSf} priceSource={price_source} readOnly onClose={() => setSelected(null)} />}
     </>
   )
 }

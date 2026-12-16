@@ -151,7 +151,7 @@ function rowFolderMeta(card) {
   ) : null
 }
 
-function TextRow({ card, sfCard, selectMode, isSelected, onToggleSelect, onEnterSelectMode, onHover, onHoverEnd }) {
+function TextRow({ card, sfCard, onSelect, selectMode, isSelected, onToggleSelect, onEnterSelectMode, onHover, onHoverEnd }) {
   const totalQty = card._folder_qty ?? card.qty ?? 1
   const key = getDisplayKey(card)
   const img = getBrowserCardImage(card, sfCard)
@@ -165,29 +165,32 @@ function TextRow({ card, sfCard, selectMode, isSelected, onToggleSelect, onEnter
   const handleClick = () => {
     if (consumeFired()) return
     if (selectMode) onToggleSelect?.(key, totalQty)
+    else { onHoverEnd?.(); onSelect?.(card) }
   }
 
   return (
-    <div
-      className={`${styles.textRow}${isSelected ? ` ${styles.textRowSelected}` : ''}${selectMode ? ` ${styles.textRowSelectable}` : ''}`}
+    <button
+      type="button"
+      className={`${styles.textRow}${isSelected ? ` ${styles.textRowSelected}` : ''}`}
+      aria-pressed={selectMode ? isSelected : undefined}
       onClick={handleClick}
       onMouseEnter={CAN_HOVER && !lastInputWasTouch && !selectMode && img ? () => onHover?.(img) : undefined}
       onMouseLeave={e => { if (CAN_HOVER && !selectMode) onHoverEnd?.(); lpLeave?.(e) }}
       {...lpRest}
     >
       {selectMode && (
-        <div className={`${styles.textCheckbox}${isSelected ? ` ${styles.textCheckboxChecked}` : ''}`}>
+        <span className={`${styles.textCheckbox}${isSelected ? ` ${styles.textCheckboxChecked}` : ''}`}>
           {isSelected && <CheckIcon size={12} />}
-        </div>
+        </span>
       )}
       <span className={styles.textQty}>{totalQty}x</span>
       <span className={styles.textName}>{card.name}{card._folderName ? ` · ${card._folderName}` : ''}</span>
       {card.foil && <span className={styles.textFoil}>✦</span>}
-    </div>
+    </button>
   )
 }
 
-function TextView({ groups, groupOrder, sfMap, selectMode, selectedCards, onToggleSelect, onEnterSelectMode, hideHeaders, onHover, onHoverEnd, collapsedGroups, onToggleGroup }) {
+function TextView({ groups, groupOrder, sfMap, onSelect, selectMode, selectedCards, onToggleSelect, onEnterSelectMode, hideHeaders, onHover, onHoverEnd, collapsedGroups, onToggleGroup }) {
   return (
     <div className={styles.textView}>
       {groupOrder.filter(group => groups[group]?.length).map(group => {
@@ -203,29 +206,26 @@ function TextView({ groups, groupOrder, sfMap, selectMode, selectedCards, onTogg
                 <span className={styles.textGroupCount}>{total}</span>
               </button>
             )}
-            {!isCollapsed && cards
-              .slice()
-              .sort((a, b) => a.name.localeCompare(b.name))
-              .map(card => (
-                <TextRow
-                  key={getDisplayKey(card)}
-                  card={card}
-                  sfCard={sfMap[getScryfallKey(card)]}
-                  selectMode={selectMode}
-                  isSelected={selectedCards?.has(getDisplayKey(card))}
-                  onToggleSelect={onToggleSelect}
-                  onEnterSelectMode={onEnterSelectMode}
-                  onHover={onHover}
-                  onHoverEnd={onHoverEnd}
-                />
-              ))}
+            {!isCollapsed && cards.map(card => (
+              <TextRow
+                key={getDisplayKey(card)}
+                card={card}
+                sfCard={sfMap[getScryfallKey(card)]}
+                onSelect={onSelect}
+                selectMode={selectMode}
+                isSelected={selectedCards?.has(getDisplayKey(card))}
+                onToggleSelect={onToggleSelect}
+                onEnterSelectMode={onEnterSelectMode}
+                onHover={onHover}
+                onHoverEnd={onHoverEnd}
+              />
+            ))}
           </div>
         )
       })}
     </div>
   )
 }
-
 function TableRow({ card, sf, priceSource, isSelected, selectMode, onClick, onEnterSelectMode, onToggleSelect, onAdjustQty, splitState, onHover, onHoverEnd, visibleCols }) {
   const totalQty = card._folder_qty ?? card.qty ?? 1
   const key = getDisplayKey(card)
@@ -995,7 +995,6 @@ export function CardBrowserViewControls({
               <button
                 type="button"
                 key={option.id}
-                className={`${styles.groupByBtn} ${groupBy === option.id ? styles.groupByActive : ''}`}
                 onClick={() => setGroupBy(option.id)}
                 aria-pressed={groupBy === option.id}
               >
@@ -1008,7 +1007,6 @@ export function CardBrowserViewControls({
               <button
                 type="button"
                 key={mode.id}
-                className={`${styles.viewBtn} ${viewMode === mode.id ? styles.viewActive : ''}`}
                 onClick={() => setViewMode(mode.id)}
                 title={mode.label}
                 aria-label={`${mode.label} view`}
@@ -1032,7 +1030,7 @@ export function CardBrowserViewControls({
           ) : (
             onAddCards && (
               <Button variant="purple" size="sm" onClick={onAddCards} title="Add cards" aria-label="Add cards">
-                <AddIcon size={14} /> <span>Add Cards</span>
+                <AddIcon size={14} /> <span>Add</span>
               </Button>
             )
           )}
@@ -1057,6 +1055,11 @@ export function CardBrowserViewControls({
               <FilterIcon size={14} /> <span>Filters</span>
             </Button>
           )}
+          {onToggleSelectMode && !selectMode && (
+            <Button variant="ghost" size="sm" onClick={onToggleSelectMode} aria-label="Select cards">
+              <CheckIcon size={14} /> <span>Select</span>
+            </Button>
+          )}
           <DropdownMenu
             title="View & Actions"
             portal
@@ -1066,11 +1069,6 @@ export function CardBrowserViewControls({
           >
             {({ close }) => (
               <div className={uiStyles.responsiveMenuList}>
-                {onToggleSelectMode && !selectMode && (
-                  <button className={uiStyles.responsiveMenuAction} onClick={() => { onToggleSelectMode(); close() }}>
-                    <span><CheckIcon size={14} /> Select cards</span>
-                  </button>
-                )}
                 {onImport && (
                   <button className={uiStyles.responsiveMenuAction} onClick={() => { onImport(); close() }}>
                     <span><ImportIcon size={14} /> Import</span>
@@ -1139,10 +1137,18 @@ export function CardBrowserContent({
   onVisibleOrder,
 }) {
   const effectiveViewMode = viewMode === 'list' ? 'table' : viewMode
-  const { groups, groupOrder: resolvedGroupOrder } = useMemo(
-    () => buildGroups(cards, sfMap, groupBy, groupResolver, groupOrder),
-    [cards, groupBy, groupOrder, groupResolver, sfMap]
-  )
+  const alphabetical = effectiveViewMode === 'text' && !renderGroups
+  const { groups, groupOrder: resolvedGroupOrder } = useMemo(() => {
+    const result = buildGroups(cards, sfMap, groupBy, groupResolver, groupOrder)
+    // Text rows are alphabetical. Use that same order for detail navigation
+    // without reordering the source list used by grid and table.
+    if (alphabetical) {
+      for (const [group, rows] of Object.entries(result.groups)) {
+        result.groups[group] = [...rows].sort((a, b) => a.name.localeCompare(b.name))
+      }
+    }
+    return result
+  }, [cards, groupBy, groupOrder, groupResolver, sfMap, alphabetical])
   const [collapsedGroups, setCollapsedGroups] = useState(new Set())
 
   // Report the on-screen card order so the detail modal's Prev/Next follows the
@@ -1199,6 +1205,7 @@ export function CardBrowserContent({
         groups={groups}
         groupOrder={resolvedGroupOrder}
         sfMap={sfMap}
+        onSelect={onSelect}
         selectMode={selectMode}
         selectedCards={selectedCards}
         onToggleSelect={onToggleSelect}

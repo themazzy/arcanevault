@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckIcon, DiceIcon } from '../../icons'
 import { Button, SearchInput } from '../UI'
+import { PreviewDetails } from '../CardPreview'
 import { getLocalCards, getLocalCardPrints } from '../../lib/db'
 import { getInstantCache, getScryfallKey, getImageUri } from '../../lib/scryfall'
 import {
@@ -91,6 +92,7 @@ function OracleText({ text }) {
 // image / oracle text, we fetch the full card by id so the preview is complete.
 function CommanderPreview({ sf }) {
   const [full, setFull] = useState(sf)
+  const [detailsOpen, setDetailsOpen] = useState(false)
   useEffect(() => {
     setFull(sf)
     const needsFetch = sf?.id && (!getImageUri(sf, 'normal') || (!sf.oracle_text && !sf.card_faces?.length))
@@ -129,7 +131,14 @@ function CommanderPreview({ sf }) {
         {oracle
           ? <OracleText text={oracle} />
           : <div className={styles.previewOracleEmpty}>Rules text loads when its card data is cached.</div>}
+        <Button type="button" size="sm" variant="secondary" onClick={() => setDetailsOpen(true)}>
+          Card details
+        </Button>
       </div>
+      {detailsOpen && (
+        <PreviewDetails card={{ ...card, scryfall_id: card.id, set_code: card.set, language: card.lang }}
+          onClose={() => setDetailsOpen(false)} />
+      )}
     </div>
   )
 }

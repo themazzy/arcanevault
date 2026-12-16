@@ -36,7 +36,7 @@ import { fetchTrendingDeckRows } from '../lib/trendingDecks'
 import MoversPanel from '../components/MoversPanel'
 import { sanitizeHtml } from '../lib/sanitizeHtml'
 import {
-  CloseIcon, CheckIcon, WarningIcon, BannedIcon, ChevronDownIcon, ChevronUpIcon,
+  ChevronDownIcon, ChevronUpIcon,
   ChevronRightIcon, SearchIcon, FilterIcon,
   BinderIcon, BuilderIcon, CollectionIcon, DeckIcon, ScannerIcon, StarIcon,
 } from '../icons'
@@ -179,11 +179,6 @@ async function fetchSearchResults(q, nextPageUrl = null, sort = 'name') {
   const url = nextPageUrl || `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&order=${order}&dir=${dir}&unique=cards`
   return fetchLookupPage(url)
 }
-async function fetchRulings(card) {
-  const url = card.rulings_uri || `https://api.scryfall.com/cards/${card.set}/${card.collector_number}/rulings`
-  const data = await sfGet(url)
-  return data?.data || []
-}
 // Verified working feeds (2026-03-18):
 //   MTGGoldfish → Atom format  (entries, link[href] attribute)
 //   EDHREC      → RSS 2.0      (items, link text content)
@@ -300,237 +295,48 @@ async function fetchMTGNews() {
   return articles
 }
 
-// ── Mana symbol renderer ──────────────────────────────────────────────────────
-function ManaSymbol({ sym, size = 18 }) {
-  const key = sym.replace(/\//g, '').toUpperCase()
-  return (
-    <img src={`https://svgs.scryfall.io/card-symbols/${key}.svg`} alt={`{${sym}}`}
-      style={{ width: size, height: size, verticalAlign: 'middle', display: 'inline-block', flexShrink: 0 }} />
-  )
-}
-function ManaCost({ cost, size = 18 }) {
-  if (!cost) return null
-  const syms = [...cost.matchAll(/\{([^}]+)\}/g)].map(m => m[1])
-  return <span className={styles.manaCostRow}>{syms.map((s, i) => <ManaSymbol key={i} sym={s} size={size} />)}</span>
-}
-function renderWithSymbols(text, symSize = 16) {
-  if (!text) return null
-  return text.split(/(\{[^}]+\})/g).map((part, i) => {
-    const m = part.match(/^\{([^}]+)\}$/)
-    if (m) {
-      const key = m[1].replace(/\//g, '').toUpperCase()
-      return <img key={i} src={`https://svgs.scryfall.io/card-symbols/${key}.svg`} alt={part}
-        style={{ width: symSize, height: symSize, verticalAlign: 'middle', display: 'inline-block', margin: '0 1px' }} />
-    }
-    return part
-  })
-}
-function OracleText({ text }) {
-  if (!text) return <p className={styles.oracleEmpty}>No oracle text.</p>
-  return (
-    <>
-      {text.split('\n').map((line, i) => (
-        <p key={i} className={styles.oracleLine}>{renderWithSymbols(line)}</p>
-      ))}
-    </>
-  )
-}
 function getCardImage(card, size = 'normal', face = 0) {
   if (!card) return null
   if (card.card_faces?.[face]?.image_uris) return card.card_faces[face].image_uris[size] || card.card_faces[face].image_uris.normal
   return card.image_uris?.[size] || card.image_uris?.normal || null
 }
-function rarityColor(r) {
-  return r === 'mythic' ? '#e8942a' : r === 'rare' ? '#c0a060' : r === 'uncommon' ? '#9ab4cc' : 'var(--text-faint)'
-}
-
-// ── Card Detail View ──────────────────────────────────────────────────────────
-function CardView({ card: initialCard, onClose, badge }) {
-  const [card, setCard]   = useState(initialCard)
-  const [tab, setTab]     = useState('rules')
-  const [face, setFace]   = useState(0)
-  const [rulings, setRulings]   = useState(null)
+// Searching by name keeps its print browser, but shares the same read-only
+// detail view as grid results. Changing this selection never edits owned cards.
+function CardView({ card: initialCard, onClose, priceSource }) {
+  const [card, setCard] = useState(initialCard)
   const [printings, setPrintings] = useState([])
 
-  // Reset when the initial card changes (new search result)
-  useEffect(() => { setCard(initialCard); setTab('rules'); setFace(0); setRulings(null); setPrintings([]) }, [initialCard.id])
-
-  // Fetch all printings for this card
   useEffect(() => {
     let cancelled = false
     fetchPrintings(initialCard.name).then(list => { if (!cancelled) setPrintings(list) })
     return () => { cancelled = true }
   }, [initialCard.name])
 
-  useEffect(() => {
-    if (tab === 'rulings' && rulings === null) fetchRulings(card).then(setRulings)
-  }, [tab, card, rulings])
-
-  const hasFaces    = card.card_faces?.length > 1
-  const img         = getCardImage(card, 'normal', face)
-  const displayFace = hasFaces ? (card.card_faces[face] || card) : card
-  const oracle      = displayFace.oracle_text || card.oracle_text || ''
-  const flavor      = displayFace.flavor_text  || card.flavor_text  || ''
-  const typeLine    = displayFace.type_line    || card.type_line    || ''
-  const manaCost    = displayFace.mana_cost    || card.mana_cost    || ''
-  const power       = displayFace.power        ?? card.power
-  const toughness   = displayFace.toughness    ?? card.toughness
-  const loyalty     = displayFace.loyalty      ?? card.loyalty
-  const prices      = card.prices || {}
-
   return (
-    <div className={styles.cardView}>
-      {onClose && <button className={styles.cvClose} onClick={onClose}><CloseIcon size={14} /></button>}
-      {badge && <div className={styles.cvBadge}>{badge}</div>}
-      <div className={styles.cvLayout}>
-        <div className={styles.cvArtCol}>
-          <div className={styles.cvArtWrap}>
-            {img
-              ? <img src={img} alt={card.name} className={styles.cvImg} />
-              : <div className={styles.cvImgPlaceholder}>{card.name}</div>}
-          </div>
-          {hasFaces && <button className={styles.cvFlipBtn} onClick={() => setFace(f => 1 - f)}>Flip</button>}
-          <div className={styles.cvArtCaption}>
-            <span style={{ color: rarityColor(card.rarity) }}>
-              {card.rarity ? card.rarity.charAt(0).toUpperCase() + card.rarity.slice(1) : ''}
-            </span>
-            <span>{card.set_name}</span>
-            <span style={{ color: 'var(--text-faint)' }}>#{card.collector_number}</span>
-          </div>
-          {/* Printings strip */}
-          {printings.length > 1 && (
-            <div className={styles.printingsLabel}>
-              {printings.length} printings
-            </div>
-          )}
-          {printings.length > 1 && (
-            <div className={styles.printingsStrip}>
-              {printings.map(p => {
-                const thumb = getCardImage(p, 'small')
-                const active = p.id === card.id
-                return (
-                  <button key={p.id}
-                    className={`${styles.printingThumb} ${active ? styles.printingThumbActive : ''}`}
-                    onClick={() => { setCard(p); setFace(0); setRulings(null) }}
-                    title={`${p.set_name} #${p.collector_number}`}>
-                    {thumb
-                      ? <img src={thumb} alt={p.set_name} />
-                      : <span>{p.set?.toUpperCase()}</span>}
-                  </button>
-                )
-              })}
-            </div>
-          )}
-        </div>
-        <div className={styles.cvBody}>
-          <div className={styles.cvHeader}>
-            <div className={styles.cvName}>{displayFace.name || card.name}</div>
-            <ManaCost cost={manaCost} size={18} />
-          </div>
-          <div className={styles.cvType}>{typeLine}</div>
-          {(power != null || loyalty != null) && (
-            <div className={styles.cvStats}>
-              {power   != null && <span className={styles.cvStatBadge}>{power}/{toughness}</span>}
-              {loyalty != null && <span className={styles.cvStatBadge}>{loyalty}</span>}
-            </div>
-          )}
-          <div className={styles.tabBar}>
-            {['rules', 'prices', 'legality', 'rulings'].map(t => (
-              <button key={t} className={`${styles.tabBtn} ${tab === t ? styles.tabActive : ''}`} onClick={() => setTab(t)}>
-                {t.charAt(0).toUpperCase() + t.slice(1)}
+    <CardDetail
+      card={{ name: card.name, scryfall_id: card.id, set_code: card.set, collector_number: card.collector_number,
+        qty: 1, foil: false, language: card.lang || 'en' }}
+      sfCard={card}
+      priceSource={priceSource}
+      readOnly
+      onClose={onClose}
+      actions={printings.length > 1 && (
+        <div className={styles.printingsStrip} role="group" aria-label="View a printing">
+          {printings.map(p => {
+            const thumb = getCardImage(p, 'small')
+            const label = `${p.set_name} #${p.collector_number}`
+            return (
+              <button key={p.id} type="button" className={styles.printingThumb}
+                aria-label={label} title={label} aria-pressed={p.id === card.id} onClick={() => setCard(p)}>
+                {thumb ? <img src={thumb} loading="lazy" alt="" /> : <span>{p.set?.toUpperCase()}</span>}
               </button>
-            ))}
-          </div>
-          {tab === 'rules' && (
-            <div className={`${styles.tabContent} ${uiStyles.tabSwap}`}>
-              <div className={styles.oracleBox}><OracleText text={oracle} /></div>
-              {flavor && <div className={styles.flavorText}>{renderWithSymbols(flavor)}</div>}
-              {card.artist && <div className={styles.artistLine}>Illustrated by <em>{card.artist}</em></div>}
-              <a href={card.scryfall_uri} target="_blank" rel="noopener noreferrer" className={styles.scryfallLink}>
-                View on Scryfall ↗
-              </a>
-            </div>
-          )}
-          {tab === 'prices' && (
-            <div className={`${styles.tabContent} ${uiStyles.tabSwap}`}>
-              <div className={styles.pricesGrid}>
-                {[
-                  { label: 'EUR (Non-foil)', val: prices.eur },
-                  { label: 'EUR (Foil)',     val: prices.eur_foil },
-                  { label: 'USD (Non-foil)', val: prices.usd },
-                  { label: 'USD (Foil)',     val: prices.usd_foil },
-                  { label: 'USD (Etched)',   val: prices.usd_etched },
-                  { label: 'MTGO (tix)',     val: prices.tix, tix: true },
-                ].filter(p => p.val && parseFloat(p.val) > 0).map(p => (
-                  <div key={p.label} className={styles.priceBlock}>
-                    <div className={styles.priceLabel}>{p.label}</div>
-                    <div className={styles.priceVal} style={{ color: p.tix ? 'var(--text-dim)' : 'var(--green)' }}>
-                      {p.tix ? `${parseFloat(p.val).toFixed(2)} tix` : p.label.includes('EUR') ? `€${parseFloat(p.val).toFixed(2)}` : `$${parseFloat(p.val).toFixed(2)}`}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {card.purchase_uris?.tcgplayer && (
-                <a href={card.purchase_uris.tcgplayer} target="_blank" rel="noopener noreferrer" className={styles.scryfallLink} style={{ marginTop: 12 }}>Buy on TCGPlayer ↗</a>
-              )}
-              {card.purchase_uris?.cardmarket && (
-                <a href={card.purchase_uris.cardmarket} target="_blank" rel="noopener noreferrer" className={styles.scryfallLink} style={{ marginTop: 8 }}>Buy on Cardmarket ↗</a>
-              )}
-            </div>
-          )}
-          {tab === 'legality' && (
-            <div className={`${styles.tabContent} ${uiStyles.tabSwap}`}>
-              <div className={styles.legalGrid}>
-                {[
-                  ['standard','Standard'],['pioneer','Pioneer'],['explorer','Explorer'],
-                  ['modern','Modern'],['legacy','Legacy'],['vintage','Vintage'],
-                  ['commander','Commander'],['oathbreaker','Oathbreaker'],
-                  ['pauper','Pauper'],['penny','Penny Dreadful'],['historic','Historic'],
-                  ['alchemy','Alchemy'],
-                ].map(([fmt, label]) => {
-                  const status = card.legalities?.[fmt]
-                  if (!status || status === 'not_legal') return null
-                  const color = status === 'legal' ? '#4a9a5a' : status === 'restricted' ? '#c9a84c' : '#7a4a4a'
-                  const bg    = status === 'legal' ? 'rgba(74,154,90,0.1)' : status === 'restricted' ? 'rgba(201,168,76,0.1)' : 'rgba(200,80,80,0.08)'
-                  return (
-                    <div key={fmt} className={styles.legalRow} style={{ background: bg, borderColor: color + '55' }}>
-                      <span>{label}</span>
-                      <span style={{ color, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        {status === 'legal'
-                          ? <><CheckIcon size={12} /> Legal</>
-                          : status === 'restricted'
-                            ? <><WarningIcon size={12} /> Restricted</>
-                            : <><BannedIcon size={12} /> Banned</>}
-                      </span>
-                    </div>
-                  )
-                }).filter(Boolean)}
-              </div>
-            </div>
-          )}
-          {tab === 'rulings' && (
-            <div className={`${styles.tabContent} ${uiStyles.tabSwap}`}>
-              {rulings === null
-                ? <p className={styles.oracleEmpty}>Loading rulings…</p>
-                : rulings.length === 0
-                  ? <p className={styles.oracleEmpty}>No rulings on record.</p>
-                  : <div className={styles.rulingsList}>
-                      {rulings.map((r, i) => (
-                        <div key={i} className={styles.rulingItem}>
-                          <span className={styles.rulingDate}>{r.published_at}</span>
-                          <span className={styles.rulingText}>{r.comment}</span>
-                        </div>
-                      ))}
-                    </div>
-              }
-            </div>
-          )}
+            )
+          })}
         </div>
-      </div>
-    </div>
+      )}
+    />
   )
 }
-
 // ── Search Results Grid ───────────────────────────────────────────────────────
 const GRID_SIZE_KEY = 'av_lookup_grid_size'
 const GRID_SIZES = [
@@ -898,7 +704,7 @@ function CardLookupSection() {
       </div>
       {loading && <div className={styles.loadingMsg}>Searching Scryfall…</div>}
       {!loading && mode === 'card' && card && (
-        <CardView card={card} onClose={() => { setCard(null); setMode('idle') }} />
+        <CardView key={card.id} card={card} priceSource={price_source} onClose={() => { setCard(null); setMode('idle') }} />
       )}
       {!loading && mode === 'results' && searchError && (
         <div className={styles.searchErrorMsg} role="alert">{searchError}</div>

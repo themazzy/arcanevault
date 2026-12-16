@@ -223,14 +223,6 @@
 .totals span:first-child { color: var(--ink); }
 .totals span:nth-child(2) { font-weight: 500; color: var(--muted); }
 .footerButtons { gap: 8px; margin-left: auto; }
-.lightbox.lightbox {
-  width: min(420px, 100%, 62dvh);
-  padding: 0;
-  background: none;
-  border: none;
-}
-.lightbox button { display: block; padding: 0; background: transparent; border: none; width: 100%; cursor: zoom-out; }
-.lightbox img { width: 100%; display: block; border-radius: 4.5%; }
 @media (max-width: 720px) {
   .panel { max-height: calc(100dvh - 40px); }
   .header { padding-block: 12px; }

@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CardDetail } from './CardComponents'
+import CardPreview from './CardPreview'
+import { CardBrowserContent } from './CardBrowserViews'
 
 vi.mock('../lib/supabase', () => ({
   sb: { from: () => ({ update: () => ({ eq: async () => ({ error: null }) }) }) },
@@ -123,6 +125,91 @@ describe('CardDetail', () => {
     )
     expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Save Changes' })).toBeTruthy()
+  })
+
+  it('keeps unsaved quantity edits when reading the Rules tab', async () => {
+    render(<Detail card={CARD} readOnly={false} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Increase quantity' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Rules' }))
+    expect(screen.getByText(SF_CARD.oracle_text)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Save Changes' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('Quantity').value).toBe('2')
+  })
+
+  it('turns the art, rules and stats together for a physical back face', async () => {
+    const card_faces = [
+      { name: 'Day', oracle_text: 'Daybound', power: '1', toughness: '2', image_uris: { large: '/day.jpg', art_crop: '/sun.jpg' } },
+      { name: 'Night', oracle_text: 'Nightbound', power: '4', toughness: '5', image_uris: { large: '/night.jpg', art_crop: '/moon.jpg' } },
+    ]
+    render(<Detail card={CARD} sfCard={{ card_faces }} />)
+    expect(screen.getByText('Daybound')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Oracle text' })).toBeTruthy()
+    expect(document.querySelector('img[src="/sun.jpg"]')).toBeTruthy()
+    expect(screen.queryByText('Nightbound')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Flip Face' }))
+    expect(await screen.findByText('Nightbound')).toBeTruthy()
+    expect(document.querySelector('img[src="/moon.jpg"]')).toBeTruthy()
+    expect(document.querySelector('img[src="/sun.jpg"]')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Night' })).toBeTruthy()
+    expect(screen.getByText('4/5')).toBeTruthy()
+    expect(screen.queryByText('1/2')).toBeNull()
+  })
+
+  it('shows both halves of a single-image split card together', () => {
+    const card_faces = [{ name: 'Part A', oracle_text: 'Draw a card.' }, { name: 'Part B', oracle_text: 'Discard a card.' }]
+    render(<Detail card={CARD} sfCard={{ ...SF_CARD, card_faces }} />)
+    expect(screen.getByText('Draw a card.')).toBeTruthy()
+    expect(screen.getByText('Discard a card.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Flip Face' })).toBeNull()
+  })
+
+  it('keeps the active card when the zoomed image is dismissed', async () => {
+    const onClose = vi.fn()
+    const onNavigate = vi.fn()
+    render(<Detail card={CARD} sfCard={{ ...SF_CARD, image_uris: { large: '/card.jpg' } }}
+      onClose={onClose} onNavigate={onNavigate} navIndex={0} navTotal={2} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Enlarge ' + CARD.name }))
+    expect(screen.getByRole('button', { name: 'Close preview' })).toBeTruthy()
+    await userEvent.keyboard('{ArrowRight}{Escape}')
+    expect(onNavigate).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+  })
+
+  it('only loads full details on demand and returns to the standalone preview on Escape', async () => {
+    const onClose = vi.fn()
+    const id = 'aabbccdd-1111-2222-3333-aabbccddeeff'
+    const image = `https://cards.scryfall.io/normal/front/a/a/${id}.jpg`
+    render(<MemoryRouter><CardPreview card={{ name: 'Sol Ring', image }} onClose={onClose} /></MemoryRouter>)
+    expect(fetch).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Card details' }))
+    expect(fetch).toHaveBeenCalledWith(`https://api.scryfall.com/cards/${id}`)
+    expect(screen.getByRole('button', { name: 'Legality' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('button', { name: 'Card details' })).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('browses text rows in visible order and keeps bulk selection separate', async () => {
+    const cards = [{ ...CARD, id: 'b', name: 'Bolt' }, { ...CARD, id: 'a', name: 'Arc', _folder_qty: 2 }]
+    const props = {
+      cards, sfMap: {}, viewMode: 'text', groupBy: 'none',
+      onVisibleOrder: vi.fn(), onSelect: vi.fn(), onToggleSelect: vi.fn(),
+    }
+    const { rerender } = render(<CardBrowserContent {...props} />)
+    expect(props.onVisibleOrder).toHaveBeenCalledWith(['a', 'b'])
+    expect(cards[0].id).toBe('b')
+    screen.getByRole('button', { name: /Arc/ }).focus()
+    await userEvent.keyboard('{Enter}')
+    expect(props.onSelect).toHaveBeenCalledWith(cards[1])
+    rerender(<CardBrowserContent {...props} selectMode />)
+    await userEvent.click(screen.getByRole('button', { name: /Arc/ }))
+    expect(props.onToggleSelect).toHaveBeenCalledWith('a', 2)
+    expect(props.onSelect).toHaveBeenCalledOnce()
   })
 
   describe('prev/next stepper', () => {

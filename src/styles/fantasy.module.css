@@ -1,0 +1,94 @@
+/* The editor and card reader share the deck page's metalwork, tinted by
+   the active theme. Portaled dialogs get their own surface. */
+.surface {
+  --gilt: color-mix(in srgb, var(--gold) 72%, var(--text));
+  --gilt-edge: color-mix(in srgb, var(--gold) 23%, var(--s-border));
+  --gilt-wash: color-mix(in srgb, var(--gold) 9%, transparent);
+  --inlay: color-mix(in srgb, var(--bg2) 96%, var(--text));
+  --inlay-edge: color-mix(in srgb, var(--text) 14%, var(--bg2));
+  --action-fill: var(--gold);
+  --action-hover: color-mix(in srgb, var(--gold) 76%, var(--text));
+}
+
+.orrery {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--gold);
+  mask: url('../pages/deck-orrery.svg') no-repeat -110px center / 420px;
+  opacity: .21;
+}
+
+.rule {
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gilt) 50%, transparent);
+}
+.rule::before, .rule::after {
+  content: '';
+  position: absolute;
+  color: var(--gilt);
+}
+.rule::before {
+  width: min(164px, 50%);
+  height: 16px;
+  background: currentColor;
+  clip-path: polygon(0 50%, 40% 42%, 48% 36%, 50% 0, 52% 36%, 60% 42%, 100% 50%, 60% 58%, 52% 64%, 50% 100%, 48% 64%, 40% 58%);
+}
+.rule::after {
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  border: 1px solid currentColor;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--gold) 36%, transparent);
+}
+
+.action {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 39px;
+  padding: 8px 14px;
+  border: 1px solid var(--inlay-edge);
+  border-radius: 6px;
+  background: var(--inlay);
+  color: var(--text);
+  font: 550 .82rem/1.3 var(--font-sans);
+  letter-spacing: normal;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color .16s, color .16s, border-color .16s;
+}
+.action > svg { flex: none; color: var(--gilt); }
+.action:enabled:hover { background-color: var(--bg3); border-color: var(--gold); }
+.action:focus-visible { outline: 2px solid var(--gilt); outline-offset: 2px; }
+.action:disabled { opacity: .55; cursor: not-allowed; }
+.primary {
+  composes: action;
+  background: var(--action-fill);
+  border-color: transparent;
+  color: var(--bg);
+  font-weight: 650;
+}
+.primary > svg { color: inherit; }
+.primary:enabled:hover { background: var(--action-hover); border-color: transparent; }
+
+@media (max-width: 900px), (pointer: coarse) {
+  .action { min-height: 44px; }
+}
+[data-high-contrast="true"] .surface {
+  --inlay-edge: var(--text-dim);
+  --gilt-edge: var(--gold);
+  --action-fill: var(--text);
+  --action-hover: var(--text);
+}
+[data-high-contrast="true"] .orrery { display: none; }
+@media (forced-colors: active) {
+  .orrery, .rule { display: none; }
+  .action { border-color: ButtonText; }
+}

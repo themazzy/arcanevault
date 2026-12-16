@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Modal, ConfirmModal, Button, ProgressBar, DropdownMenu, DropdownTrigger, useModalKeys } from '../UI'
 import uiStyles from '../UI.module.css'
-import { CheckIcon, DeleteIcon, WarningIcon, ChevronDownIcon, LightningIcon, ExternalLinkIcon, CloseIcon } from '../../icons'
+import { CheckIcon, DeleteIcon, WarningIcon, ChevronDownIcon, LightningIcon, ExternalLinkIcon } from '../../icons'
 import { useCardSearch } from '../../hooks/useCardSearch'
 import { getLocalCards, getLocalCardPrints, getLocalFolders, getAllLocalFolderCards, getDeckAllocations } from '../../lib/db'
 import { pruneSkippedBinders, readSkippedBinders, writeSkippedBinders } from '../../lib/assistantBinders'
 import { refreshLocalCollection } from '../../lib/collectionFetchers'
 import { getInstantCache, getScryfallKey, getPrice, formatPrice } from '../../lib/scryfall'
 import CardImg from '../CardImg'
+import CardPreview from '../CardPreview'
 import { useCombosFetch } from '../../hooks/useCombosFetch'
 import { useSettings } from '../SettingsContext'
 import { fetchEdhrecCommander, fetchRecommendationMetadataByNames, fetchRecommendationMetadataCached, fetchCardsByScryfallIds, fetchRecommenderRecs, getCardImageUri } from '../../lib/deckBuilderApi'
@@ -388,12 +389,6 @@ function curveLabel(b) { return b === 6 ? '6+' : String(b) }
 // a % of the flex track — a percentage height inside a flex:1 wrapper collapses
 // to nothing in some engines, which left the bars invisible.
 const CURVE_BAR_MAX_PX = 96
-
-// Painted width of the touch lightbox, so CardImg can pick the tier it needs.
-// Keep in sync with `.previewLightboxImg`'s max-width in the stylesheet. The
-// hover preview's equivalent (HOVER_PREVIEW_W) lives in useCardPreview.js
-// alongside the geometry that uses it.
-const LIGHTBOX_PREVIEW_W = 460
 
 // NOTE: this is `.grid`'s minmax MINIMUM, not the painted width — an auto-fill
 // 1fr track stretches, and it was measured at 224px on a wide panel. Every tier
@@ -4591,7 +4586,10 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         // overrides an inline transform for its whole duration — sharing one
         // node flashed the card at the top-left corner for 120ms before it
         // snapped to the cursor.
-        const node = hoverCapable ? (
+        if (!hoverCapable) {
+          return <CardPreview card={{ name: preview.name, image: img, scryfall_id: preview.scryfall_id }} onClose={clearPreview} />
+        }
+        const node = (
           <div className={styles.hoverPreviewAnchor} {...anchorProps(cmpImg ? 2 : 1)}>
             <div className={`${styles.hoverPreview}${cmpImg ? ' ' + styles.hoverPreviewPair : ''}`}>
               {cmpImg ? (
@@ -4608,21 +4606,6 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
               ) : (
                 <CardImg url={img} width={HOVER_PREVIEW_W} alt={preview.name} className={styles.hoverPreviewImg} />
               )}
-            </div>
-          </div>
-        ) : (
-          <div className={styles.previewLightbox} onClick={clearPreview} role="dialog" aria-modal="true" aria-label={`${preview.name} enlarged`}>
-            {/* Stop taps on the card itself from closing — only the backdrop and
-                the Close button dismiss it. The Close button sits above the card
-                (never over the art); the image is capped to the viewport so a tall
-                card never overflows the screen. */}
-            <div className={styles.previewLightboxInner} onClick={e => e.stopPropagation()}>
-              <div className={styles.previewLightboxBar}>
-                <Button variant="secondary" size="sm" onClick={clearPreview} aria-label="Close preview">
-                  <CloseIcon size={14} /> Close
-                </Button>
-              </div>
-              <CardImg url={img} width={LIGHTBOX_PREVIEW_W} alt={preview.name} className={styles.previewLightboxImg} />
             </div>
           </div>
         )

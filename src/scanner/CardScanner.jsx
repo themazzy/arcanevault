@@ -29,6 +29,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { CheckIcon, CloseIcon } from '../icons'
+import CardPreview from '../components/CardPreview'
 import { Capacitor } from '@capacitor/core'
 import { CameraPreview } from '@capacitor-community/camera-preview'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
@@ -746,7 +747,7 @@ export default function CardScanner({ onMatch, onClose }) {
   const setPickerClosing = setPickerTgl.closing
 
   // ── Image preview (tap a basket thumbnail to view it full-size) ────────────
-  const [previewImage, setPreviewImage] = useState(null)   // { uri, name } | null
+  const [previewImage, setPreviewImage] = useState(null)
 
   // ── Printing picker ────────────────────────────────────────────────────────
   const [printingPickerFor, setPrintingPickerFor]         = useState(null)   // uid
@@ -2634,7 +2635,7 @@ export default function CardScanner({ onMatch, onClose }) {
                       <button
                         type="button"
                         className={styles.historyItemImgBtn}
-                        onClick={() => setPreviewImage({ uri: card.imageUri, name: card.name })}
+                        onClick={() => setPreviewImage({ image: card.imageUri, name: card.name, scryfall_id: card.id })}
                         title="View card image"
                         aria-label="View card image"
                       >
@@ -2743,20 +2744,7 @@ export default function CardScanner({ onMatch, onClose }) {
       )}
 
       {/* Full-size image preview — tap a basket thumbnail to open */}
-      {previewImage && (
-        <div className={styles.imagePreviewOverlay} onClick={() => setPreviewImage(null)}>
-          <button className={styles.imagePreviewClose} onClick={() => setPreviewImage(null)} aria-label="Close">
-            <CloseIcon size={15} />
-          </button>
-          <img
-            src={previewImage.uri}
-            alt={previewImage.name}
-            className={styles.imagePreviewImg}
-            onClick={e => e.stopPropagation()}
-          />
-        </div>
-      )}
-
+      {previewImage && <CardPreview card={previewImage} onClose={() => setPreviewImage(null)} />}
       {/* Printing picker overlay */}
       {(printingPickerFor || printingPickerClosing) && (
         <div className={`${styles.overlayPanel}${printingPickerClosing ? ` ${styles.overlayPanelClosing}` : ''}`}>

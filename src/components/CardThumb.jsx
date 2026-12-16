@@ -1,4 +1,5 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback } from 'react'
+import CardPreview from './CardPreview'
 import { createPortal } from 'react-dom'
 import { scryfallImageUrlFromId, pickImageTier } from '../lib/scryfall'
 import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio'
@@ -65,17 +66,6 @@ export default function CardThumb({ scryfallId, name, size = 40, variant = 'art'
     setOpen(true)
   }, [full])
 
-  // Escape closes the preview — and is captured so it doesn't also close the
-  // parent modal's focus-trap.
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) }
-    }
-    document.addEventListener('keydown', onKey, true)
-    return () => document.removeEventListener('keydown', onKey, true)
-  }, [open])
-
   if (!thumb || broken) {
     return <span className={styles.placeholder} style={boxStyle} aria-hidden="true" />
   }
@@ -105,12 +95,7 @@ export default function CardThumb({ scryfallId, name, size = 40, variant = 'art'
         document.body,
       )}
 
-      {open && full && createPortal(
-        <div className={styles.overlay} onClick={() => setOpen(false)} role="dialog" aria-modal="true" aria-label={name || 'Card preview'}>
-          <img className={styles.overlayImg} src={full} alt={name || ''} />
-        </div>,
-        document.body,
-      )}
+      {open && full && <CardPreview card={{ name, image: full, scryfall_id: scryfallId }} onClose={() => setOpen(false)} />}
     </>
   )
 }

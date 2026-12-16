@@ -1,6 +1,6 @@
 // Both deck views save the selected swaps to a new private builder deck.
 import { useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import CardPreview from '../CardPreview'
 import { Button, Modal, Select } from '../UI'
 import CardImg from '../CardImg'
 import { ManaCostInline } from './primitives'
@@ -30,7 +30,8 @@ function cardFace(entry, candidate, display) {
   const mana = sfCard?.mana_cost || sfCard?.card_faces?.[0]?.mana_cost
     || card?.mana_cost || candidate?.mana_cost || display?.manaCost
   const manaValue = sfCard?.cmc ?? card?.cmc ?? candidate?.cmc
-  return { name: entry.name, role: roleName(entry.role), image, mana, manaValue, fallback: display?.image || candidate?.image }
+  const scryfall_id = card?.scryfall_id || sfCard?.id || candidate?.scryfall_id
+  return { name: entry.name, role: roleName(entry.role), image, mana, manaValue, scryfall_id, fallback: display?.image || candidate?.image }
 }
 
 function SwapCard({ face, incoming, price, onPreview, requestPrintings }) {
@@ -417,14 +418,7 @@ export default function TuneDeckPanel({
           </div>
         </footer>
       </div>
-      {preview && createPortal(
-        <Modal ariaLabel={preview.name} onClose={() => setPreview(null)} autoHeight={false}
-          className={styles.lightbox} showClose={false}>
-          <button type="button" onClick={() => setPreview(null)} aria-label="Close preview">
-            <CardImg url={preview.image} width={420} alt={preview.name} />
-          </button>
-        </Modal>, document.body,
-      )}
+      {preview && <CardPreview card={preview} onClose={() => setPreview(null)} />}
     </Modal>
   )
 }

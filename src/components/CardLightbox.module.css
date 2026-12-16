@@ -1,0 +1,45 @@
+.layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+}
+
+.preview.preview {
+  width: min(100%, 560px, calc((100vh - 120px) * .716));
+  width: min(100%, 560px, calc((100dvh - 120px) * .716));
+  min-width: min(100%, 180px);
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg2);
+}
+
+.image {
+  display: block;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  background: transparent;
+  cursor: zoom-out;
+}
+
+.image img {
+  display: block;
+  width: 100%;
+  max-height: calc(100dvh - 120px);
+  object-fit: contain;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+}
+
+.actions > button {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 6px;
+  white-space: normal;
+}
