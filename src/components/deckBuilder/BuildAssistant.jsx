@@ -1339,13 +1339,13 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   // as "the crowd doesn't play this", so a recommander pick must stay absent
   // here. Its score lives in recScoreByName instead.
   const inclusionByName = useMemo(() => {
-    const m = new Map()
+    const m = new Map(tuneOpen ? plan?.edhrecInclusionByName : undefined)
     for (const role of plan?.roles || []) {
       for (const c of role.ownedCandidates) for (const k of cardNameMatchKeys(c.name)) m.set(k, c.edhrecInclusion || 0)
       for (const u of role.edhrecUpgrades) for (const k of cardNameMatchKeys(u.name)) m.set(k, u.edhrecInclusion || 0)
     }
     return m
-  }, [plan])
+  }, [plan, tuneOpen])
 
   // Recommander model score (0-1) by card name. Without this the cut helper put
   // every recommander pick at the very top of its list: those candidates carry
@@ -1407,21 +1407,21 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     )
   }, [combos.fetched, combos.included])
 
-  // Live Commander Bracket estimate from the current deck. Becomes accurate once
-  // combos are checked; until then it's a lower bound (combos not counted).
+  // Use the same faces and row fallbacks for the starting and proposed brackets.
+  const bracketCards = useMemo(() => (deckCards || []).map(dc => {
+    const sf = sfMap?.[dc?.scryfall_id] || null
+    return {
+      id: dc.id,
+      name: dc.name,
+      oracle_text: faceOracleText(sf, dc),
+      cmc: sf?.cmc ?? dc?.cmc ?? 0,
+      qty: dc.qty || 1,
+    }
+  }), [deckCards, sfMap])
   const deckBracket = useMemo(() => {
     if (!gameChangers) return null
-    const cards = (deckCards || []).map(dc => {
-      const sf = sfMap?.[dc?.scryfall_id] || null
-      return {
-        name: dc.name,
-        oracle_text: sf?.oracle_text || '',
-        cmc: sf?.cmc ?? dc?.cmc ?? 0,
-        qty: dc.qty || 1,
-      }
-    })
-    return analyzeBracket({ cards, gameChangerNames: gameChangers, comboCardLists })
-  }, [deckCards, sfMap, gameChangers, comboCardLists])
+    return analyzeBracket({ cards: bracketCards, gameChangerNames: gameChangers, comboCardLists })
+  }, [bracketCards, gameChangers, comboCardLists])
 
   // What the deck already spends of each bracket allowance — the starting point
   // for the deck-wide caps auto-fill applies (breachesBracketTarget). Commanders
@@ -1517,15 +1517,12 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   )
   const combosHiddenByBracket = almostCombos.length > 0 && suggestedCombos.length === 0 && targetBracket != null
 
-  // Auto-check combos the first time the summary step is opened. Intentionally
-  // one-shot (fires only on the first summary visit) to avoid hammering the
-  // combo proxy on every deck edit — if the deck changes afterward the user
-  // re-runs it via the "Check combos" button, and the bracket pill shows a
-  // "(combos not checked)" hint until then.
+  // Opening Tune directly skips Summary. Check the original list there too,
+  // so the planner can protect combo pieces or offer the cuts they require.
   useEffect(() => {
-    if (onSummary && hasCommander && !combos.fetched && !combos.loading) combos.fetchCombos()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onSummary])
+    if ((onSummary || tuneOpen) && hasCommander && !combos.fetched && !combos.loading) combos.fetchCombos()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one attempt on entry, manual retry after failure
+  }, [onSummary, tuneOpen])
 
   // (Unowned EDHREC upgrade art is resolved during enrichment via
   // fetchUpgradeMeta and attached to each upgrade as `image`; owned-card art
@@ -1875,13 +1872,13 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
   const tuneComplete = !!plan && totalCards === plan.deckSize
   const tuneInputs = useMemo(() => {
     if (!tuneOpen || !plan || loading || !gameChangers || !tuneComplete || !tuneStock) return null
-    const hasDataFor = name => cardNameMatchKeys(name).some(k => (inclusionByName.get(k) || 0) > 0 || (recScoreByName.get(k) || 0) > 0)
     const isLandType = t => /\bland\b/i.test(t || '')
     const rows = (deckCards || []).map(dc => {
       const sf = sfMap?.[dc?.scryfall_id] || null
       const oracle = faceOracleText(sf, dc)
       const type = faceTypeLine(sf, dc)
       const land = isLandType(type)
+      const ranked = asCutCandidate(dc)
       return {
         id: dc.id,
         name: dc.name,
@@ -1891,9 +1888,9 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         isCommander: !!dc.is_commander,
         isLand: land,
         role: land ? ROLE_LANDS : roleOfDeck(dc),
-        strength: dc.is_commander ? null : rankOf(asCutCandidate(dc)),
-        hasData: !isBasicLandName(dc.name) && hasDataFor(dc.name),
-        facts: factsOf({ name: dc.name, sfCard: sf || (oracle ? { oracle_text: oracle } : null) }),
+        strength: dc.is_commander ? null : rankOf(ranked),
+        hasData: !isBasicLandName(dc.name) && (ranked.edhrecInclusion > 0 || ranked.score > 0),
+        facts: bracketFactsFor(dc.name, { oracle_text: oracle }, gameChangers),
         tutor: isNonlandTutor(oracle),
         fastMana: FAST_MANA_NAMES.has(String(dc.name || '').toLowerCase()),
       }
@@ -1907,14 +1904,14 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
         if (!k || cand.inDeck || seen.has(k) || deckNames.has(k) || isBasicLandName(cand.name)) continue
         if (!passesBudget(cand.name, cand.sfCard)) continue
         seen.add(k)
-        const oracle = cand.sfCard ? faceOracleText(cand.sfCard) : (cand.oracle || '')
-        const type = cand.sfCard ? faceTypeLine(cand.sfCard) : (cand.type || '')
+        const oracle = faceOracleText(cand.sfCard, cand.card) || cand.oracle || ''
+        const type = faceTypeLine(cand.sfCard, cand.card) || cand.type || ''
         entries.push({
           name: cand.name,
           role: role.role,
           strength: rankOf(cand),
           hasData: (cand.edhrecInclusion || 0) > 0 || (cand.score || 0) > 0,
-          facts: factsOf(cand),
+          facts: bracketFactsFor(cand.name, { oracle_text: oracle }, gameChangers),
           tutor: isNonlandTutor(oracle),
           fastMana: FAST_MANA_NAMES.has(String(cand.name).toLowerCase()),
           isLand: isLandType(type),
@@ -1941,6 +1938,8 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     return {
       rows,
       pools,
+      keepIds: lockedCutIds,
+      comboPieceNames,
       pairs: (deckBracket?.twoCardCombos || []).map(c => c.names),
       comboCompleters,
       roleTargets: new Map((plan.roles || []).map(r => [r.role, r.target])),
@@ -1949,26 +1948,22 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
       basicStock: tuneSource === 'owned' ? tuneStock : null,
     }
   }, [tuneOpen, plan, loading, gameChangers, tuneComplete, deckCards, sfMap, roleOfDeck, rankOf, asCutCandidate,
-    factsOf, inclusionByName, recScoreByName, tuneSource, deckNames, passesBudget, combos.almost, deckBracket,
+    lockedCutIds, comboPieceNames, tuneSource, deckNames, passesBudget, combos.almost, deckBracket,
     cmdColors, karstenReqs, manaSources, tuneStock])
 
   const tuneOracleOf = useCallback(entry => {
     const c = entry?.cand
-    return (c?.sfCard ? faceOracleText(c.sfCard) : c?.oracle) || ''
+    return faceOracleText(c?.sfCard, c?.card) || c?.oracle || ''
   }, [])
   // The proposal's bracket, by the same analyzer as the live badge. Combos
   // with a piece cut are dropped; one an incoming card completes is unknown
   // until the save-time Spellbook check, so the panel marks it unchecked.
   const tuneEstimateFor = useCallback(swaps => {
-    const cards = (deckCards || []).map(dc => {
-      const sf = sfMap?.[dc?.scryfall_id] || null
-      return { id: dc.id, name: dc.name, oracle_text: sf?.oracle_text || '', cmc: sf?.cmc ?? dc?.cmc ?? 0, qty: dc.qty || 1 }
-    })
-    const input = proposedBracketInput({ cards, swaps, comboCardLists, oracleOf: tuneOracleOf })
+    const input = proposedBracketInput({ cards: bracketCards, swaps, comboCardLists, oracleOf: tuneOracleOf })
     const result = analyzeBracket({ cards: input.cards, gameChangerNames: gameChangers, comboCardLists: input.comboCardLists })
     // Incoming cards were never checked together with the rest of the deck.
     return { ...result, combosChecked: result.combosChecked && swaps.length === 0 }
-  }, [deckCards, sfMap, comboCardLists, tuneOracleOf, gameChangers])
+  }, [bracketCards, comboCardLists, tuneOracleOf, gameChangers])
   const tuneCostOf = useCallback(swaps => {
     let total = 0
     for (const s of swaps || []) {
@@ -2014,7 +2009,8 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
     for (const s of swaps) main.push({ card: s.in.name })
     try {
       const data = await lookupCombos({ commanders: [...commanders].map(card => ({ card })), main })
-      const pairs = (data?.results?.included || [])
+      if (!Array.isArray(data?.results?.included)) return null
+      const pairs = data.results.included
         .map(c => (c.uses || []).map(u => u.card?.name || u.template?.name || '').filter(Boolean))
         .filter(names => names.length === 2)
       return { pairs }

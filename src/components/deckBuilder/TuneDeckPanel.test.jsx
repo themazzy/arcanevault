@@ -61,6 +61,48 @@ function upgrades(count = 7) {
 }
 
 describe('TuneDeckPanel', () => {
+  it('uses the declared destination if a delayed combo result raises the estimate', () => {
+    const props = setup({ declared: 2, estimate: 2, combosChecked: false, combosLoading: true })
+    props.refresh({ estimate: 4, combosChecked: true, combosLoading: false })
+    expect(screen.getByRole('button', { name: 'Lower bracket' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: /2 · Battlecruiser/ })).toBeTruthy()
+  })
+
+  it('keeps the bracket picker available with filters collapsed and preserves the chosen destination', async () => {
+    const user = userEvent.setup()
+    const props = setup({ inputs: upgrades(), estimate: 2, declared: null, estimateFor: () => ({ bracket: 2 }) })
+    await user.click(screen.getByRole('button', { name: 'Raise bracket' }))
+    expect(screen.getByRole('button', { name: /Tune options/ }).getAttribute('aria-expanded')).toBe('false')
+    await user.click(screen.getByRole('button', { name: /3 · Clash/ }))
+    await user.click(screen.getByRole('button', { name: /5 · Unlimited/ }))
+    await user.click(screen.getByRole('button', { name: 'Raise bracket' }))
+    expect(screen.getByText(/estimate stays at B2/i)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
+    expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ goal: 'up', target: 5 }))
+  })
+
+  it('rechecks a power-down at B4 and refuses a new pair even though B4 permits combos', async () => {
+    const user = userEvent.setup()
+    const props = setup({ declared: 4, verifyCombos: vi.fn(async () => ({ pairs: [['Watery Grave', 'Other']] })) })
+    await user.click(screen.getByRole('button', { name: 'Power down' }))
+    await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
+    expect(props.onSave).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toMatch(/two-card combo/)
+  })
+
+  it('cannot save while the original deck combo check may change the proposal', () => {
+    setup({ combosChecked: false, combosLoading: true })
+    expect(screen.getByRole('button', { name: 'Save as private copy' }).disabled).toBe(true)
+  })
+
+  it('resets the review when a newly discovered longer combo protects a suggested cut', async () => {
+    const user = userEvent.setup()
+    const props = setup({ inputs: upgrades(), estimate: 3, combosChecked: false })
+    await user.click(screen.getAllByRole('button', { name: 'Keep this card' })[1])
+    props.refresh({ inputs: { ...upgrades(), comboPieceNames: new Set(['old 0']) }, combosChecked: true })
+    expect(screen.queryByText('Old 0')).toBeNull()
+  })
+
   it('opens on "move down" to the declared bracket when the estimate is higher', () => {
     setup()
     const dialog = screen.getByRole('dialog', { name: 'Tune deck' })

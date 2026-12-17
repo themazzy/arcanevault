@@ -96,6 +96,19 @@ describe('tuneTotals', () => {
 })
 
 describe('bracketBlockers', () => {
+  it('keeps the other extra turn when a combo cut already clears the limit', () => {
+    const rows = [row('Time Warp', 'Synergy', 90, TURN), row('Other turn', 'Synergy', 40, TURN),
+      row('Commander', 'Synergy', 90, NO, { isCommander: true })]
+    const result = bracketBlockers({ rows, pairs: [['Time Warp', 'Commander']], target: 3 })
+    expect(result.cuts.map(c => c.row.name)).toEqual(['Time Warp'])
+  })
+
+  it('cuts the mandatory fast mana piece instead of also cutting its weaker partner', () => {
+    const rows = [row('Mana Vault', 'Ramp', 95, PFM), row('Partner', 'Synergy', 10, GC)]
+    const result = bracketBlockers({ rows, pairs: [['Mana Vault', 'Partner']], target: 3 })
+    expect(result.cuts.map(c => c.row.name)).toEqual(['Mana Vault'])
+  })
+
   it('finds every conflict for B4 → B3 and lets one cut clear a combo and a cap', () => {
     const tomb = row('Ancient Tomb', 'Lands', 60, PFM)
     const thoracle = row("Thassa's Oracle", 'Game Plan / Win Cons', 70)
@@ -264,6 +277,37 @@ describe('planDeckTuning — stronger and move up', () => {
 
 describe('reviewing a tune', () => {
   const review = args => ({ ...planDeckTuning(args), kept: new Set(), rejected: new Set() })
+
+  it.each(['stronger', 'up', 'softer', 'down'])('%s does not silently trade removal for unrelated synergy', goal => {
+    const args = {
+      goal, current: 3, target: goal === 'up' ? 4 : 2,
+      rows: [row('Cyclonic Rift', 'Removal', 30, GC)],
+      pools: { Synergy: [cand('Unrelated', 'Synergy', 80)] },
+    }
+    const p = review(args)
+    expect(p.swaps).toHaveLength(0)
+    expect(p.status).toBe(goal === 'down' ? 'blocked' : 'none')
+  })
+
+  it('keeps assistant locks when asking for more swaps', () => {
+    const rows = [row('A', 'Draw', 10), row('Locked', 'Draw', 20)]
+    const args = {
+      goal: 'stronger', current: 3, rows, keepIds: new Set([rows[1].id]),
+      pools: { Draw: [cand('X', 'Draw', 85), cand('Y', 'Draw', 80)] },
+    }
+    const plan = review(args)
+    expect(plan.swaps.map(s => s.out.name)).toEqual(['A'])
+    expect(nextTuneSuggestions(args, plan)).toEqual([])
+  })
+
+  it.each(['stronger', 'up'])('%s protects the pieces of longer combos too', goal => {
+    const args = {
+      goal, current: 3, target: 4, rows: [row('Combo piece', 'Draw', 10)],
+      comboPieceNames: new Set(['combo piece']),
+      pools: { Draw: [cand('X', 'Draw', 85)] },
+    }
+    expect(review(args).swaps).toHaveLength(0)
+  })
 
   it('only offers unreviewed copies of a basic and gives each a distinct key', () => {
     const args = {

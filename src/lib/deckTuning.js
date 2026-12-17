@@ -29,7 +29,7 @@
 
 import { BRACKET_LIMITS } from './commanderBracketRules'
 import { BASIC_LAND_BY_COLOR, breachesBracketTarget, EMPTY_BRACKET_TOTALS, fitsSpendLimit } from './deckBuildAssistant'
-import { ROLE_LANDS, ROLE_SYNERGY, ROLE_WINCON } from './buildRoles'
+import { ROLE_LANDS, ROLE_WINCON } from './buildRoles'
 
 export const TUNE_GOALS = Object.freeze({
   STRONGER: 'stronger',
@@ -204,18 +204,17 @@ export function bracketBlockers({ rows = [], pairs = [], target, keepIds = new S
       if (cuttable(r)) cut(r, 'Takes more than one extra turn')
       else stuck.push({ name: r.name, reason: 'Takes more than one extra turn' })
     }
-    // One ordinary extra turn is allowed; keep the strongest (kept cards and
-    // the commander first, since those can't move anyway).
-    const single = turns.filter(r => !r.facts.multiTurn)
-      .sort((a, b) => (cuttable(a) - cuttable(b)) || -weakestFirst(a, b))
-    for (const r of single.slice(1)) {
-      if (cuttable(r)) cut(r, 'A second extra-turn card')
-      else stuck.push({ name: r.name, reason: 'A second extra-turn card' })
-    }
   }
 
-  // Two-card combos, before the caps: a piece that is also a Game Changer then
-  // counts toward clearing the cap below.
+  // A zero cap makes the individual card mandatory. Clear it before
+  // choosing a combo cut so we don't sacrifice its partner as well.
+  for (const r of unique) {
+    if (!cuttable(r)) continue
+    if (r.facts?.pfm && lim.pfm === 0) cut(r, `Permanent Fast Mana (Bracket ${target} allows none)`)
+    else if (r.facts?.gc && lim.gc === 0) cut(r, `Game Changer (Bracket ${target} allows none)`)
+  }
+
+  // Two-card combos, before the remaining caps.
   if (!lim.twoCardCombos) {
     const pairList = normalizePairs(pairs)
     const byKey = new Map(unique.map(r => [keyOfName(r.name), r]))
@@ -224,14 +223,25 @@ export function bracketBlockers({ rows = [], pairs = [], target, keepIds = new S
     for (const p of pairList) {
       const members = p.keys.map(k => byKey.get(k)).filter(Boolean)
       if (members.length < 2) continue // a piece is on the sideboard or already gone
-      if (members.some(isCut)) continue
+      const label = `Two-card combo (${p.names.join(' + ')})`
+      const alreadyCut = members.find(isCut)
+      if (alreadyCut) { cut(alreadyCut, label); continue }
       const options = members.filter(cuttable).sort((a, b) =>
         ((pairCount.get(keyOfName(b.name)) || 0) - (pairCount.get(keyOfName(a.name)) || 0))
         || (hasAnyFact(b.facts) - hasAnyFact(a.facts))
         || weakestFirst(a, b))
-      const label = `Two-card combo (${p.names.join(' + ')})`
       if (options.length) cut(options[0], label)
       else stuck.push({ name: p.names.join(' + '), reason: label })
+    }
+  }
+
+  // A mandatory or combo cut may already have left just one extra turn.
+  if (target > 1 && !lim.multipleExtraTurns) {
+    const single = turns.filter(r => !r.facts.multiTurn && !isCut(r))
+      .sort((a, b) => (cuttable(a) - cuttable(b)) || -weakestFirst(a, b))
+    for (const r of single.slice(1)) {
+      if (cuttable(r)) cut(r, 'A second extra-turn card')
+      else stuck.push({ name: r.name, reason: 'A second extra-turn card' })
     }
   }
 
@@ -305,6 +315,7 @@ const isPlainCandidate = c => !hasAnyFact(c.facts) && !c.tutor && !c.fastMana
  *                                   { name, role, strength, hasData, facts, tutor, fastMana,
  *                                   isLand, owned, ownedElsewhere, colors?, cand }
  * @param {Array}  [args.pairs]      two-card combos complete in the deck, as name pairs
+ * @param {Set}    [args.comboPieceNames] names in any complete combo, including longer ones
  * @param {Set}    [args.comboCompleters] lowercased names that would complete a two-card
  *                                   combo with the deck (Spellbook's "almost" list)
  * @param {Map}    [args.roleTargets] role → target count, for focus rebalancing
@@ -326,6 +337,7 @@ export function planDeckTuning({
   rows = [],
   pools = {},
   pairs = [],
+  comboPieceNames = null,
   comboCompleters = new Set(),
   roleTargets = new Map(),
   focus = 'any',
@@ -372,14 +384,8 @@ export function planDeckTuning({
     return true
   }
 
-  const poolFor = (row, roleOverride = null) => {
-    if (row.isLand) return pools[ROLE_LANDS] || []
-    const role = roleOverride || row.role
-    const own = pools[role] || []
-    // Synergy is the remainder bucket; a Synergy card's best like-for-like is
-    // another Synergy card, and only then anything nonland.
-    return role === ROLE_SYNERGY ? own : [...own, ...(pools[ROLE_SYNERGY] || [])]
-  }
+  // Cross-role swaps need an explicit focus and a surplus in the donor role.
+  const poolFor = row => pools[row.isLand ? ROLE_LANDS : row.role] || []
 
   const take = (row, cand, reason, extra = {}) => {
     used.add(keyOfName(cand.name))
@@ -448,7 +454,7 @@ export function planDeckTuning({
     }
     const status = stuck.length || base.skipped.length ? 'blocked' : 'ready'
     const message = stuck.length
-      ? `Bracket ${target} still needs a cut. ${stuck.map(s => `${s.name} (${s.reason})`).join(', ')}.${keepIds.size ? ' Reset your picks to allow these cuts.' : ''}`
+      ? `Bracket ${target} still needs a cut. ${stuck.map(s => `${s.name} (${s.reason})`).join(', ')}.${keepIds.size ? ' Check kept cards in Build Assistant.' : ''}`
       : base.skipped.length && basicStock
         ? `No replacement in your selected binders for ${base.skipped.map(s => s.name).join(', ')}. Try All suggestions.`
       : base.skipped.length
@@ -489,7 +495,7 @@ export function planDeckTuning({
 
   const cuttable = rows.filter(r => !r.isCommander && !keepIds.has(r.id)
     && r.hasData !== false && r.strength != null
-    && !pairKeys.has(keyOfName(r.name)) // breaking a combo is never an upgrade
+    && !pairKeys.has(keyOfName(r.name)) && !comboPieceNames?.has(keyOfName(r.name))
     && !(r.isLand && isBasicName(r.name)))
   // Rows in roles over their target can give a slot to the focus role.
   const roleCounts = new Map()
@@ -637,7 +643,7 @@ export function nextTuneSuggestions(args, { swaps, kept, rejected }, replace = n
   const { rows, pairs = [], goal, priceOf, spendLimit } = args
   const fixed = swaps.filter(s => s.key !== replace?.key)
   const remaining = applySwapsToRows(rows, fixed)
-  const reserved = new Set()
+  const reserved = new Set(args.keepIds)
   const excluded = new Set(rejected)
   const copies = new Map()
   let budget = spendLimit

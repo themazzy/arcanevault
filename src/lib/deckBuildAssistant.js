@@ -2239,7 +2239,13 @@ export async function enrichPlanWithEdhrec(plan, fetchEdhrec, fetchCardMeta, { m
   // deck draws off six-drops, and one flat fraction was wrong for both.
   const drawExpensiveShare = deriveDrawExpensiveShare(pageCards, 4, budget)
 
-  return { ...plan, roles, engineTargets, typeFloors, topEndAllowance, drawExpensiveShare }
+  // Tune also scores the outgoing deck. A card missing from the binders can
+  // fall below the per-role suggestion cutoff and still have a known rating.
+  const edhrecInclusionByName = new Map()
+  for (const [name, { cv }] of byName) {
+    for (const key of cardNameMatchKeys(name)) edhrecInclusionByName.set(key, edhrecInclusionPct(cv))
+  }
+  return { ...plan, roles, engineTargets, typeFloors, topEndAllowance, drawExpensiveShare, edhrecInclusionByName }
 }
 
 // ── Recommander augmentation ──────────────────────────────────────────────────

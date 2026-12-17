@@ -83,8 +83,13 @@ export default function TuneDeckPanel({
   // declared 3" works on a deck estimated at 4.
   const chosen = declared || estimate || 2
   const measured = estimate || declared || 2
-  const [goal, setGoal] = useState(() => (estimate && declared && estimate > declared ? TUNE_GOALS.DOWN : TUNE_GOALS.STRONGER))
-  const [target, setTarget] = useState(() => (estimate && declared && estimate > declared ? declared : null))
+  // The initial combo lookup can raise the estimate after the panel opens.
+  // Follow the measured default until the player explicitly chooses a goal.
+  const [pickedGoal, setGoal] = useState(null)
+  const [target, setTarget] = useState(null)
+  const defaultGoal = measured > chosen ? TUNE_GOALS.DOWN : TUNE_GOALS.STRONGER
+  const goal = (pickedGoal === TUNE_GOALS.UP && measured === 5) || (pickedGoal === TUNE_GOALS.DOWN && measured === 1)
+    ? defaultGoal : pickedGoal || defaultGoal
   const [focus, setFocus] = useState('any')
   const [review, setReview] = useState(null)
   const [openWhy, setOpenWhy] = useState(null)
@@ -96,13 +101,18 @@ export default function TuneDeckPanel({
   const isMove = goal === TUNE_GOALS.UP || goal === TUNE_GOALS.DOWN
   const current = isMove ? measured : chosen
   const targets = tuneTargetsFor(goal, measured)
-  const effectiveTarget = isMove
-    ? (targets.includes(target) ? target : (goal === TUNE_GOALS.DOWN ? targets[targets.length - 1] : targets[0]) ?? null)
-    : null
+  const defaultTarget = goal === TUNE_GOALS.DOWN
+    ? (targets.includes(declared) ? declared : targets.at(-1))
+    : targets[0]
+  const effectiveTarget = isMove ? (targets.includes(target) ? target : defaultTarget) : null
 
   // A new goal, filter or discovered combo changes the plan. Price and art
   // refreshes (or a combo check with no new pairs) leave the review intact.
-  const pairKey = JSON.stringify(inputs?.pairs || [])
+  const pairKey = JSON.stringify([
+    inputs?.pairs || [],
+    [...(inputs?.comboPieceNames || [])].sort(),
+    [...(inputs?.comboCompleters || [])].sort(),
+  ])
   useEffect(() => {
     setReview(null)
     setVerifyError(null)
@@ -130,12 +140,13 @@ export default function TuneDeckPanel({
     [selected, priceLabelFor],
   )
   const limitBracket = tuneLimitBracket(goal, current, effectiveTarget)
-  const needsComboCheck = !!BRACKET_LIMITS[limitBracket] && !BRACKET_LIMITS[limitBracket].twoCardCombos
+  const needsComboCheck = goal === TUNE_GOALS.SOFTER || BRACKET_LIMITS[limitBracket]?.twoCardCombos === false
 
   const pickGoal = g => {
     setGoal(g)
+    if (g === goal) return
     setTarget(null)
-    setOptionsOpen(g === TUNE_GOALS.UP || g === TUNE_GOALS.DOWN)
+    setOptionsOpen(false)
     setVerifyError(null)
   }
   const updateReview = patch => {
@@ -172,18 +183,18 @@ export default function TuneDeckPanel({
     }
     return null
   }, [plan, args, isMove, after, effectiveTarget])
-  const canSave = !blockedReason && plan?.status === 'ready' && selected.length > 0 && !problem && !saving
+  const canSave = !blockedReason && plan?.status === 'ready' && selected.length > 0 && !problem && !saving && !combosLoading
   async function handleSave() {
     if (!canSave) return
     setVerifyError(null)
     setSaving(true)
     try {
       // The finished list is checked with Commander Spellbook before saving
-      // whenever the destination forbids two-card combos: an incoming card
+      // for Power down and whenever the destination forbids pairs. An incoming card
       // can complete one with a card the deck keeps, and only Spellbook knows.
       if (needsComboCheck) {
         const res = await verifyCombos(selected)
-        if (!res) {
+        if (!Array.isArray(res?.pairs)) {
           setVerifyError({ text: 'Couldn’t check combos with Commander Spellbook. No changes were made. Try again.' })
           return
         }
@@ -192,11 +203,11 @@ export default function TuneDeckPanel({
         // combos weren't checked before planning, Tune never saw it to cut.
         // Staying in a bracket only answers for what the swaps bring in.
         const incoming = new Set(selected.map(s => keyOfName(s.in.name)))
-        const pairs = res.pairs || []
+        const pairs = res.pairs
         const fresh = pairs.filter(names => names.some(n => incoming.has(keyOfName(n))))
         const surviving = isMove ? pairs.filter(names => !fresh.includes(names)) : []
         if (fresh.length) {
-          setVerifyError({ text: `This swap builds a two-card combo with ${fresh.map(p => p.join(' + ')).join(', ')}. Choose “Try another” to stay in Bracket ${limitBracket}.`, names: fresh.flat() })
+          setVerifyError({ text: `This swap builds a two-card combo with ${fresh.map(p => p.join(' + ')).join(', ')}. Choose “Try another” to avoid the combo.`, names: fresh.flat() })
           return
         }
         if (surviving.length) {
@@ -229,14 +240,16 @@ export default function TuneDeckPanel({
   const goalHint = {
     stronger: `Find upgrades that fit Bracket ${chosen}.`,
     softer: 'Trim fast mana, tutors and combo pieces for a slower game.',
-    up: `Include upgrades allowed in Bracket ${effectiveTarget}.`,
-    down: `Cut the fewest cards needed to fit Bracket ${effectiveTarget}.`,
+    up: after && after.bracket === measured
+      ? `These upgrades fit B${effectiveTarget}. The estimate stays at B${measured}.`
+      : 'Find upgrades within the higher bracket’s limits.',
+    down: 'Replace cards that exceed the lower bracket’s limits.',
   }
   const swapCount = plan?.swaps.length || 0
   const hasPicks = !!(plan?.kept.size || plan?.rejected.size)
   const bracketSummary = `Est. B${measured}${after && after.bracket !== measured ? ` → B${after.bracket}` : ''}`
   const summary = [
-    isMove ? `Bracket ${effectiveTarget}` : goal === TUNE_GOALS.STRONGER && TUNE_FOCUS[focus].label,
+    goal === TUNE_GOALS.STRONGER && TUNE_FOCUS[focus].label,
     source === 'owned' ? 'Selected binders' : 'All suggestions',
     spendLimit != null && `Budget ${formatCost(spendLimit)}`,
   ].filter(Boolean).join(' · ')
@@ -253,7 +266,10 @@ export default function TuneDeckPanel({
         <header className={styles.header}>
           <div className={styles.heading}>
             <h2>Tune deck</h2>
-            <span className={styles.bracket}>B{chosen} · {BRACKET_LABELS[chosen]}{unofficial && ' (unofficial)'}</span>
+            <span className={styles.bracket}>
+              {chosen === measured ? `B${chosen} · ${BRACKET_LABELS[chosen]}` : `Set B${chosen} · Est. B${measured}`}
+              {unofficial && ' (unofficial)'}
+            </span>
           </div>
           {commanderName && <div className={styles.commander}><CrownIcon size={15} />{commanderName}</div>}
           <button type="button" className={styles.close} onClick={close} disabled={saving} aria-label="Close tuning">
@@ -278,21 +294,22 @@ export default function TuneDeckPanel({
                   })}
                 </div>
                 <p className={styles.hint}>{goalHint[goal]}</p>
+                {isMove && (
+                  <div className={`${styles.field} ${styles.target}`}>
+                    <span>Target bracket</span>
+                    <Select title="Target bracket" value={effectiveTarget} onChange={e => setTarget(Number(e.target.value))}>
+                      {targets.map(b => <option key={b} value={b}>{`${b} · ${BRACKET_LABELS[b]}`}</option>)}
+                    </Select>
+                  </div>
+                )}
                 <button className={styles.optionsToggle} type="button" aria-expanded={optionsOpen}
+                  aria-label={`Tune options, ${summary}`}
                   onClick={() => setOptionsOpen(v => !v)}>
                   <SettingsIcon size={15} />
                   <span>{optionsOpen ? 'Hide options' : summary}</span>
                   <ChevronDownIcon size={12} />
                 </button>
                 <div className={styles.settings} data-open={optionsOpen}>
-                  {isMove && (
-                    <div className={styles.field}>
-                      <span>Target bracket</span>
-                      <Select title="Target bracket" value={effectiveTarget} onChange={e => { setTarget(e.target.value); setVerifyError(null) }}>
-                        {targets.map(b => <option key={b} value={b}>{`${b} · ${BRACKET_LABELS[b]}`}</option>)}
-                      </Select>
-                    </div>
-                  )}
                   {goal === TUNE_GOALS.STRONGER && (
                     <div className={styles.field}>
                       <span>Focus</span>
@@ -316,7 +333,7 @@ export default function TuneDeckPanel({
                 <h3>{goal === TUNE_GOALS.DOWN ? 'Required cuts' : 'Suggested swaps'}</h3>
                 {hasPicks && <button type="button" onClick={resetChoices} disabled={saving}>Reset picks</button>}
                 {combosChecked
-                  ? <span className={styles.checked}><CheckIcon size={13} /> Combos checked</span>
+                  ? <span className={styles.checked} title="Original deck only"><CheckIcon size={13} /> Combos checked</span>
                   : <button type="button" className={styles.checked} onClick={onCheckCombos} disabled={combosLoading || saving}
                       title="Include two-card combos in the bracket estimate">
                       {combosLoading ? 'Checking…' : 'Check combos'}
@@ -394,6 +411,7 @@ export default function TuneDeckPanel({
                 <p className={styles.note}>No replacement found for {plan.skipped.map(s => s.name).join(', ')}.</p>
               )}
               {needsComboCheck && canSave && <p className={styles.hint}>Commander Spellbook checks the new list before you save.</p>}
+              <p className={styles.hint}>{ownerLabel ? `${ownerLabel}’s deck won’t change.` : 'Your original deck stays intact.'} No owned cards move.</p>
             </>
           )}
         </div>
@@ -408,7 +426,6 @@ export default function TuneDeckPanel({
                 <span>{priceSummary || 'No cards to buy'}</span>
               </strong>
             )}
-            <span>{ownerLabel ? `${ownerLabel}’s deck won’t change.` : 'Your original deck stays intact.'} No owned cards move.</span>
           </div>
           <div className={styles.footerButtons}>
             <Button variant="ghost" onClick={close} disabled={saving}>Cancel</Button>

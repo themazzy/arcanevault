@@ -10,6 +10,7 @@
 // a syntax error, a bad import, or a hook-order violation into a failing test.
 
 import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 // jsdom implements neither of these, and the assistant uses both for layout
@@ -39,7 +40,31 @@ vi.mock('../../lib/supabase', () => ({
 }))
 vi.mock('../../lib/deckBuilderApi', async importOriginal => ({
   ...(await importOriginal()),
-  fetchEdhrec: async () => null,
+  fetchEdhrecCommander: async () => ({ categories: [{ header: 'Mana Artifacts', cards: [
+    { name: 'Sol Ring', inclusion: 20 }, { name: 'Mana Vault', inclusion: 95 }, { name: 'Arcane Signet', inclusion: 70 },
+  ] }] }),
+  fetchRecommendationMetadataByNames: async () => [],
+  fetchRecommenderRecs: async () => [],
+}))
+vi.mock('../../lib/comboLookup', () => ({
+  lookupCombos: vi.fn(async () => ({ results: { included: [] } })),
+}))
+vi.mock('../../lib/collectionFetchers', async importOriginal => ({
+  ...(await importOriginal()),
+  refreshLocalCollection: async () => {
+    const cards = [
+      { id: 'vault', name: 'Mana Vault', type_line: 'Artifact', oracle_text: '{T}: Add {C}{C}{C}.' },
+      { id: 'signet', name: 'Arcane Signet', type_line: 'Artifact', oracle_text: '{T}: Add one mana of any color.' },
+      { id: 'tower', name: 'Command Tower', type_line: 'Land', oracle_text: '{T}: Add one mana of any color.' },
+    ]
+    return {
+      cards, folders: [{ id: 'binder', type: 'binder' }],
+      folderCards: cards.map(c => ({ folder_id: 'binder', card_id: c.id, qty: 1 })),
+    }
+  },
+}))
+vi.mock('./buildAssistantPricing', async importOriginal => ({
+  ...(await importOriginal()), resolveDisplayPrintings: async () => {},
 }))
 
 afterEach(cleanup)
@@ -53,6 +78,40 @@ const COMMANDER = {
 }
 
 describe('BuildAssistant', () => {
+  it('uses the original list, estimated bracket and free binder pool across all four Tune goals', async () => {
+    const { BuildAssistant } = await import('./BuildAssistant')
+    const { lookupCombos } = await import('../../lib/comboLookup')
+    const user = userEvent.setup()
+    const save = vi.fn()
+    const deckCards = [
+      { ...COMMANDER, id: 'cmd', is_commander: true },
+      { id: 'land', name: 'Field of the Dead', type_line: 'Land' },
+      { id: 'rock', name: 'Sol Ring', type_line: 'Artifact', oracle_text: '{T}: Add {C}{C}.' },
+      { id: 'basics', name: 'Forest', type_line: 'Basic Land', qty: 97 },
+    ]
+    render(<BuildAssistant initialTune userId="u1" commander={COMMANDER} deckCards={deckCards}
+      onSaveTunedCopy={save} onClose={() => {}} />)
+    expect(await screen.findByText('Arcane Signet')).toBeTruthy()
+    expect(screen.queryByText('Mana Vault')).toBeNull()
+    expect(lookupCombos).toHaveBeenCalledWith(expect.objectContaining({
+      commanders: [{ card: COMMANDER.name }], main: expect.arrayContaining([{ card: 'Field of the Dead' }]),
+    }))
+    await user.click(screen.getByRole('button', { name: 'Raise bracket' }))
+    expect(screen.getByText('Mana Vault')).toBeTruthy()
+    expect(screen.getByText('Est. B3 → B4')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Power down' }))
+    expect(screen.getByText('Arcane Signet')).toBeTruthy()
+    expect(screen.getByText('Command Tower')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Lower bracket' }))
+    expect(screen.getByText('Est. B3 → B2')).toBeTruthy()
+    expect(screen.queryByText('Sol Ring')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Save as private copy' }))
+    expect(lookupCombos).toHaveBeenLastCalledWith({
+      commanders: [{ card: COMMANDER.name }], main: [{ card: 'Sol Ring' }, { card: 'Forest' }, { card: 'Command Tower' }],
+    })
+    expect(save).toHaveBeenCalledWith({ goal: 'down', target: 2, swaps: [expect.objectContaining({ id: 'land' })] })
+  })
+
   it('imports and exposes the component', async () => {
     const mod = await import('./BuildAssistant')
     expect(typeof mod.BuildAssistant).toBe('function')

@@ -2058,6 +2058,18 @@ describe('enrichPlanWithEdhrec', () => {
     expect(role(out, ROLE_RAMP).edhrecUpgrades).toEqual([])
   })
 
+  it('keeps ratings for deck cards below the recommendation cutoff, even without a binder copy', async () => {
+    const plan = analyzeBuildPlan({
+      commander: { name: 'Cmd', color_identity: [] }, ownedCards: [],
+      currentDeckCards: [{ name: 'Low inclusion' }],
+    })
+    const cards = Array.from({ length: 155 }, (_, i) => ({ name: `Popular ${i}`, inclusion: 75 }))
+    cards.push({ name: 'Low inclusion', inclusion: 5, potentialDecks: 250 })
+    const out = await enrichPlanWithEdhrec(plan, async () => ({ categories: [{ header: 'Ramp', cards }] }))
+    expect(out.roles.flatMap(r => r.edhrecUpgrades).some(c => c.name === 'Low inclusion')).toBe(false)
+    expect(out.edhrecInclusionByName.get('low inclusion')).toBe(2)
+  })
+
   it('boosts and re-ranks owned candidates by inclusion', async () => {
     const { ownedCards, sfMap } = baseCards()
     const plan = analyzeBuildPlan({ commander: { name: 'Cmd', color_identity: [] }, ownedCards, sfMap })
