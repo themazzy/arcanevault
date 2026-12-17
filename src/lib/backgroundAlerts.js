@@ -198,6 +198,14 @@ export async function syncBackgroundAlerts({ cards, settings, supabaseUrl, anonK
   }
 }
 
+// The runner merges nonempty bgSeen writes. Include moves delivered since
+// the initial sync so the next background check won't repeat them.
+export async function rememberBackgroundPriceKeys(keys) {
+  if (!keys?.length || !isNativeApp()) return
+  const runner = (await loadModule())?.BackgroundRunner
+  if (runner) await writeRunnerKV(runner, { bgSeen: keys.join('\n') })
+}
+
 /**
  * Clears the mirrored data so the runner stops finding anything to report.
  *

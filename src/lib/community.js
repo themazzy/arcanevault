@@ -119,11 +119,21 @@ export async function recordAnnouncementNotifications(userId, announcementIds) {
  * produces two alerts and two devices seeing one move produce one.
  */
 export async function recordPriceAlertNotifications(userId, alertKeys) {
-  if (!userId || !alertKeys?.length) return
+  if (!userId || !alertKeys?.length) return new Set()
   const rows = alertKeys.map(id => ({ user_id: userId, type: 'price_alert', milestone_id: id }))
-  const { error } = await sb.from('notifications')
+  const { data, error } = await sb.from('notifications')
     .upsert(rows, { onConflict: 'user_id,milestone_id', ignoreDuplicates: true })
+    .select('milestone_id')
   if (error) throw error
+  // RETURNING excludes both conflicts and deliveries suppressed by the trigger.
+  return new Set((data || []).map(row => row.milestone_id))
+}
+
+/** Includes price alerts dismissed on this or another device. */
+export async function fetchDeliveredPriceKeys() {
+  const { data, error } = await sb.rpc('get_my_price_alert_keys')
+  if (error) throw error
+  return data || []
 }
 
 /** Removes one notification. Scoped by user as well as by RLS, as below. */
@@ -141,8 +151,8 @@ export async function deleteNotification(userId, id) {
  * user_id filter is needed here — but one is passed anyway so a misconfigured
  * policy cannot turn this into a global wipe.
  *
- * The database keeps a separate delivery key for each milestone and
- * announcement, so even older clients can safely delete their inbox rows.
+ * The database keeps delivery keys separately for milestones, announcements
+ * and recent price moves, so even older clients can delete their inbox rows.
  */
 export async function clearNotifications(userId, { before = null } = {}) {
   if (!userId) return 0

@@ -3,10 +3,11 @@ import { useAuth } from './Auth'
 import { useSettings } from './SettingsContext'
 import { getLocalCardPriceRowsByIds, getLocalCards } from '../lib/db'
 import { alertsFor, fetchRecentMoves, indexOwned, windowCutoff } from '../lib/priceAlerts'
-import { fetchRecordedKeys, recordPriceAlertNotifications } from '../lib/community'
+import { fetchDeliveredPriceKeys, recordPriceAlertNotifications } from '../lib/community'
+import { isNativeApp } from '../lib/nativeAuth'
 import { historySource } from '../lib/priceHistory'
 import { notifyPriceAlerts } from '../lib/nativeNotifications'
-import { clearBackgroundAlerts, syncBackgroundAlerts } from '../lib/backgroundAlerts'
+import { clearBackgroundAlerts, rememberBackgroundPriceKeys, syncBackgroundAlerts } from '../lib/backgroundAlerts'
 import { pushActiveOnDevice } from '../lib/pushNotifications'
 
 /**
@@ -92,11 +93,6 @@ export default function PriceAlertWatcher() {
         const cards = await getLocalCards(user.id)
         if (cancelled) return
 
-        // Read before the mirror so the runner can be told what the app has
-        // already raised, and reused below rather than fetched twice.
-        const known = await fetchRecordedKeys(user.id)
-        if (cancelled) return
-
         // Mirrored BEFORE the movers are examined, and regardless of whether
         // there are any: the runner's watchlist has to stay current on quiet
         // days too, or it goes stale exactly while nothing prompts a refresh.
@@ -109,9 +105,11 @@ export default function PriceAlertWatcher() {
         // With push registered, the server delivers price alerts itself every
         // morning, so the runner would only repeat them hours later. It stays
         // for phones that cannot register (an older APK, Firebase refusing).
-        const runnerNeeded = phoneEnabled && !pushActiveOnDevice()
+        const runnerNeeded = isNativeApp() && phoneEnabled && !pushActiveOnDevice()
         let runnerSeen = []
         if (runnerNeeded) {
+          const known = await fetchDeliveredPriceKeys().catch(() => [])
+          if (cancelled) return
           runnerSeen = await syncBackgroundAlerts({
             cards,
             settings: {
@@ -123,7 +121,7 @@ export default function PriceAlertWatcher() {
             supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
             anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY,
             priceOf: await marketPriceLookup(cards, priceSource),
-            seenKeys: [...known].filter(k => String(k).startsWith('price:')),
+            seenKeys: known,
           }).catch(() => null) ?? []
           if (cancelled) return
         } else {
@@ -139,14 +137,14 @@ export default function PriceAlertWatcher() {
         // Capped: a genuinely wild day should not bury every other
         // notification, and the Movers panel shows the full list anyway.
         const batch = alerts.slice(0, 10)
-        await recordPriceAlertNotifications(user.id, batch.map(a => a.key))
+        const inserted = await recordPriceAlertNotifications(user.id, batch.map(a => a.key))
         if (cancelled) return
 
-        // Only the ones that were not already recorded get a phone
-        // notification. Without this, every app open would re-buzz about the
-        // same move for as long as it stayed inside the look-back window.
+        // A dismissed move is absent from the inbox. Only a successful new
+        // insert is evidence that this device should notify about the move.
+        if (runnerNeeded && inserted.size) rememberBackgroundPriceKeys([...inserted]).catch(() => {})
         const announced = new Set(runnerSeen)
-        const fresh = batch.filter(a => !known.has(a.key) && !announced.has(a.key))
+        const fresh = batch.filter(a => inserted.has(a.key) && !announced.has(a.key))
         if (fresh.length && phoneEnabled) {
           await notifyPriceAlerts(fresh, { symbol: historySource(priceSource).symbol })
         }
