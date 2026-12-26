@@ -5,9 +5,14 @@ import { Capacitor } from '@capacitor/core'
 import { isCurrentUserAdmin } from '../lib/admin'
 import { CameraPreview } from '@capacitor-community/camera-preview'
 import CardScanner from './CardScanner'
+import { readCollector } from './collectorReader'
+import { clearScanLog, getScanLog } from './scanLog'
 
 vi.mock('@capacitor/core', async importOriginal => ({
-  ...await importOriginal(), Capacitor: { isNativePlatform: () => true, isPluginAvailable: vi.fn(() => true) },
+  ...await importOriginal(), Capacitor: {
+    isNativePlatform: vi.fn(() => true), getPlatform: vi.fn(() => 'android'),
+    isPluginAvailable: vi.fn(() => true), nativePromise: vi.fn(async () => ({ text: '' })),
+  },
 }))
 vi.mock('@capacitor-community/camera-preview', () => ({
   CameraPreview: {
@@ -18,7 +23,10 @@ vi.mock('@capacitor-community/camera-preview', () => ({
 }))
 vi.mock('../components/Auth', () => ({ useAuth: () => ({ user: { id: 'tester' } }) }))
 vi.mock('../components/SettingsContext', () => ({ useSettings: () => ({}) }))
-vi.mock('../components/ToastContext', () => ({ useToast: () => () => {} }))
+vi.mock('../components/ToastContext', () => {
+  const toast = { error: vi.fn() }
+  return { useToast: () => toast }
+})
 vi.mock('../components/bottomBarClearance', () => ({ useBottomBarClearance() {}, SCANNER_BAR_HEIGHT: 40 }))
 vi.mock('../lib/admin', () => ({ isCurrentUserAdmin: vi.fn(async () => true) }))
 vi.mock('./DatabaseService', () => ({ databaseService: {
@@ -36,9 +44,16 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
 })
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  // Native teardown waits for the pending start before stopping the camera.
+  if (CameraPreview.start.mock.calls.length) {
+    await waitFor(() => expect(CameraPreview.stop).toHaveBeenCalledOnce())
+  }
   localStorage.clear()
+  clearScanLog()
+  Capacitor.isNativePlatform.mockReturnValue(true)
+  Capacitor.getPlatform.mockReturnValue('android')
   Capacitor.isPluginAvailable.mockReturnValue(true)
   isCurrentUserAdmin.mockResolvedValue(true)
   vi.restoreAllMocks()
@@ -49,28 +64,75 @@ it.each(['original', 'learned', 'hybrid', 'dual'])('keeps the camera opened for 
   localStorage.setItem('scanner-mode:tester', saved)
   const { unmount } = render(<CardScanner />)
   fireEvent.click(screen.getByLabelText('Scanner settings'))
-  const video = saved !== 'original'
-  await waitFor(() => expect(video ? getUserMedia : CameraPreview.start).toHaveBeenCalledOnce())
+  await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledOnce())
+  expect(CameraPreview.start).toHaveBeenCalledWith(expect.objectContaining({
+    enableHighResolution: true, position: 'rear', tapFocus: true,
+  }))
+  const initial = await screen.findByLabelText(saved === 'dual' ? 'Dual AI' : new RegExp('^' + saved + '$', 'i'))
+  expect(initial.checked).toBe(true)
+  if (saved === 'dual') await screen.findByText('Collector reader ready')
   for (const label of ['Hybrid', 'Learned', 'Dual AI', 'Original', 'Hybrid', 'Original']) {
     const radio = await screen.findByLabelText(label)
     fireEvent.click(radio)
     expect(radio.checked).toBe(true)
   }
-  expect(CameraPreview.start).toHaveBeenCalledTimes(video ? 0 : 1)
-  expect(getUserMedia).toHaveBeenCalledTimes(video ? 1 : 0)
+  expect(CameraPreview.start).toHaveBeenCalledOnce()
+  expect(getUserMedia).not.toHaveBeenCalled()
   expect(stop).not.toHaveBeenCalled()
   expect(CameraPreview.stop).not.toHaveBeenCalled()
   unmount()
-  await waitFor(() => expect(video ? stop : CameraPreview.stop).toHaveBeenCalledOnce())
+  await waitFor(() => expect(CameraPreview.stop).toHaveBeenCalledOnce())
 })
 
-it('disables Dual AI on an older Android build', async () => {
+it('uses the Android reader for the trial and real reads even when its plugin header is missing', async () => {
+  Capacitor.isPluginAvailable.mockReturnValue(false)
+  render(<CardScanner />)
+  fireEvent.click(screen.getByLabelText('Scanner settings'))
+  const dual = await screen.findByLabelText('Dual AI')
+  fireEvent.click(dual)
+  await screen.findByText('Collector reader ready')
+  expect(dual.checked).toBe(true)
+  const [name, method, strip] = Capacitor.nativePromise.mock.calls[0]
+  expect([name, method]).toEqual(['DeckloomCollector', 'read'])
+  expect(strip.gray).toHaveLength(122880)
+  expect(/^\/+$/.test(strip.gray)).toBe(true)
+  expect(getScanLog().some(e => e.line.includes('advertised=false test=ready'))).toBe(true)
+  Capacitor.nativePromise.mockResolvedValueOnce({ text: 'R 0292 DSK EN' })
+  const result = await readCollector(new Uint8Array(480 * 192))
+  expect(result.text).toBe('R 0292 DSK EN')
+  expect(Capacitor.nativePromise).toHaveBeenCalledTimes(2)
+})
+
+it('recovers from a missing reader and retries without restarting the camera', async () => {
+  Capacitor.isPluginAvailable.mockReturnValue(false)
+  Capacitor.nativePromise.mockRejectedValueOnce(new Error('unable to find plugin : DeckloomCollector'))
+  render(<CardScanner />)
+  fireEvent.click(screen.getByLabelText('Scanner settings'))
+  const dual = await screen.findByLabelText('Dual AI')
+  fireEvent.click(dual)
+  await screen.findByText(/could not find the collector reader/)
+  expect(screen.getByLabelText('Original').checked).toBe(true)
+  expect(getScanLog().some(e => e.line.includes('test=missing'))).toBe(true)
+  expect(localStorage.getItem('scanner-mode:tester')).toBe('original')
+  fireEvent.click(dual)
+  await screen.findByText('Collector reader ready')
+  expect(dual.checked).toBe(true)
+  expect(CameraPreview.start).toHaveBeenCalledOnce()
+  expect(CameraPreview.stop).not.toHaveBeenCalled()
+})
+
+it('keeps browser video and disables Dual AI outside the Android app', async () => {
+  Capacitor.isNativePlatform.mockReturnValue(false)
+  Capacitor.getPlatform.mockReturnValue('web')
   Capacitor.isPluginAvailable.mockReturnValue(false)
   render(<CardScanner />)
   fireEvent.click(screen.getByLabelText('Scanner settings'))
   expect((await screen.findByLabelText('Dual AI')).disabled).toBe(true)
   expect(screen.getByLabelText('Original').checked).toBe(true)
-  expect(screen.getByText(/requires the updated Android APK/)).toBeTruthy()
+  expect(screen.getByText(/needs the Android app/)).toBeTruthy()
+  expect(getUserMedia).toHaveBeenCalledOnce()
+  expect(CameraPreview.start).not.toHaveBeenCalled()
+  expect(Capacitor.nativePromise).not.toHaveBeenCalled()
 })
 
 it('hides the engine picker and ignores a saved Dual AI preference without admin rights', async () => {
@@ -81,4 +143,5 @@ it('hides the engine picker and ignores a saved Dual AI preference without admin
   await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledOnce())
   expect(screen.queryByLabelText('Dual AI')).toBeNull()
   expect(screen.queryByText('Scanner engine (admin)')).toBeNull()
+  expect(Capacitor.nativePromise).not.toHaveBeenCalled()
 })

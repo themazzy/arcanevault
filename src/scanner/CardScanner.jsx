@@ -35,10 +35,10 @@ import { CameraPreview } from '@capacitor-community/camera-preview'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { databaseService } from './DatabaseService'
 import { visionClient } from './visionClient'
-import { hasCollectorReader, readCollector } from './collectorReader'
+import { canCheckReader, checkCollectorReader, readCollector } from './collectorReader'
 import { decideDual, parseCollector, titleMatches } from './collectorMatch'
 import { fuseFrameHashes } from './hashFusion'
-import { activeMode, scannerModes, quickProbe, sameArtwork, chooseCapture, initialCamera, resolveCamera } from './scannerModes'
+import { activeMode, scannerModes, quickProbe, sameArtwork, chooseCapture } from './scannerModes'
 import { pushScanLog, getScanLog, clearScanLog, subscribeScanLog, formatScanLog, SCAN_LOG_LIMIT } from './scanLog'
 import { isCurrentUserAdmin } from '../lib/admin'
 import { useAuth } from '../components/Auth'
@@ -612,7 +612,10 @@ export default function CardScanner({ onMatch, onClose }) {
   const { user } = useAuth()
   const { price_source, new_decks_public } = useSettings()
   const toast = useToast()
-  const nativePlatform = Capacitor.isNativePlatform()
+  // Keep the same native preview, focus and flash across every detector.
+  // Choosing getUserMedia from a saved mode changed Android's low-light
+  // image processing on the next launch, even with the same rear camera.
+  const isNative = Capacitor.isNativePlatform()
 
   // No width query: the scanner is full-screen on every coarse-pointer device,
   // so its bar is bottom-pinned on a landscape tablet too. The clearance also
@@ -625,18 +628,14 @@ export default function CardScanner({ onMatch, onClose }) {
   const [adminId, setAdminId] = useState(null)
   const isAdmin = !!user?.id && user.id === adminId
   const [selection, setSelection] = useState(null)
-  const canRead = isAdmin && hasCollectorReader()
-  const mode = activeMode(user?.id, adminId, selection, canRead)
+  const [readerStatus, setReaderStatus] = useState(null)
+  const canCheck = isAdmin && canCheckReader()
+  const readerFailed = readerStatus !== null && readerStatus !== 'ready'
+  const mode = activeMode(user?.id, adminId, selection, canCheck)
   const dual = mode === 'dual'
   const experimental = mode !== 'original'
-  const [camera, setCamera] = useState(() => {
-    let saved
-    try { saved = localStorage.getItem('scanner-mode:' + user?.id) } catch { /* use default */ }
-    return initialCamera(nativePlatform, user?.id, saved)
-  })
-  const isNative = camera === 'snapshot'
   const cameraQueue = useRef(Promise.resolve())
-  const engine = mode + '/' + camera
+  const engine = mode + (isNative ? '/snapshot' : '/video')
   // Copy: getScanLog() hands back the live ring buffer, which pushScanLog
   // mutates in place — holding that array as state means rendering whatever it
   // happens to contain, with no re-render to say so.
@@ -647,24 +646,39 @@ export default function CardScanner({ onMatch, onClose }) {
     let cancelled = false
     setAdminId(null)
     setSelection(null)
-    const decide = approved => setCamera(current => resolveCamera(current, approved))
-    if (!user?.id) { decide(false); return undefined }
-    // A cached preference must never delay camera startup indefinitely offline.
-    const timeout = setTimeout(() => decide(false), 1500)
+    setReaderStatus(null)
+    if (!user?.id) return undefined
     isCurrentUserAdmin(user.id)
       .then(ok => {
-        if (cancelled) return
-        clearTimeout(timeout)
-        decide(ok)
-        if (!ok) return
+        if (cancelled || !ok) return
         setAdminId(user.id)
         try {
           setSelection({ owner: user.id, mode: localStorage.getItem('scanner-mode:' + user.id) })
         } catch { /* session-only selection */ }
       })
-      .catch(() => { if (!cancelled) decide(false) })
-    return () => { cancelled = true; clearTimeout(timeout) }
+      .catch(() => { /* Keep Original when admin status is unavailable. */ })
+    return () => { cancelled = true }
   }, [user?.id])
+
+  // Check only on an admin's first use of Dual AI. A failed trial restores
+  // Original, and tapping Dual AI again retries without restarting the camera.
+  const readerTrial = useRef(null)
+  useEffect(() => {
+    if (!dual || readerStatus !== null) return undefined
+    let cancelled = false
+    readerTrial.current ??= checkCollectorReader().finally(() => { readerTrial.current = null })
+    readerTrial.current.then(({ status, log }) => {
+      if (cancelled) return
+      pushScanLog(log)
+      setReaderStatus(status)
+      if (status !== 'ready') {
+        setSelection({ owner: adminId, mode: 'original' })
+        try { localStorage.setItem('scanner-mode:' + adminId, 'original') } catch { /* session only */ }
+        toast.error('Dual AI could not start the reader. Original is active.')
+      }
+    })
+    return () => { cancelled = true }
+  }, [dual, readerStatus, adminId, toast])
 
   // Subscribe only while the panel can actually show the log — a scan pushes a
   // line on every attempt and re-rendering the scanner for each one during
@@ -741,7 +755,8 @@ export default function CardScanner({ onMatch, onClose }) {
   const [flashMode, setFlashMode]   = useState('off')
   const [cameraStarted, setCameraStarted] = useState(false)
   const selectScanner = next => {
-    if (!isAdmin || scanningRef.current || next === mode || (next === 'dual' && !canRead)) return
+    if (!isAdmin || scanningRef.current || next === mode || (next === 'dual' && !canCheck)) return
+    if (readerFailed) setReaderStatus(null)
     setSelection({ owner: user.id, mode: next })
     try { localStorage.setItem('scanner-mode:' + user.id, next) } catch { /* optional */ }
     duplicateHoldUntilRef.current = 0
@@ -751,12 +766,12 @@ export default function CardScanner({ onMatch, onClose }) {
 
   useEffect(() => {
     if (!isAdmin) return
-    pushScanLog('[engine] ' + engine + ' · v2')
+    pushScanLog('[engine] ' + engine + ' · v3' + (canCheck ? '' : ' reader unavailable'))
     probeStatsRef.current = {
       count: 0, capMs: 0, detMs: 0, quads: 0, fulls: 0, maxStable: 0,
       maxDcx: 0, maxDarea: 0, lastEmit: performance.now(),
     }
-  }, [engine, isAdmin])
+  }, [engine, isAdmin, canCheck])
 
   const [setIcons, setSetIcons] = useState(() => loadSetIconCache())
   // Live lock-on overlay. Detections land in probeTargetRef (viewport CSS
@@ -854,7 +869,7 @@ export default function CardScanner({ onMatch, onClose }) {
   const [setPickerLoading, setSetPickerLoading] = useState(false)
   const [setPickerSearch, setSetPickerSearch] = useState('')
 
-  const isReady = dbReady && cameraStarted
+  const isReady = dbReady && cameraStarted && (!dual || readerStatus === 'ready')
   const availableFlashModes = flashModes.includes('torch')
     ? flashModes.filter(m => m === 'off' || m === 'torch')
     : flashModes
@@ -1023,7 +1038,6 @@ export default function CardScanner({ onMatch, onClose }) {
   // ── Camera start/stop ──────────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false
-    if (camera === 'pending') return undefined
     let nativeStarted = false
     let localStream = null
     // Engine selection is deliberately independent of camera ownership.
@@ -1086,11 +1100,6 @@ export default function CardScanner({ onMatch, onClose }) {
         }
       } catch (e) {
         if (!mountedRef.current || cancelled) return
-        if (!isNative && nativePlatform) {
-          pushScanLog('[camera] video failed (' + e.name + '), falling back to native snapshots')
-          setCamera('snapshot')
-          return
-        }
         setErrorMsg('Camera: ' + e.message)
         setCameraStarted(false)
       }
@@ -1117,7 +1126,7 @@ export default function CardScanner({ onMatch, onClose }) {
         video.srcObject = null
       }
     }
-  }, [camera, isNative, nativePlatform])
+  }, [isNative])
 
   useEffect(() => {
     if (!cameraStarted) return
@@ -3248,15 +3257,21 @@ export default function CardScanner({ onMatch, onClose }) {
               {Object.entries(scannerModes).map(([key, label]) => (
                 <label key={key}>
                   <input type="radio" name="scanner-engine" value={key}
-                    disabled={key === 'dual' && !canRead}
+                    disabled={key === 'dual' && !canCheck}
                     checked={mode === key} onChange={() => selectScanner(key)} />
                   {label}
                 </label>
               ))}
-              {!canRead && <span className={styles.settingsRowDesc}>Dual AI requires the updated Android APK.</span>}
+              {scanning && <span role="status">Finishing the current scan…</span>}
+              {!canCheck && <span role="status">Dual AI needs the Android app with the collector reader.</span>}
+              {dual && <span role="status">{readerStatus === 'ready' ? 'Collector reader ready' : 'Checking the collector reader…'}</span>}
+              {readerFailed && <span role="alert">
+                {readerStatus === 'missing' ? 'Android could not find the collector reader.' : `Collector reader check failed (${readerStatus}).`}
+                {' '}Original is active. Tap Dual AI to retry.
+              </span>}
               <span className={styles.settingsRowDesc}>
                 {dual ? 'Artwork + on-device set and collector number reader' : mode === 'original' ? 'Current scanner' : mode === 'hybrid' ? 'Independent edges + contours' : 'Trained border detector + contours'}
-                {' · '}{isNative ? 'Native snapshots' : 'Live video'}. Switching keeps this camera and the log. Session stats reset.
+                {' · '}{isNative ? 'Native camera preview' : 'Browser video'}. Switching keeps this camera and the log. Session stats reset.
               </span>
             </fieldset>
           )}
