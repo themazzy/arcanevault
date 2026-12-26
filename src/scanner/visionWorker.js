@@ -12,6 +12,7 @@ import {
   detectCardCorners, warpCard, cropCardFromReticle, cropArtRegion,
   rotateCard180, computeAllHashes, computeFullCardHash, isUsableArtCrop,
 } from './ScannerEngine.js'
+import { inspectFrame } from './experimentalDetection.js'
 import { flattenTileHashes } from './tileHash.js'
 
 // Current card being scanned (set by loadWarped / loadReticle), held so that
@@ -45,6 +46,12 @@ function serializeHashes(h) {
 self.onmessage = (event) => {
   const { id, type, payload } = event.data || {}
   try {
+    if (type === 'inspect') {
+      const result = inspectFrame(toFrame(payload.frame), payload.options)
+      self.postMessage({ id, ok: true, result })
+      return
+    }
+
     if (type === 'detect') {
       const frame = toFrame(payload.frame)
       const corners = detectCardCorners(frame, frame.width, frame.height, {

@@ -1,0 +1,28 @@
+export const scannerModes = { original: 'Original', hybrid: 'Hybrid', learned: 'Learned' }
+
+export function activeMode(userId, adminId, selection) {
+  if (!userId || userId !== adminId || selection?.owner !== userId) return 'original'
+  return Object.hasOwn(scannerModes, selection.mode) ? selection.mode : 'original'
+}
+
+export function sameArtwork(a, b) {
+  if (!a || !b || a.length !== b.length || !a.length) return false
+  let change = 0
+  for (let i = 0; i < a.length; i++) change += Math.abs(a[i] - b[i])
+  return change / a.length < 24
+}
+
+// Continue checking for a low-contrast card after a long empty-table period.
+export function quickProbe(misses) {
+  return misses === 0 || (misses > 6 && misses % 4 !== 0)
+}
+
+// A stale or moving frame can belong to a different card. After a short
+// wait, prefer the latest frame even if the device cannot sustain video rate.
+export function chooseCapture(previous, current, stable, since) {
+  if (previous && stable && current.captured - previous.captured <= 350 &&
+      sameArtwork(previous.thumb, current.thumb)) {
+    return previous.quality > current.quality ? previous : current
+  }
+  return current.captured - since >= 300 ? current : null
+}

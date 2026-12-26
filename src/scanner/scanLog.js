@@ -13,7 +13,7 @@
  * persist or transmit them.
  */
 
-export const SCAN_LOG_LIMIT = 40
+export const SCAN_LOG_LIMIT = 100
 
 const entries = []
 const listeners = new Set()
@@ -61,7 +61,7 @@ export function formatScanLog() {
   const stamp = at => new Date(at).toTimeString().slice(0, 8)
   const header = [
     `# DeckLoom scan log — ${entries.length} entries`,
-    `# ${new Date().toISOString()} · ${navigator.userAgent}`,
+    `# Build ${typeof __BUILD_SHA__ === 'string' ? __BUILD_SHA__ : 'dev'} · ${new Date().toISOString()} · ${navigator.userAgent}`,
     '',
   ].join('\n')
   return header + entries.map(e => `${stamp(e.at)} ${e.line}`).join('\n')

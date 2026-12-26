@@ -36,6 +36,7 @@ import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { databaseService } from './DatabaseService'
 import { visionClient } from './visionClient'
 import { fuseFrameHashes } from './hashFusion'
+import { activeMode, scannerModes, quickProbe, sameArtwork, chooseCapture } from './scannerModes'
 import { pushScanLog, getScanLog, clearScanLog, subscribeScanLog, formatScanLog, SCAN_LOG_LIMIT } from './scanLog'
 import { isCurrentUserAdmin } from '../lib/admin'
 import { useAuth } from '../components/Auth'
@@ -609,7 +610,7 @@ export default function CardScanner({ onMatch, onClose }) {
   const { user } = useAuth()
   const { price_source, new_decks_public } = useSettings()
   const toast = useToast()
-  const isNative = Capacitor.isNativePlatform()
+  const nativePlatform = Capacitor.isNativePlatform()
 
   // No width query: the scanner is full-screen on every coarse-pointer device,
   // so its bar is bottom-pinned on a landscape tablet too. The clearance also
@@ -619,7 +620,15 @@ export default function CardScanner({ onMatch, onClose }) {
 
   // Admin-only scan-log panel. The buffer always fills (it is a few KB of
   // strings); only the surface for reading it is gated.
-  const [isAdmin, setIsAdmin] = useState(false)
+  const [adminId, setAdminId] = useState(null)
+  const isAdmin = !!user?.id && user.id === adminId
+  const [selection, setSelection] = useState(null)
+  const mode = activeMode(user?.id, adminId, selection)
+  const experimental = mode !== 'original'
+  const [streamFailed, setStreamFailed] = useState(false)
+  const isNative = nativePlatform && (!experimental || streamFailed)
+  const cameraQueue = useRef(Promise.resolve())
+  const engine = mode + '/' + (isNative ? 'snapshot' : 'video')
   // Copy: getScanLog() hands back the live ring buffer, which pushScanLog
   // mutates in place — holding that array as state means rendering whatever it
   // happens to contain, with no re-render to say so.
@@ -628,10 +637,18 @@ export default function CardScanner({ onMatch, onClose }) {
 
   useEffect(() => {
     let cancelled = false
-    if (!user?.id) { setIsAdmin(false); return undefined }
+    setAdminId(null)
+    setSelection(null)
+    if (!user?.id) return undefined
     isCurrentUserAdmin(user.id)
-      .then(ok => { if (!cancelled) setIsAdmin(!!ok) })
-      .catch(() => { if (!cancelled) setIsAdmin(false) })
+      .then(ok => {
+        if (cancelled || !ok) return
+        setAdminId(user.id)
+        try {
+          setSelection({ owner: user.id, mode: localStorage.getItem('scanner-mode:' + user.id) })
+        } catch { /* session-only selection */ }
+      })
+      .catch(() => { if (!cancelled) setAdminId(null) })
     return () => { cancelled = true }
   }, [user?.id])
 
@@ -709,6 +726,25 @@ export default function CardScanner({ onMatch, onClose }) {
   const [flashModes, setFlashModes] = useState([])
   const [flashMode, setFlashMode]   = useState('off')
   const [cameraStarted, setCameraStarted] = useState(false)
+  const selectScanner = next => {
+    if (!isAdmin || scanningRef.current || next === mode) return
+    setSelection({ owner: user.id, mode: next })
+    try { localStorage.setItem('scanner-mode:' + user.id, next) } catch { /* optional */ }
+    if (nativePlatform && next === 'original') setStreamFailed(false)
+    duplicateHoldUntilRef.current = 0
+    sessionStatsRef.current = { attempts: 0, hits: 0, totalMs: 0, hitMs: 0, missMs: 0 }
+    setSessionStatsDisplay({ ...sessionStatsRef.current })
+  }
+
+  useEffect(() => {
+    if (!isAdmin) return
+    pushScanLog('[engine] ' + engine + ' · v1')
+    probeStatsRef.current = {
+      count: 0, capMs: 0, detMs: 0, quads: 0, fulls: 0, maxStable: 0,
+      maxDcx: 0, maxDarea: 0, lastEmit: performance.now(),
+    }
+  }, [engine, isAdmin])
+
   const [setIcons, setSetIcons] = useState(() => loadSetIconCache())
   // Live lock-on overlay. Detections land in probeTargetRef (viewport CSS
   // coords); a rAF loop eases displayQuadRef toward the target and writes the
@@ -976,9 +1012,14 @@ export default function CardScanner({ onMatch, onClose }) {
     let cancelled = false
     let nativeStarted = false
     let localStream = null
-    ;(async () => {
+    // Switching between the plugin and WebView video must release the old
+    // rear camera before the next owner requests it.
+    setCameraStarted(false)
+    setFlashModes([])
+    cameraQueue.current = cameraQueue.current.then(async () => {
+      if (cancelled) return
       try {
-        if (mountedRef.current && !cancelled) { setErrorMsg(null); setCameraStarted(false) }
+        setErrorMsg(null)
         if (isNative) {
           await CameraPreview.start({
             position: 'rear', toBack: true,
@@ -987,15 +1028,14 @@ export default function CardScanner({ onMatch, onClose }) {
             enableZoom: true, tapFocus: true,
           })
           nativeStarted = true
+          if (cancelled) return
           const startedState = await CameraPreview.isCameraStarted().catch(() => ({ value: true }))
           if (!mountedRef.current || cancelled) return
           setCameraStarted(!!startedState?.value)
           const supported = await CameraPreview.getSupportedFlashModes().catch(() => ({ result: [] }))
           if (!mountedRef.current || cancelled) return
           setFlashModes(Array.isArray(supported?.result) ? supported.result : [])
-          const desiredFlash = (supported?.result || []).includes(flashMode)
-            ? flashMode : ((supported?.result || []).includes('off') ? 'off' : '')
-          if (desiredFlash && mountedRef.current && !cancelled) setFlashMode(desiredFlash)
+          setFlashMode(current => supported?.result?.includes(current) ? current : 'off')
         } else {
           const stream = await navigator.mediaDevices.getUserMedia({
             video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -1018,6 +1058,7 @@ export default function CardScanner({ onMatch, onClose }) {
             const track = stream.getVideoTracks()[0]
             if (track) {
               const caps = track.getCapabilities?.() ?? {}
+              if (caps.torch) setFlashModes(['off', 'torch'])
               const advanced = {}
               if (caps.focusMode?.includes('continuous')) advanced.focusMode = 'continuous'
               if (caps.exposureMode?.includes('continuous')) advanced.exposureMode = 'continuous'
@@ -1031,13 +1072,22 @@ export default function CardScanner({ onMatch, onClose }) {
           }
         }
       } catch (e) {
-        if (mountedRef.current && !cancelled) { setErrorMsg('Camera: ' + e.message); setCameraStarted(false) }
+        if (!mountedRef.current || cancelled) return
+        if (!isNative && nativePlatform) {
+          pushScanLog('[camera] video failed (' + e.name + '), falling back to native snapshots')
+          setStreamFailed(true)
+          return
+        }
+        setErrorMsg('Camera: ' + e.message)
+        setCameraStarted(false)
       }
-    })()
+    })
     return () => {
       cancelled = true
       if (isNative) {
-        if (nativeStarted) CameraPreview.stop().catch(() => {})
+        cameraQueue.current = cameraQueue.current.then(async () => {
+          if (nativeStarted) await CameraPreview.stop().catch(() => {})
+        })
         return
       }
       const stream = localStream || cameraStreamRef.current
@@ -1054,7 +1104,7 @@ export default function CardScanner({ onMatch, onClose }) {
         video.srcObject = null
       }
     }
-  }, [isNative])
+  }, [isNative, nativePlatform])
 
   useEffect(() => {
     if (!cameraStarted) return
@@ -1484,6 +1534,15 @@ export default function CardScanner({ onMatch, onClose }) {
 
   // ── Capture + scan logic ───────────────────────────────────────────────────
 
+  const previewBuffers = useRef([])
+  useEffect(() => { if (!experimental) previewBuffers.current = [] }, [experimental])
+  const nextCanvas = useCallback(() => {
+    const pool = previewBuffers.current
+    if (pool.length < 2) pool.push(document.createElement('canvas'))
+    pool.reverse()
+    return pool[0]
+  }, [])
+
   const captureFrame = useCallback(async ({ quality = NATIVE_CAPTURE_QUALITY } = {}) => {
     if (isNative) {
       await sleep(NATIVE_CAPTURE_SETTLE_MS)
@@ -1521,7 +1580,9 @@ export default function CardScanner({ onMatch, onClose }) {
       const vid = videoRef.current
       if (!vid?.videoWidth) return null
       const w = vid.videoWidth, h = vid.videoHeight
-      const canvas = canvasRef.current
+      // Keep the previous candidate's pixels immutable while evaluating
+      // the next frame. The two canvases alternate, bounding retained memory.
+      const canvas = experimental ? nextCanvas() : canvasRef.current
       if (canvas.width !== w) canvas.width = w
       if (canvas.height !== h) canvas.height = h
       const ctx2d = canvas.getContext('2d', { willReadFrequently: true })
@@ -1534,9 +1595,9 @@ export default function CardScanner({ onMatch, onClose }) {
       const getFullImageData = () => ctx2d.getImageData(0, 0, w, h)
       return { getFullImageData, w, h, smallImageData, sw, sh }
     }
-  }, [isNative])
+  }, [isNative, experimental, nextCanvas])
 
-  const scanSingleFrame = useCallback(async ({ cornersOnly = false, allowedSets = null, prefetched = null, broadBudget = null } = {}) => {
+  const scanSingleFrame = useCallback(async ({ cornersOnly = false, allowedSets = null, prefetched = null, broadBudget = null, contourRetry = false } = {}) => {
     // The auto-scan probe hands over its frame + detected corners so the
     // first sample skips a capture (native captureSample costs ~250 ms) and
     // a detection pass.
@@ -1560,7 +1621,14 @@ export default function CardScanner({ onMatch, onClose }) {
       // Corner detection runs in the vision worker on the pre-downscaled
       // (sw×sh) frame. Scale corners back to full-res coords for the warp.
       t0 = performance.now()
-      cornersSmall = await visionClient.detect(frame.smallImageData)
+      if (experimental && !contourRetry) {
+        const detection = await visionClient.inspect(frame.smallImageData, { mode })
+        cornersSmall = detection.corners
+        timing.method = detection.method + (detection.corners ? ` q=${detection.quality} ${w}x${h}` : '')
+      } else {
+        cornersSmall = await visionClient.detect(frame.smallImageData)
+        if (contourRetry) timing.method = cornersSmall ? 'contour-retry' : 'contour-miss'
+      }
       timing.detect = performance.now() - t0
     }
     const scaleX = w / sw, scaleY = h / sh
@@ -1707,7 +1775,7 @@ export default function CardScanner({ onMatch, onClose }) {
       candidateCount: bestStats.candidateCount, totalCount: bestStats.totalCount,
       variant: bestVariant, source: bestSource, cardLoaded, primaryHashes, timing,
     }
-  }, [captureFrame])
+  }, [captureFrame, experimental, mode])
 
 
   // `options.prefetched` comes from the auto-scan probe (frame + corners for
@@ -1750,6 +1818,9 @@ export default function CardScanner({ onMatch, onClose }) {
           cornersOnly: isAutoScan,
           allowedSets,
           prefetched: i === 0 ? prefetched : null,
+          // An edge fit can be plausible but biased (e.g. the sleeve rim).
+          // Give the original contour pipeline an independent second look.
+          contourRetry: experimental && i === 1,
           broadBudget,
         })
         anyCardLoaded ||= !!result.cardLoaded
@@ -1905,10 +1976,11 @@ export default function CardScanner({ onMatch, onClose }) {
           // rejection is unattributable: "95 > 90" cannot distinguish the gate
           // correctly blocking a wrong card from it squeezing out a real one,
           // which is exactly the evidence needed to tune MATCH_ACCEPT_CEILING.
-          `[scan] ${elapsed}ms ${match
+          `[scan] ${engine} ${elapsed}ms ${match
             ? `hit "${match.name}"${isDuplicate ? ' (dup)' : ''}`
             : `miss (${acceptance.reason})${bestObserved ? ` rejected "${bestObserved.name}"` : ''}`}` +
           ` | frames ${frameSummaries.join(' ')}` +
+          (experimental ? ` | detector ${[prefetched?.detail, ...frameTimings.map(t => t.method)].filter(Boolean).join(',')}` : '') +
           ` | cap ${r(stage.capture)} det ${r(stage.detect)} warp ${r(stage.warp)} hash ${r(stage.hash)} match ${r(stage.match)}` +
           ` | ladder ${stage.rounds}` +
           (fusionMs ? ` | fusion ${r(fusionMs)}` : '') +
@@ -1918,7 +1990,7 @@ export default function CardScanner({ onMatch, onClose }) {
             ? ` | probe ×${probeStats.count} cap ${r(probeStats.capMs)} det ${r(probeStats.detMs)}` +
               ` drift ${r(probeStats.maxDcx)}px`
             : '') +
-          ` | mode ${isAutoScan ? 'auto' : 'manual'}`
+          ` | mode ${isAutoScan ? 'auto' : 'manual'} | pack ${databaseService.cardCount}`
         console.info(line)
         // Same string into the in-app buffer so the copied log and the console
         // can never disagree. Admin-only surface; see the settings panel.
@@ -1949,12 +2021,13 @@ export default function CardScanner({ onMatch, onClose }) {
       onMatch?.(match)
       return 'added'
     } catch (e) {
+      pushScanLog('[scan] ' + engine + ' error ' + e.name)
       if (DEBUG && mountedRef.current) setDebugInfo(d => ({ ...(d||{}), decision: `error: ${e.message}` }))
     } finally {
       scanningRef.current = false
       if (mountedRef.current) setScanning(false)
     }
-  }, [isReady, scanSingleFrame, addToPending, onMatch, lockSet, lockedSets, preferFoil])
+  }, [isReady, scanSingleFrame, addToPending, onMatch, lockSet, lockedSets, preferFoil, engine, experimental])
 
   // Manual override for the auto-scan duplicate guard: clears the remembered
   // name+foil so the next match is never treated as a repeat, even if it's the
@@ -1991,6 +2064,12 @@ export default function CardScanner({ onMatch, onClose }) {
     let lastSig = null
     let stableCount = 0
     let missStreak = 0
+    let tracked = null
+    let pending = null
+    let firstSeen = 0
+    let lastThumb = null
+    let lastVideoTime = -1
+    let lastDetection = null
     // When the current run of quad-less probes began (0 = a quad is showing).
     let quadLostSince = 0
 
@@ -2039,9 +2118,19 @@ export default function CardScanner({ onMatch, onClose }) {
 
     const loop = async () => {
       if (cancelled) return
-      let delay = AUTOSCAN_PROBE_INTERVAL_MS
+      let delay = experimental && !isNative ? 16 : AUTOSCAN_PROBE_INTERVAL_MS
+      if (scanningRef.current) pending = null
       if (!scanningRef.current) {
         try {
+          // Process the latest video frame only. No queue of stale snapshots.
+          if (experimental && !isNative) {
+            const time = videoRef.current?.currentTime
+            if (time === lastVideoTime) {
+              timer = setTimeout(loop, delay)
+              return
+            }
+            lastVideoTime = time
+          }
           const probeT0 = performance.now()
           const frame = await captureFrame({ quality: NATIVE_PROBE_QUALITY })
           const probeCapMs = performance.now() - probeT0
@@ -2051,11 +2140,24 @@ export default function CardScanner({ onMatch, onClose }) {
           // (costs ~one old-style full detection every ~270 ms while idle).
           // Full detection while we have plausibly just lost a card; back to
           // the cheap pass once the streak says the frame is simply empty.
-          const quick = !(missStreak >= AUTOSCAN_ESCALATE_AFTER &&
+          const quick = experimental ? quickProbe(missStreak) : !(missStreak >= AUTOSCAN_ESCALATE_AFTER &&
                           missStreak <= AUTOSCAN_ESCALATE_MAX_MISSES &&
                           missStreak % AUTOSCAN_ESCALATE_EVERY === 0)
           const detT0 = performance.now()
-          const corners = frame ? await visionClient.detect(frame.smallImageData, { quick }) : null
+          if (cancelled) return
+          const detection = experimental && frame
+            ? await visionClient.inspect(frame.smallImageData, { mode, quick, previous: tracked })
+            : null
+          const corners = detection ? detection.corners :
+            frame ? await visionClient.detect(frame.smallImageData, { quick }) : null
+          if (cancelled) return
+          if (scanningRef.current) {
+            pending = null
+            timer = setTimeout(loop, delay)
+            return
+          }
+          tracked = corners
+          lastDetection = detection?.method
           // Accumulated until the next scan consumes it, so the [scan] line can
           // attribute time spent waiting for the probe loop rather than scanning.
           probeStatsRef.current.count++
@@ -2079,30 +2181,44 @@ export default function CardScanner({ onMatch, onClose }) {
             }
             stableCount = stable ? stableCount + 1 : 1
             probeStatsRef.current.maxStable = Math.max(probeStatsRef.current.maxStable, stableCount)
-            if (!stable) duplicateHoldUntilRef.current = 0
+            const changed = experimental && !sameArtwork(lastThumb, detection.thumb)
+            if (!stable || changed) duplicateHoldUntilRef.current = 0
             lastSig = sig
             if (stableCount >= AUTOSCAN_PROBE_STABLE) {
               if (Date.now() < duplicateHoldUntilRef.current) {
                 // Same card still sitting there — keep tracking, don't re-scan.
                 stableCount = AUTOSCAN_PROBE_STABLE
               } else {
-                stableCount = 0
-                lastSig = null
-                // Reuse this probe's frame + corners for the scan's first sample.
-                const outcome = await handleScan({
-                  prefetched: {
-                    getFullImageData: frame.getFullImageData,
-                    w: frame.w, h: frame.h, sw: frame.sw, sh: frame.sh,
-                    corners,
-                  },
-                })
-                if (outcome === 'duplicate') {
-                  duplicateHoldUntilRef.current = Date.now() + AUTOSCAN_DUPLICATE_COOLDOWN_MS
+                const candidate = {
+                  getFullImageData: frame.getFullImageData,
+                  w: frame.w, h: frame.h, sw: frame.sw, sh: frame.sh, corners,
+                  detail: detection && `${detection.method} support=${detection.support}% quality=${detection.quality} ${frame.w}x${frame.h}`,
+                  quality: detection?.quality, thumb: detection?.thumb, captured: probeT0,
                 }
-                delay = AUTOSCAN_AFTER_SCAN_MS
+                // Compare two consecutive views of the same card. A new
+                // position or artwork invalidates the earlier capture.
+                if (!pending) firstSeen = probeT0
+                const chosen = experimental && !isNative
+                  ? chooseCapture(pending, candidate, stable, firstSeen)
+                  : candidate
+                if (!chosen) {
+                  pending = candidate
+                } else {
+                  if (experimental) chosen.detail += ' acquisition=' + Math.round(performance.now() - firstSeen) + 'ms'
+                  pending = null
+                  stableCount = 0
+                  if (!experimental) lastSig = null
+                  lastThumb = chosen.thumb
+                  const outcome = await handleScan({ prefetched: chosen })
+                  if (outcome === 'duplicate' || (experimental && outcome === 'added')) {
+                    duplicateHoldUntilRef.current = Date.now() + AUTOSCAN_DUPLICATE_COOLDOWN_MS
+                  }
+                  delay = experimental ? 40 : AUTOSCAN_AFTER_SCAN_MS
+                }
               }
             }
           } else {
+            pending = null
             missStreak++
             stableCount = 0
             lastSig = null
@@ -2117,7 +2233,10 @@ export default function CardScanner({ onMatch, onClose }) {
             }
             showQuad(null)
           }
-        } catch { /* keep probing */ }
+        } catch (e) {
+          pending = null
+          pushScanLog('[probe] ' + engine + ' error ' + e.name)
+        }
 
         // Periodic probe report. Only fires when a scan has NOT drained the
         // accumulator, so a healthy scanning session stays quiet and a loop
@@ -2129,10 +2248,11 @@ export default function CardScanner({ onMatch, onClose }) {
           const r = Math.round
           const per = r((now - ps.lastEmit) / ps.count)
           pushScanLog(
-            `[probe] ×${ps.count} over ${r(now - ps.lastEmit)}ms (${per}ms/probe)` +
+            `[probe] ${engine} ×${ps.count} over ${r(now - ps.lastEmit)}ms (${per}ms/probe)` +
             ` | quad ${ps.quads}/${ps.count} (full ${ps.fulls}) stable-max ${ps.maxStable}/${AUTOSCAN_PROBE_STABLE}` +
             ` | drift ${r(ps.maxDcx)}px (limit ${AUTOSCAN_PROBE_EPS_PX})` +
             ` darea ${r(ps.maxDarea * 100)}% (limit ${r(AUTOSCAN_PROBE_AREA_TOL * 100)})` +
+            (lastDetection ? ` | detector ${lastDetection}` : '') +
             ` | cap ${r(ps.capMs)} det ${r(ps.detMs)}`,
           )
           probeStatsRef.current = {
@@ -2154,7 +2274,7 @@ export default function CardScanner({ onMatch, onClose }) {
       displayQuadRef.current = null
       setTrackLocked(false)
     }
-  }, [autoScan, autoScanPaused, isReady, addFlowOpen, basketExpanded, manualSearchOpen, settingsOpen, setPickerOpen, printingPickerFor, handleScan, captureFrame])
+  }, [autoScan, autoScanPaused, isReady, addFlowOpen, basketExpanded, manualSearchOpen, settingsOpen, setPickerOpen, printingPickerFor, handleScan, captureFrame, experimental, mode, engine, isNative])
 
   // ── Derived ────────────────────────────────────────────────────────────────
 
@@ -3051,6 +3171,23 @@ export default function CardScanner({ onMatch, onClose }) {
                 Reset stats
               </button>
             </div>
+          )}
+
+          {isAdmin && (
+            <fieldset className={styles.enginePicker} disabled={scanning}>
+              <legend>Scanner engine (admin)</legend>
+              {Object.entries(scannerModes).map(([key, label]) => (
+                <label key={key}>
+                  <input type="radio" name="scanner-engine" value={key}
+                    checked={mode === key} onChange={() => selectScanner(key)} />
+                  {label}
+                </label>
+              ))}
+              <span className={styles.settingsRowDesc}>
+                {mode === 'original' ? 'Current scanner' : mode === 'hybrid' ? 'Independent edges + contours' : 'Trained border detector + contours'}
+                {' · '}{isNative ? 'Native snapshots' : 'Live video'}. Switching resets session stats and keeps the log.
+              </span>
+            </fieldset>
           )}
 
           {/* Admin-only: the per-scan stage breakdown that otherwise needs USB

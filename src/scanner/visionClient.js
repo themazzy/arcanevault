@@ -12,6 +12,7 @@ import {
   detectCardCorners, warpCard, cropCardFromReticle, cropArtRegion,
   rotateCard180, computeAllHashes, computeFullCardHash, isUsableArtCrop,
 } from './ScannerEngine.js'
+import { inspectFrame } from './experimentalDetection.js'
 import { flattenTileHashes } from './tileHash.js'
 
 function serializeHashes(h) {
@@ -94,6 +95,17 @@ class VisionClient {
    */
   static _usable(imageData) {
     return imageData.data.byteLength > 0
+  }
+
+  async inspect(imageData, options) {
+    try {
+      return await this._post('inspect', {
+        frame: VisionClient._frame(imageData), options,
+      }, [imageData.data.buffer])
+    } catch {
+      if (!VisionClient._usable(imageData)) return { corners: null, method: 'worker-error' }
+      return inspectFrame(imageData, options)
+    }
   }
 
   /** Detect card corners on a (downscaled) frame. quick = pass 1 only. */

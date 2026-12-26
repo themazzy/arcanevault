@@ -2312,3 +2312,23 @@
     transition: none !important;
   }
 }
+
+.enginePicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 12px 14px;
+  padding: 8px 0;
+  border: 0;
+  font-size: .82rem;
+}
+.enginePicker legend { color: var(--gold, #c9a84c); }
+.enginePicker label {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  gap: 4px;
+  cursor: pointer;
+}
+.enginePicker input { margin: 0; accent-color: var(--gold, #c9a84c); }
+.enginePicker span { width: 100%; }
