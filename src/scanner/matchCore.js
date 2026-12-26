@@ -343,7 +343,7 @@ export function createMatcher(store) {
     if (!store.count) {
       return { best: null, second: null, candidateCount: 0, totalCount: 0, bestLabel: null }
     }
-    const { weakDistance = 122, weakGap = 8 } = opts
+    const { weakDistance = 122, weakGap = 8, variantExitDistance = weakDistance } = opts
     let best = null, second = null, candidateCount = 0
     let fallback = null, bestLabel = null, diffGap = 0
     for (const { hash, label } of queries) {
@@ -355,7 +355,7 @@ export function createMatcher(store) {
         candidateCount = result.candidateCount
         fallback = result.fallback; bestLabel = label
       }
-      if (result.best && result.best.distance <= weakDistance && result.diffGap >= weakGap) break
+      if (result.best && result.best.distance <= variantExitDistance && result.diffGap >= weakGap) break
     }
     return { best, second, diffGap, candidateCount, totalCount: store.count, fallback, bestLabel }
   }

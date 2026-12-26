@@ -18,6 +18,7 @@ import { flattenTileHashes } from './tileHash.js'
 function serializeHashes(h) {
   return {
     hash: h.hash ? Array.from(h.hash) : null,
+    sleeveHash: h.sleeveHash ? Array.from(h.sleeveHash) : null,
     foilHash: h.foilHash ? Array.from(h.foilHash) : null,
     darkHash: h.darkHash ? Array.from(h.darkHash) : null,
     colorHash: h.colorHash ? Array.from(h.colorHash) : null,
@@ -167,9 +168,9 @@ class VisionClient {
    * are null when the crop was unusable. Hash arrays are plain number[] ready
    * for the match worker.
    */
-  async hashVariants(variants, { rot180 = false, tileGrid = 0 } = {}) {
+  async hashVariants(variants, { rot180 = false, tileGrid = 0, sleeve = false } = {}) {
     try {
-      return await this._post('hashVariants', { variants, rot180, tileGrid })
+      return await this._post('hashVariants', { variants, rot180, tileGrid, sleeve })
     } catch {
       let base = this._localCard
       if (rot180 && base) {
@@ -180,7 +181,7 @@ class VisionClient {
       const results = variants.map(variant => {
         const art = cropArtRegion(base, variant)
         if (!art || !isUsableArtCrop(art)) return null
-        try { return serializeHashes(computeAllHashes(art, { tileGrid })) } catch { return null }
+        try { return serializeHashes(computeAllHashes(art, { tileGrid, sleeve })) } catch { return null }
       })
       let fullHash = null
       try {

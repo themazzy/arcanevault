@@ -98,11 +98,15 @@ function describe(gray, w, corners) {
       const p = at('y') * w + at('x')
       const value = gray[p]
       thumb.push(value)
-      if (value >= 246) glare++
-      edge += Math.abs(value - gray[p + 1]) + Math.abs(value - gray[p + w])
+      // Do not reward the boundary of a clipped highlight as sharp artwork.
+      if (value >= 245) glare++
+      else {
+        if (gray[p + 1] < 245) edge += Math.abs(value - gray[p + 1])
+        if (gray[p + w] < 245) edge += Math.abs(value - gray[p + w])
+      }
     }
   }
-  return { thumb, quality: Math.round(edge / 80 - glare / 4) }
+  return { thumb, quality: Math.round(edge / 80 - glare / 2), clipped: Math.round(100 * glare / thumb.length) }
 }
 
 export function inspectFrame(frame, { mode, previous, quick }) {

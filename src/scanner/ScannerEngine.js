@@ -26,6 +26,7 @@ import {
   computeHashFromGray, computeHashFromGrayGlare, computeHashFromGrayDark,
   rgbToGray32x32, rgbToSaturation32x32, hashToHex as _hashToHex, applyCLAHE,
 } from './hashCore.js'
+import { sleeveHash } from './sleeveGlare.js'
 import { computeTileHashes } from './tileHash.js'
 import {
   rgbaToGrayU8, rgbaToChromaU8, gaussianBlurGray, canny, dilate3,
@@ -338,13 +339,14 @@ export function computeFullCardHash(cardImageData) {
  * Each of those had a standalone computePHash256* wrapper until 2026-08-08;
  * they were dead once this batched them into one resize.
  */
-export function computeAllHashes(artImageData, { tileGrid = 0 } = {}) {
+export function computeAllHashes(artImageData, { tileGrid = 0, sleeve = false } = {}) {
   const rgba = resizeArtTo32(artImageData)
   const gray = rgbToGray32x32(rgba, 4)
   const mean = gray.reduce((s, v) => s + v, 0) / gray.length
   return {
     hash:      computeHashFromGray(gray),
     foilHash:  computeHashFromGrayGlare(gray),
+    sleeveHash: sleeve ? sleeveHash(gray) : null,
     darkHash:  mean < 80 ? computeHashFromGrayDark(gray) : null,
     colorHash: computeHashFromGray(rgbToSaturation32x32(rgba, 4)),
     tileHashes: tileGrid > 0 ? computeTileHashes(artImageData, tileGrid) : null,

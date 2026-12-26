@@ -36,7 +36,7 @@ import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { databaseService } from './DatabaseService'
 import { visionClient } from './visionClient'
 import { fuseFrameHashes } from './hashFusion'
-import { activeMode, scannerModes, quickProbe, sameArtwork, chooseCapture } from './scannerModes'
+import { activeMode, scannerModes, quickProbe, sameArtwork, chooseCapture, initialCamera, resolveCamera } from './scannerModes'
 import { pushScanLog, getScanLog, clearScanLog, subscribeScanLog, formatScanLog, SCAN_LOG_LIMIT } from './scanLog'
 import { isCurrentUserAdmin } from '../lib/admin'
 import { useAuth } from '../components/Auth'
@@ -625,10 +625,14 @@ export default function CardScanner({ onMatch, onClose }) {
   const [selection, setSelection] = useState(null)
   const mode = activeMode(user?.id, adminId, selection)
   const experimental = mode !== 'original'
-  const [streamFailed, setStreamFailed] = useState(false)
-  const isNative = nativePlatform && (!experimental || streamFailed)
+  const [camera, setCamera] = useState(() => {
+    let saved
+    try { saved = localStorage.getItem('scanner-mode:' + user?.id) } catch { /* use default */ }
+    return initialCamera(nativePlatform, user?.id, saved)
+  })
+  const isNative = camera === 'snapshot'
   const cameraQueue = useRef(Promise.resolve())
-  const engine = mode + '/' + (isNative ? 'snapshot' : 'video')
+  const engine = mode + '/' + camera
   // Copy: getScanLog() hands back the live ring buffer, which pushScanLog
   // mutates in place — holding that array as state means rendering whatever it
   // happens to contain, with no re-render to say so.
@@ -639,17 +643,23 @@ export default function CardScanner({ onMatch, onClose }) {
     let cancelled = false
     setAdminId(null)
     setSelection(null)
-    if (!user?.id) return undefined
+    const decide = approved => setCamera(current => resolveCamera(current, approved))
+    if (!user?.id) { decide(false); return undefined }
+    // A cached preference must never delay camera startup indefinitely offline.
+    const timeout = setTimeout(() => decide(false), 1500)
     isCurrentUserAdmin(user.id)
       .then(ok => {
-        if (cancelled || !ok) return
+        if (cancelled) return
+        clearTimeout(timeout)
+        decide(ok)
+        if (!ok) return
         setAdminId(user.id)
         try {
           setSelection({ owner: user.id, mode: localStorage.getItem('scanner-mode:' + user.id) })
         } catch { /* session-only selection */ }
       })
-      .catch(() => { if (!cancelled) setAdminId(null) })
-    return () => { cancelled = true }
+      .catch(() => { if (!cancelled) decide(false) })
+    return () => { cancelled = true; clearTimeout(timeout) }
   }, [user?.id])
 
   // Subscribe only while the panel can actually show the log — a scan pushes a
@@ -730,7 +740,6 @@ export default function CardScanner({ onMatch, onClose }) {
     if (!isAdmin || scanningRef.current || next === mode) return
     setSelection({ owner: user.id, mode: next })
     try { localStorage.setItem('scanner-mode:' + user.id, next) } catch { /* optional */ }
-    if (nativePlatform && next === 'original') setStreamFailed(false)
     duplicateHoldUntilRef.current = 0
     sessionStatsRef.current = { attempts: 0, hits: 0, totalMs: 0, hitMs: 0, missMs: 0 }
     setSessionStatsDisplay({ ...sessionStatsRef.current })
@@ -738,7 +747,7 @@ export default function CardScanner({ onMatch, onClose }) {
 
   useEffect(() => {
     if (!isAdmin) return
-    pushScanLog('[engine] ' + engine + ' · v1')
+    pushScanLog('[engine] ' + engine + ' · v2')
     probeStatsRef.current = {
       count: 0, capMs: 0, detMs: 0, quads: 0, fulls: 0, maxStable: 0,
       maxDcx: 0, maxDarea: 0, lastEmit: performance.now(),
@@ -1010,10 +1019,10 @@ export default function CardScanner({ onMatch, onClose }) {
   // ── Camera start/stop ──────────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false
+    if (camera === 'pending') return undefined
     let nativeStarted = false
     let localStream = null
-    // Switching between the plugin and WebView video must release the old
-    // rear camera before the next owner requests it.
+    // Engine selection is deliberately independent of camera ownership.
     setCameraStarted(false)
     setFlashModes([])
     cameraQueue.current = cameraQueue.current.then(async () => {
@@ -1075,7 +1084,7 @@ export default function CardScanner({ onMatch, onClose }) {
         if (!mountedRef.current || cancelled) return
         if (!isNative && nativePlatform) {
           pushScanLog('[camera] video failed (' + e.name + '), falling back to native snapshots')
-          setStreamFailed(true)
+          setCamera('snapshot')
           return
         }
         setErrorMsg('Camera: ' + e.message)
@@ -1104,14 +1113,17 @@ export default function CardScanner({ onMatch, onClose }) {
         video.srcObject = null
       }
     }
-  }, [isNative, nativePlatform])
+  }, [camera, isNative, nativePlatform])
 
   useEffect(() => {
     if (!cameraStarted) return
-    if (isNative) { CameraPreview.setFlashMode({ flashMode }).catch(() => {}); return }
+    if (isNative) {
+      if (flashModes.includes(flashMode)) CameraPreview.setFlashMode({ flashMode }).catch(() => {})
+      return
+    }
     const track = videoRef.current?.srcObject?.getVideoTracks?.()?.[0]
     if (track) track.applyConstraints({ advanced: [{ torch: flashMode === 'torch' || flashMode === 'on' }] }).catch(() => {})
-  }, [cameraStarted, flashMode, isNative])
+  }, [cameraStarted, flashMode, flashModes, isNative])
 
   // Fetch icons for set codes we don't have yet. Skips codes already in
   // flight, and codes Scryfall has already answered without an icon — only a
@@ -1624,7 +1636,7 @@ export default function CardScanner({ onMatch, onClose }) {
       if (experimental && !contourRetry) {
         const detection = await visionClient.inspect(frame.smallImageData, { mode })
         cornersSmall = detection.corners
-        timing.method = detection.method + (detection.corners ? ` q=${detection.quality} ${w}x${h}` : '')
+        timing.method = detection.method + (detection.corners ? ` q=${detection.quality} clipped=${detection.clipped}% ${w}x${h}` : '')
       } else {
         cornersSmall = await visionClient.detect(frame.smallImageData)
         if (contourRetry) timing.method = cornersSmall ? 'contour-retry' : 'contour-miss'
@@ -1676,6 +1688,9 @@ export default function CardScanner({ onMatch, onClose }) {
       allowSetFallback: !!allowedSets?.size,
       broadFallbackOnWeak: true,
       weakDistance: MATCH_THRESHOLD,
+      // Do not skip the foil query on a score the final gate will reject.
+      // Keep the expensive full-pack fallback on its separate budget.
+      variantExitDistance: experimental ? MATCH_ACCEPT_CEILING : MATCH_THRESHOLD,
       weakGap: MATCH_MIN_GAP,
     }
     // Spend from the per-attempt budget. Consumed on every call that is ALLOWED
@@ -1695,7 +1710,9 @@ export default function CardScanner({ onMatch, onClose }) {
     const packTileGrid = databaseService.tileGrid
     const tryMatch = async (rot180, sourceLabel, variants) => {
       let t0 = performance.now()
-      const { results: hashSets, fullHash } = await visionClient.hashVariants(variants, { rot180, tileGrid: packTileGrid })
+      const { results: hashSets, fullHash } = await visionClient.hashVariants(variants, {
+        rot180, tileGrid: packTileGrid, sleeve: experimental && variants === FAST_PRIMARY_VARIANTS,
+      })
       timing.hash += performance.now() - t0
       for (let i = 0; i < variants.length && i < hashSets.length; i++) {
         const hs = hashSets[i]
@@ -1711,6 +1728,7 @@ export default function CardScanner({ onMatch, onClose }) {
         // Batch standard + foil + dark into one match-worker round-trip.
         const queries = [
           { hash: hs.hash, label: 'standard' },
+          ...(hs.sleeveHash ? [{ hash: hs.sleeveHash, label: 'sleeve' }] : []),
           ...(hs.foilHash ? [{ hash: hs.foilHash, label: 'foil' }] : []),
           ...(hs.darkHash ? [{ hash: hs.darkHash, label: 'dark' }] : []),
         ]
@@ -1769,7 +1787,8 @@ export default function CardScanner({ onMatch, onClose }) {
     const gap = bestGap   // different-name gap, maintained by updateBest
     const sameNameCluster = !!(best?.name && second?.name && normalizeName(best.name) === normalizeName(second.name))
     return {
-      status: best.distance <= MATCH_THRESHOLD && (gap >= MATCH_MIN_GAP || sameNameCluster) ? 'found' : 'notfound',
+      status: best.distance <= (experimental ? MATCH_ACCEPT_CEILING : MATCH_THRESHOLD) &&
+        (gap >= MATCH_MIN_GAP || sameNameCluster) ? 'found' : 'notfound',
       stage: `dist ${best.distance}, gap ${gap}`,
       best, second, gap, sameNameCluster,
       candidateCount: bestStats.candidateCount, totalCount: bestStats.totalCount,
@@ -2192,7 +2211,7 @@ export default function CardScanner({ onMatch, onClose }) {
                 const candidate = {
                   getFullImageData: frame.getFullImageData,
                   w: frame.w, h: frame.h, sw: frame.sw, sh: frame.sh, corners,
-                  detail: detection && `${detection.method} support=${detection.support}% quality=${detection.quality} ${frame.w}x${frame.h}`,
+                  detail: detection && `${detection.method} support=${detection.support}% quality=${detection.quality} clipped=${detection.clipped}% ${frame.w}x${frame.h}`,
                   quality: detection?.quality, thumb: detection?.thumb, captured: probeT0,
                 }
                 // Compare two consecutive views of the same card. A new
@@ -3185,7 +3204,7 @@ export default function CardScanner({ onMatch, onClose }) {
               ))}
               <span className={styles.settingsRowDesc}>
                 {mode === 'original' ? 'Current scanner' : mode === 'hybrid' ? 'Independent edges + contours' : 'Trained border detector + contours'}
-                {' · '}{isNative ? 'Native snapshots' : 'Live video'}. Switching resets session stats and keeps the log.
+                {' · '}{isNative ? 'Native snapshots' : 'Live video'}. Switching keeps this camera and the log. Session stats reset.
               </span>
             </fieldset>
           )}

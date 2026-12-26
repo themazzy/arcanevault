@@ -35,6 +35,7 @@ const toFrame = f => ({
 function serializeHashes(h) {
   return {
     hash: h.hash ? Array.from(h.hash) : null,
+    sleeveHash: h.sleeveHash ? Array.from(h.sleeveHash) : null,
     foilHash: h.foilHash ? Array.from(h.foilHash) : null,
     darkHash: h.darkHash ? Array.from(h.darkHash) : null,
     colorHash: h.colorHash ? Array.from(h.colorHash) : null,
@@ -96,7 +97,7 @@ self.onmessage = (event) => {
         const art = cropArtRegion(base, variant)
         if (!art || !isUsableArtCrop(art)) { results.push(null); continue }
         try {
-          results.push(serializeHashes(computeAllHashes(art, { tileGrid })))
+          results.push(serializeHashes(computeAllHashes(art, { tileGrid, sleeve: payload.sleeve })))
         } catch {
           results.push(null)
         }

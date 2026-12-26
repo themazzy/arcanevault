@@ -26,3 +26,15 @@ export function chooseCapture(previous, current, stable, since) {
   }
   return current.captured - since >= 300 ? current : null
 }
+
+// Choose once on entry. The detector can change mid-session, but releasing
+// one Android camera owner and immediately opening another is unsafe.
+export function initialCamera(native, userId, storedMode) {
+  if (!native) return 'video'
+  if (userId && (storedMode === 'hybrid' || storedMode === 'learned')) return 'pending'
+  return 'snapshot'
+}
+
+export function resolveCamera(current, approved) {
+  return current === 'pending' ? (approved ? 'video' : 'snapshot') : current
+}

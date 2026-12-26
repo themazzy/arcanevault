@@ -255,3 +255,13 @@ describe('createMatcher', () => {
     expect(matcher.match(query).best.id).toBe(CARDS[2900].scryfall_id)
   })
 })
+
+it('tries the foil variant when the initial gap is large but distance exceeds the acceptance ceiling', () => {
+  const { matcher } = buildMatcher(CARDS.slice(0, 1))
+  const foil = hexToHash(CARDS[0].phash_hex)
+  const queries = [{ hash: flipBits(foil, 99), label: 'standard' }, { hash: foil, label: 'foil' }]
+  expect(matcher.matchAll(queries).best.distance).toBe(99)
+  const recovered = matcher.matchAll(queries, null, null, { variantExitDistance: 93 })
+  expect(recovered.bestLabel).toBe('foil')
+  expect(recovered.best.distance).toBe(0)
+})
