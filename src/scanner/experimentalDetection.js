@@ -31,11 +31,17 @@ function findSide(gray, w, h, cx, cy, span, vertical, sign, learned) {
     for (let v = 8; v < limit - 8; v++) {
       if ((v - center) * sign < span * .09) continue
       const p = base + v * pitch
-      const delta = gray[p - step] - gray[p + step]
+      // A sharp transition out of a clipped reflection can outvote the
+      // actual border. In Hybrid, require a bright exterior to extend
+      // beyond the immediate edge. Learned scores the wider profile itself.
+      const outer = gray[p - step], inner = gray[p + step]
+      const delta = outer - inner
       if (learned) {
         if (Math.abs(delta) >= 5) scores[v] = rimScore(gray, p, step)
-      } else {
-        scores[v] = Math.min(1, Math.max(0, (delta - 4) / 9))
+      } else if (inner < 245 && !(outer >= 245 && gray[p - step * 3] < 235)) {
+        // A black mat can be darker than the black rim itself.
+        const contrast = inner < 55 && outer < 32 ? Math.abs(delta) : delta
+        scores[v] = Math.min(1, Math.max(0, (contrast - 4) / 9))
       }
     }
     rows.push({ u, scores })
@@ -84,6 +90,34 @@ function fit(gray, w, h, previous, learned) {
   return { corners, support: Math.min(...sides.map(s => s.support)) }
 }
 
+// If a moving highlight destroys one side, validate the prior outline
+// against the CURRENT pixels. Never propagate a quad on geometry alone.
+// Require three independent visible borders and actual clipping on the
+// missing side. A blank frame or an ordinary card removal clears the lock.
+function visibleSidesThroughGlare(gray, w, h, corners) {
+  let supported = 0, glare = false
+  for (let side = 0; side < 4; side++) {
+    const a = corners[side], b = corners[(side + 1) % 4]
+    const len = distance(a, b)
+    if (len < 20) return 0
+    const nx = (a.y - b.y) / len, ny = (b.x - a.x) / len
+    let visible = 0, clipped = 0
+    for (let j = 1; j <= 20; j++) {
+      const x = a.x + (b.x - a.x) * j / 21
+      const y = a.y + (b.y - a.y) * j / 21
+      if (x < 6 || y < 6 || x >= w - 6 || y >= h - 6) continue
+      const sample = offset => gray[Math.round(y + ny * offset) * w + Math.round(x + nx * offset)]
+      const bg = sample(-4), rim = sample(3), inner = sample(5)
+      if (rim >= 245 || inner >= 245) clipped++
+      else if (Math.abs(bg - rim) >= 10) visible++
+    }
+    if (clipped >= 3) glare = true
+    if (visible >= 11) supported++
+    else if (clipped < 6) return 0
+  }
+  return glare ? supported : 0
+}
+
 // Small perspective-aligned thumbnail. Compare artwork, not just quad position:
 // users often slide a new card into exactly the same spot.
 function describe(gray, w, corners) {
@@ -121,7 +155,13 @@ export function inspectFrame(frame, { mode, previous, quick }) {
     }
   }
   const resize = (points, factor) => points.map(p => ({ x: p.x * factor, y: p.y * factor }))
-  const result = fit(gray, w, h, previous && resize(previous, scale), mode === 'learned')
+  const prior = previous && resize(previous, scale)
+  const result = fit(gray, w, h, prior, mode === 'learned')
+  const jump = prior && (!result || result.corners.some((p, i) => distance(p, prior[i]) > 5))
+  const visible = jump ? visibleSidesThroughGlare(gray, w, h, prior) : 0
+  if (visible >= 3) {
+    return { corners: previous, method: 'tracked-glare', support: visible * 25, ...describe(gray, w, prior) }
+  }
   const corners = result ? resize(result.corners, 1 / scale) :
     detectCardCorners(frame, frame.width, frame.height, { maxPasses: quick ? 1 : 4 })
   if (!corners) return { corners: null, method: 'miss' }

@@ -89,3 +89,30 @@ describe('admin diagnostics', () => {
     expect(formatScanLog()).toBe('')
   })
 })
+
+it.each(['hybrid', 'learned'])('%s keeps the card outline as a reflection moves across a sleeve', mode => {
+  let previous = null
+  let tracked = 0
+  for (let offset = -80; offset <= 80; offset += 5) {
+    const image = frame(240, 24, false)
+    for (let y = 51; y <= 204; y++) {
+      for (let x = 41; x <= 150; x++) {
+        const p = (y * image.width + x) * 4
+        if (Math.abs(x - 96 - (y - 128) * .1 - offset) < 14) image.data.fill(255, p, p + 3)
+      }
+    }
+    const result = inspectFrame(image, { mode, previous, quick: true })
+    expect(result.corners).toHaveLength(4)
+    for (const [i, corner] of result.corners.entries()) {
+      const dx = corner.x - [41, 150, 150, 41][i]
+      const dy = corner.y - [51, 51, 204, 204][i]
+      expect(Math.hypot(dx, dy)).toBeLessThan(8)
+    }
+    if (result.method === 'tracked-glare') tracked++
+    previous = result.corners
+  }
+  expect(tracked).toBeGreaterThan(0)
+  const empty = frame(240, 24, false)
+  empty.data.fill(255)
+  expect(inspectFrame(empty, { mode, previous }).corners).toBeNull()
+})
