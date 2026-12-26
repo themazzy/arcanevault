@@ -35,6 +35,8 @@ import { CameraPreview } from '@capacitor-community/camera-preview'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { databaseService } from './DatabaseService'
 import { visionClient } from './visionClient'
+import { hasCollectorReader, readCollector } from './collectorReader'
+import { decideDual, parseCollector, titleMatches } from './collectorMatch'
 import { fuseFrameHashes } from './hashFusion'
 import { activeMode, scannerModes, quickProbe, sameArtwork, chooseCapture, initialCamera, resolveCamera } from './scannerModes'
 import { pushScanLog, getScanLog, clearScanLog, subscribeScanLog, formatScanLog, SCAN_LOG_LIMIT } from './scanLog'
@@ -623,7 +625,9 @@ export default function CardScanner({ onMatch, onClose }) {
   const [adminId, setAdminId] = useState(null)
   const isAdmin = !!user?.id && user.id === adminId
   const [selection, setSelection] = useState(null)
-  const mode = activeMode(user?.id, adminId, selection)
+  const canRead = isAdmin && hasCollectorReader()
+  const mode = activeMode(user?.id, adminId, selection, canRead)
+  const dual = mode === 'dual'
   const experimental = mode !== 'original'
   const [camera, setCamera] = useState(() => {
     let saved
@@ -737,7 +741,7 @@ export default function CardScanner({ onMatch, onClose }) {
   const [flashMode, setFlashMode]   = useState('off')
   const [cameraStarted, setCameraStarted] = useState(false)
   const selectScanner = next => {
-    if (!isAdmin || scanningRef.current || next === mode) return
+    if (!isAdmin || scanningRef.current || next === mode || (next === 'dual' && !canRead)) return
     setSelection({ owner: user.id, mode: next })
     try { localStorage.setItem('scanner-mode:' + user.id, next) } catch { /* optional */ }
     duplicateHoldUntilRef.current = 0
@@ -1587,7 +1591,7 @@ export default function CardScanner({ onMatch, onClose }) {
       const smallImageData = smallCtx.getImageData(0, 0, sw, sh)
       source.close?.()
       const getFullImageData = () => ctx.getImageData(0, 0, w, h)
-      return { getFullImageData, w, h, smallImageData, sw, sh }
+      return { getFullImageData, w, h, smallImageData, sw, sh, frameId: performance.now() }
     } else {
       const vid = videoRef.current
       if (!vid?.videoWidth) return null
@@ -1598,6 +1602,7 @@ export default function CardScanner({ onMatch, onClose }) {
       if (canvas.width !== w) canvas.width = w
       if (canvas.height !== h) canvas.height = h
       const ctx2d = canvas.getContext('2d', { willReadFrequently: true })
+      const frameId = vid.currentTime
       ctx2d.drawImage(vid, 0, 0)
       // Small frame for corner detection — GPU-accelerated drawImage to 50% size.
       const sw = Math.round(w / 2), sh = Math.round(h / 2)
@@ -1605,11 +1610,11 @@ export default function CardScanner({ onMatch, onClose }) {
       smallCtx.drawImage(vid, 0, 0, sw, sh)
       const smallImageData = smallCtx.getImageData(0, 0, sw, sh)
       const getFullImageData = () => ctx2d.getImageData(0, 0, w, h)
-      return { getFullImageData, w, h, smallImageData, sw, sh }
+      return { getFullImageData, w, h, smallImageData, sw, sh, frameId }
     }
   }, [isNative, experimental, nextCanvas])
 
-  const scanSingleFrame = useCallback(async ({ cornersOnly = false, allowedSets = null, prefetched = null, broadBudget = null, contourRetry = false } = {}) => {
+  const scanSingleFrame = useCallback(async ({ cornersOnly = false, allowedSets = null, prefetched = null, broadBudget = null, contourRetry = false, previousRead = null } = {}) => {
     // The auto-scan probe hands over its frame + detected corners so the
     // first sample skips a capture (native captureSample costs ~250 ms) and
     // a detection pass.
@@ -1620,16 +1625,16 @@ export default function CardScanner({ onMatch, onClose }) {
     // into "one slow round" and "twenty rounds", which is exactly the question
     // the ceiling-bound shouldExpand() above raises.
     const timing = { capture: 0, detect: 0, warp: 0, hash: 0, match: 0, rounds: 0 }
-    let getFullImageData, w, h, sw, sh, cornersSmall
+    let getFullImageData, w, h, sw, sh, cornersSmall, frameId
     if (prefetched) {
-      ({ getFullImageData, w, h, sw, sh } = prefetched)
+      ({ getFullImageData, w, h, sw, sh, frameId } = prefetched)
       cornersSmall = prefetched.corners
     } else {
       let t0 = performance.now()
       const frame = await captureFrame()
       timing.capture = performance.now() - t0
       if (!frame) return { status: 'error', stage: 'no frame', best: null, second: null, candidateCount: 0, totalCount: 0, timing }
-      ;({ getFullImageData, w, h, sw, sh } = frame)
+      ;({ getFullImageData, w, h, sw, sh, frameId } = frame)
       // Corner detection runs in the vision worker on the pre-downscaled
       // (sw×sh) frame. Scale corners back to full-res coords for the warp.
       t0 = performance.now()
@@ -1762,16 +1767,20 @@ export default function CardScanner({ onMatch, onClose }) {
       }
     }
 
-    // Tracks whether THIS frame put a card (and its OCR strips) into the
-    // worker — the title-rescue path must never consume a stale strip left
-    // over from a previous scan of a different card.
+    let collectorTask = null, titleCrop = null
     let cardLoaded = false
     if (corners) {
       const tw = performance.now()
-      const loaded = await visionClient.loadWarped(getFullImageData(), corners)
+      const { ok, strip, title } = await visionClient.loadWarped(getFullImageData(), corners, dual, !!previousRead)
+      titleCrop = title
       timing.warp += performance.now() - tw
-      if (loaded) { cardLoaded = true; await runLadder('corners') }
+      // Run native text recognition concurrently with the match worker. No
+      // photo or text is kept between attempts or put into the scan log.
+      if (strip) collectorTask = readCollector(strip)
+      if (ok) { cardLoaded = true; await runLadder('corners') }
     }
+    // Never verify text with an unrelated reticle crop.
+    const warpHashes = primaryHashes
     // Reticle fallback: blind-crop the center of the frame. Useful for manual scan
     // when edge detection misses the card, but disabled in auto-scan (cornersOnly) to
     // prevent false positives from incidental objects in the reticle zone.
@@ -1782,7 +1791,28 @@ export default function CardScanner({ onMatch, onClose }) {
       if (loaded) { cardLoaded = true; await runLadder('reticle') }
     }
 
-    if (!best) return { status: 'notfound', stage: 'no candidate', best: null, second: null, candidateCount: bestStats.candidateCount, totalCount: bestStats.totalCount, source: bestSource, cardLoaded, primaryHashes, timing }
+    let reading = null
+    if (dual) {
+      const ocr = await collectorTask
+      const key = parseCollector(ocr?.text)
+      const found = key && databaseService.lookupCollector(key, warpHashes)
+      const status = !key ? (ocr?.status === 'read' ? 'unparsed' : ocr?.status ?? 'no-strip') :
+        !databaseService.isFullyLoaded ? 'pack-loading' :
+        !found ? 'unknown' : key.set + '/' + key.number + ' visual=' + found.score.toFixed(3)
+      timing.ocr = status + '@' + (ocr?.ms ?? 0) + 'ms'
+      if (found) {
+        reading = { ...found, frameId }
+        if (titleCrop && previousRead?.card.id === found.card.id && previousRead.frameId !== frameId &&
+            !(best?.id === found.card.id && isDecisiveCandidate(best, bestGap)) &&
+            (previousRead.score < .90 || found.score < .90) && !previousRead.titleConfirmed) {
+          const title = await readCollector(titleCrop)
+          reading.titleConfirmed = titleMatches(title.text, found.card)
+          timing.ocr += ' title=' + (reading.titleConfirmed ? 'yes' : 'no') + '@' + title.ms + 'ms'
+        }
+      }
+    }
+
+    if (!best) return { reading, status: 'notfound', stage: 'no candidate', best: null, second: null, candidateCount: bestStats.candidateCount, totalCount: bestStats.totalCount, source: bestSource, cardLoaded, primaryHashes, timing }
 
     const gap = bestGap   // different-name gap, maintained by updateBest
     const sameNameCluster = !!(best?.name && second?.name && normalizeName(best.name) === normalizeName(second.name))
@@ -1790,11 +1820,11 @@ export default function CardScanner({ onMatch, onClose }) {
       status: best.distance <= (experimental ? MATCH_ACCEPT_CEILING : MATCH_THRESHOLD) &&
         (gap >= MATCH_MIN_GAP || sameNameCluster) ? 'found' : 'notfound',
       stage: `dist ${best.distance}, gap ${gap}`,
-      best, second, gap, sameNameCluster,
+      best, second, gap, sameNameCluster, reading,
       candidateCount: bestStats.candidateCount, totalCount: bestStats.totalCount,
       variant: bestVariant, source: bestSource, cardLoaded, primaryHashes, timing,
     }
-  }, [captureFrame, experimental, mode])
+  }, [captureFrame, experimental, mode, dual])
 
 
   // `options.prefetched` comes from the auto-scan probe (frame + corners for
@@ -1814,6 +1844,7 @@ export default function CardScanner({ onMatch, onClose }) {
     const scanStart = Date.now()
     try {
       const votes = new Map()
+      const reads = []
       let bestObserved = null, bestObservedGap = null
       let bestObservedCandidates = null, bestObservedVariant = null
       let bestObservedSource = null, bestObservedSameNameCluster = false
@@ -1839,9 +1870,11 @@ export default function CardScanner({ onMatch, onClose }) {
           prefetched: i === 0 ? prefetched : null,
           // An edge fit can be plausible but biased (e.g. the sleeve rim).
           // Give the original contour pipeline an independent second look.
+          previousRead: reads.at(-1),
           contourRetry: experimental && i === 1,
           broadBudget,
         })
+        if (result.reading) reads.push(result.reading)
         anyCardLoaded ||= !!result.cardLoaded
         if (result.timing) frameTimings.push(result.timing)
         if (result.primaryHashes) fusionFrames.push(result.primaryHashes)
@@ -1876,8 +1909,15 @@ export default function CardScanner({ onMatch, onClose }) {
           })
         }
         const stableVote = getStableVote(votes)
-        if (stableVote?.count >= STABILITY_REQUIRED) break
-        if (isDecisiveCandidate(result.best, result.gap ?? 0)) break
+        // Two independent, corroborated collector reads can end a miss
+        // without running the remaining frames. Do not ignore a competing vote.
+        if (dual && !stableVote && reads.length >= 2 && decideDual(null, reads, allowedSets).match) break
+        const decisive = isDecisiveCandidate(result.best, result.gap ?? 0)
+        if (stableVote?.count >= STABILITY_REQUIRED || decisive) {
+          const needsRead = dual && reads.length &&
+            decideDual(stableVote?.best ?? result.best, reads, allowedSets).reason === 'unconfirmed collector'
+          if (!needsRead) break
+        }
         if (i < STABILITY_SAMPLES - 1) await sleep(SAMPLE_DELAY_MS)
       }
 
@@ -1946,6 +1986,15 @@ export default function CardScanner({ onMatch, onClose }) {
         fusionMs = performance.now() - fusionStart
       }
 
+      const decision = dual ? decideDual(match, reads, allowedSets) : null
+      if (decision) {
+        match = decision.match
+        if (match && decision.reason !== 'art' && decision.reason !== 'agreement') {
+          bestObservedSource = decision.reason
+        }
+      }
+      if (!mountedRef.current) return
+
       if (DEBUG && mountedRef.current) {
         setDebugInfo({
           dist: bestObserved?.distance ?? '-',
@@ -1997,10 +2046,11 @@ export default function CardScanner({ onMatch, onClose }) {
           // which is exactly the evidence needed to tune MATCH_ACCEPT_CEILING.
           `[scan] ${engine} ${elapsed}ms ${match
             ? `hit "${match.name}"${isDuplicate ? ' (dup)' : ''}`
-            : `miss (${acceptance.reason})${bestObserved ? ` rejected "${bestObserved.name}"` : ''}`}` +
+            : `miss (${decision?.reason ?? acceptance.reason})${bestObserved ? ` rejected "${bestObserved.name}"` : ''}`}` +
           ` | frames ${frameSummaries.join(' ')}` +
           (experimental ? ` | detector ${[prefetched?.detail, ...frameTimings.map(t => t.method)].filter(Boolean).join(',')}` : '') +
           ` | cap ${r(stage.capture)} det ${r(stage.detect)} warp ${r(stage.warp)} hash ${r(stage.hash)} match ${r(stage.match)}` +
+          (dual ? ` | OCR ${frameTimings.map(t => t.ocr ?? '-').join(',')} | dual ${decision.reason}` : '') +
           ` | ladder ${stage.rounds}` +
           (fusionMs ? ` | fusion ${r(fusionMs)}` : '') +
           ` | src ${bestObservedSource ?? '-'}` +
@@ -2046,7 +2096,7 @@ export default function CardScanner({ onMatch, onClose }) {
       scanningRef.current = false
       if (mountedRef.current) setScanning(false)
     }
-  }, [isReady, scanSingleFrame, addToPending, onMatch, lockSet, lockedSets, preferFoil, engine, experimental])
+  }, [isReady, scanSingleFrame, addToPending, onMatch, lockSet, lockedSets, preferFoil, engine, experimental, dual])
 
   // Manual override for the auto-scan duplicate guard: clears the remembered
   // name+foil so the next match is never treated as a repeat, even if it's the
@@ -2210,7 +2260,7 @@ export default function CardScanner({ onMatch, onClose }) {
               } else {
                 const candidate = {
                   getFullImageData: frame.getFullImageData,
-                  w: frame.w, h: frame.h, sw: frame.sw, sh: frame.sh, corners,
+                  w: frame.w, h: frame.h, sw: frame.sw, sh: frame.sh, frameId: frame.frameId, corners,
                   detail: detection && `${detection.method} support=${detection.support}% quality=${detection.quality} clipped=${detection.clipped}% ${frame.w}x${frame.h}`,
                   quality: detection?.quality, thumb: detection?.thumb, captured: probeT0,
                 }
@@ -3198,12 +3248,14 @@ export default function CardScanner({ onMatch, onClose }) {
               {Object.entries(scannerModes).map(([key, label]) => (
                 <label key={key}>
                   <input type="radio" name="scanner-engine" value={key}
+                    disabled={key === 'dual' && !canRead}
                     checked={mode === key} onChange={() => selectScanner(key)} />
                   {label}
                 </label>
               ))}
+              {!canRead && <span className={styles.settingsRowDesc}>Dual AI requires the updated Android APK.</span>}
               <span className={styles.settingsRowDesc}>
-                {mode === 'original' ? 'Current scanner' : mode === 'hybrid' ? 'Independent edges + contours' : 'Trained border detector + contours'}
+                {dual ? 'Artwork + on-device set and collector number reader' : mode === 'original' ? 'Current scanner' : mode === 'hybrid' ? 'Independent edges + contours' : 'Trained border detector + contours'}
                 {' · '}{isNative ? 'Native snapshots' : 'Live video'}. Switching keeps this camera and the log. Session stats reset.
               </span>
             </fieldset>

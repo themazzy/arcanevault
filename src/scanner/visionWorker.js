@@ -12,6 +12,7 @@ import {
   detectCardCorners, warpCard, cropCardFromReticle, cropArtRegion,
   rotateCard180, computeAllHashes, computeFullCardHash, isUsableArtCrop,
 } from './ScannerEngine.js'
+import { collectorStrip, titleStrip } from './collectorStrip.js'
 import { inspectFrame } from './experimentalDetection.js'
 import { flattenTileHashes } from './tileHash.js'
 
@@ -66,7 +67,10 @@ self.onmessage = (event) => {
       const frame = toFrame(payload.frame)
       currentCard = warpCard(frame, payload.corners)
       currentCard180 = null
-      self.postMessage({ id, ok: true, result: { ok: !!currentCard } })
+      const strip = payload.collector && currentCard ? collectorStrip(frame, payload.corners) : null
+      const title = payload.title && currentCard ? titleStrip(frame, payload.corners) : null
+      const transfer = [strip, title].filter(Boolean).map(data => data.buffer)
+      self.postMessage({ id, ok: true, result: { ok: !!currentCard, strip, title } }, transfer)
       return
     }
 

@@ -1,0 +1,113 @@
+import { describe, it, expect, vi } from 'vitest'
+import { parseCollector, lookupCollector, decideDual, titleMatches } from './collectorMatch.js'
+import { readCollector } from './collectorReader.js'
+import { collectorStrip } from './collectorStrip.js'
+import { visionClient } from './visionClient.js'
+import { encodeHashPack, HashPackStore } from './hashPack.js'
+import { activeMode } from './scannerModes.js'
+
+const art = { id: 'a', name: 'Test', setCode: 'aaa' }
+const print = { id: 'b', name: 'Test', setCode: 'bbb' }
+const hit = { card: print, score: .99, frameId: 1 }
+const repeat = { ...hit, frameId: 2 }
+
+describe('Dual AI', () => {
+  it('requires both the active admin and a compatible APK', () => {
+    const saved = { owner: 'a', mode: 'dual' }
+    expect(activeMode('a', 'a', saved)).toBe('original')
+    expect(activeMode('a', null, saved, true)).toBe('original')
+    expect(activeMode('a', 'a', saved, true)).toBe('dual')
+  })
+
+  it('parses modern, fractional and suffixed collector numbers without substituting digits', () => {
+    expect(parseCollector('R 0292\nDSK • EN')).toEqual({ set: 'dsk', number: '292' })
+    expect(parseCollector('087/280 U\nM19 · DE')).toEqual({ set: 'm19', number: '87' })
+    expect(parseCollector('MH3EN\nU 0010a')).toEqual({ set: 'mh3', number: '10a' })
+    for (const bad of ['DSK EN', 'R 0292', 'R 02S2 DSK EN', 'DSK EN 0292 0192', '0292 DSK EN M19 DE']) {
+      expect(parseCollector(bad)).toBeNull()
+    }
+  })
+
+  it('checks both faces, rejects padded collisions and scores visual agreement', () => {
+    const bank = new HashPackStore()
+    const sample = {
+      set_code: 'aaa', name: 'Example', collector_number: '5',
+      scryfall_id: '00000000-0000-4000-8000-000000000001',
+      phash_hex: '0'.repeat(64), phash_hex2: '0'.repeat(64), phash_full_hex: '0'.repeat(64),
+    }
+    const back = { ...sample, face: 1, phash_hex: 'f'.repeat(64), phash_hex2: 'f'.repeat(64), phash_full_hex: 'f'.repeat(64) }
+    const key = parseCollector('C 0005 AAA EN')
+    const one = new Uint32Array(8).fill(0xffffffff)
+    const probe = { hash: one, colorHash: one, fullHash: one }
+    bank.appendChunkBuffer(encodeHashPack([sample], 7))
+    expect(lookupCollector(bank, key, probe).score).toBeLessThan(.1)
+    bank.appendChunkBuffer(encodeHashPack([back], 7))
+    expect(lookupCollector(bank, key, probe).score).toBeGreaterThan(.9)
+    expect(lookupCollector(bank, key, null).score).toBe(0)
+    const series = new HashPackStore()
+    series.appendChunkBuffer(encodeHashPack([{ ...back, name: 'Shared // Shared' }], 7))
+    expect(lookupCollector(series, key, probe).score).toBe(0)
+    bank.appendChunkBuffer(encodeHashPack([{ ...sample, collector_number: '005',
+      scryfall_id: '00000000-0000-4000-8000-000000000002' }], 7))
+    expect(lookupCollector(bank, key, probe)).toBeNull()
+  })
+
+  it('keeps art alone, accepts agreement, refines an edition or rescues a miss', () => {
+    expect(decideDual(art, []).match).toBe(art)
+    expect(decideDual(print, [hit]).reason).toBe('agreement')
+    expect(decideDual(art, [hit, repeat]).match).toBe(print)
+    expect(decideDual(null, [hit, repeat]).reason).toBe('collector rescue')
+  })
+
+  it('requires an exact title and repeated collector reads to rescue obscured art', () => {
+    const card = { ...print, name: "Sentinel's Eyes" }
+    expect(titleMatches('Sentinel’s Eyes W', card)).toBe(true)
+    expect(titleMatches('Sentinel’s Eyes of Light', card)).toBe(false)
+    expect(titleMatches('Eyes', card)).toBe(false)
+    expect(titleMatches('Test', print)).toBe(false)
+    const first = { ...hit, score: 0, card }
+    const second = { ...first, frameId: 2, titleConfirmed: true }
+    expect(decideDual(null, [first, second]).reason).toBe('collector + title')
+    expect(decideDual(null, [second, second]).match).toBeNull()
+    expect(decideDual(art, [first, second]).match).toBeNull()
+    expect(decideDual(null, [first, second], new Set(['aaa'])).match).toBeNull()
+  })
+
+  it('abstains on conflicts, set locks, weak evidence and duplicated frames', () => {
+    expect(decideDual({ ...art, name: 'Other' }, [hit, repeat]).match).toBeNull()
+    expect(decideDual(art, [hit, { ...repeat, card: art }]).match).toBeNull()
+    expect(decideDual(null, [hit, repeat], new Set(['aaa'])).match).toBeNull()
+    expect(decideDual(art, [], new Set(['bbb'])).match).toBeNull()
+    expect(decideDual(null, [hit]).match).toBeNull()
+    expect(decideDual(null, [hit, hit]).match).toBeNull()
+    expect(decideDual(null, [hit, { ...repeat, score: .2 }]).match).toBeNull()
+  })
+
+  it('rectifies only the lower left of the current frame and skips blank crops', async () => {
+    const data = new Uint8ClampedArray(500 * 700 * 4)
+    const frame = { data, width: 500, height: 700 }
+    const quad = [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 700 }, { x: 0, y: 700 }]
+    data.fill(255, 0, 500 * 600 * 4)
+    expect(collectorStrip(frame, quad)).toBeNull()
+    for (let y = 650; y < 662; y++) data.fill(255, 4 * (500 * y + 20), 4 * (500 * y + 120))
+    data.fill(0, 4 * 500 * 40, 4 * 500 * 55)
+    const { ok, strip, title } = await visionClient.loadWarped(frame, quad, true, true)
+    expect(title).toHaveLength(480 * 192)
+    expect(title[0]).toBe(255)
+    expect(title[96 * 480 + 250]).toBe(0)
+    expect(ok).toBe(true)
+    expect(strip).toHaveLength(480 * 192)
+    expect(strip[80]).toBe(255)
+    expect(strip[64 * 480 + 80]).toBe(0)
+    expect((await visionClient.loadWarped(frame, quad)).strip).toBeNull()
+  })
+
+  it('bounds native OCR latency and never turns a late result into another scan', async () => {
+    const strip = new Uint8Array(480 * 192)
+    const read = vi.fn(async () => ({ text: 'R 0292 DSK EN' }))
+    expect((await readCollector(strip, { read })).status).toBe('read')
+    expect(read.mock.calls[0][0].gray).toHaveLength(122880)
+    expect((await readCollector(strip, { read: () => new Promise(() => {}) }, 5)).status).toBe('timeout')
+    expect((await readCollector(strip, { read: vi.fn().mockRejectedValue({ code: 'BUSY' }) })).status).toBe('busy')
+  })
+})

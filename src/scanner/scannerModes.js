@@ -1,7 +1,8 @@
-export const scannerModes = { original: 'Original', hybrid: 'Hybrid', learned: 'Learned' }
+export const scannerModes = { original: 'Original', hybrid: 'Hybrid', learned: 'Learned', dual: 'Dual AI' }
 
-export function activeMode(userId, adminId, selection) {
+export function activeMode(userId, adminId, selection, canRead = false) {
   if (!userId || userId !== adminId || selection?.owner !== userId) return 'original'
+  if (selection.mode === 'dual' && !canRead) return 'original'
   return Object.hasOwn(scannerModes, selection.mode) ? selection.mode : 'original'
 }
 
@@ -31,7 +32,7 @@ export function chooseCapture(previous, current, stable, since) {
 // one Android camera owner and immediately opening another is unsafe.
 export function initialCamera(native, userId, storedMode) {
   if (!native) return 'video'
-  if (userId && (storedMode === 'hybrid' || storedMode === 'learned')) return 'pending'
+  if (userId && (storedMode === 'hybrid' || storedMode === 'learned' || storedMode === 'dual')) return 'pending'
   return 'snapshot'
 }
 

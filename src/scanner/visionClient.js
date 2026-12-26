@@ -12,6 +12,7 @@ import {
   detectCardCorners, warpCard, cropCardFromReticle, cropArtRegion,
   rotateCard180, computeAllHashes, computeFullCardHash, isUsableArtCrop,
 } from './ScannerEngine.js'
+import { collectorStrip, titleStrip } from './collectorStrip.js'
 import { inspectFrame } from './experimentalDetection.js'
 import { flattenTileHashes } from './tileHash.js'
 
@@ -125,19 +126,22 @@ class VisionClient {
   }
 
   /** Warp the card quad out of a full frame; keeps it as the current card. */
-  async loadWarped(imageData, corners) {
+  async loadWarped(imageData, corners, collector = false, title = false) {
     try {
-      const { ok } = await this._post(
+      return await this._post(
         'loadWarped',
-        { frame: VisionClient._frame(imageData), corners },
+        { frame: VisionClient._frame(imageData), corners, collector, title },
         [imageData.data.buffer],
       )
-      return ok
     } catch {
-      if (!VisionClient._usable(imageData)) return false
+      if (!VisionClient._usable(imageData)) return { ok: false }
       this._localCard = warpCard(imageData, corners)
       this._localCard180 = null
-      return !!this._localCard
+      return {
+        ok: !!this._localCard,
+        strip: collector && this._localCard ? collectorStrip(imageData, corners) : null,
+        title: title && this._localCard ? titleStrip(imageData, corners) : null,
+      }
     }
   }
 

@@ -22,6 +22,7 @@
 
 import { Capacitor } from '@capacitor/core'
 import { HashPackStore } from './hashPack'
+import { lookupCollector } from './collectorMatch.js'
 import { createMatcher } from './matchCore'
 import { loadManifest, loadChunkBuffer, prunePackChunks, MANIFEST_META_KEY } from './packLoader'
 import { clearPackChunks, getMeta, setMeta } from '../lib/db'
@@ -378,6 +379,11 @@ class DatabaseService {
       }))
       return this._matcher.matchAll(normalized, colorHash, fullHash, this._normalizeMatchOpts(opts))
     }
+  }
+
+  lookupCollector(key, hashes) {
+    // Don't resolve against a partial catalog that may hide padded collisions.
+    return this._fullyLoaded ? lookupCollector(this._store, key, hashes) : null
   }
 
   get cardCount()       { return this._store.count }

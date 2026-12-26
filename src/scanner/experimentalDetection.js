@@ -156,7 +156,7 @@ export function inspectFrame(frame, { mode, previous, quick }) {
   }
   const resize = (points, factor) => points.map(p => ({ x: p.x * factor, y: p.y * factor }))
   const prior = previous && resize(previous, scale)
-  const result = fit(gray, w, h, prior, mode === 'learned')
+  const result = fit(gray, w, h, prior, mode === 'learned' || mode === 'dual')
   const jump = prior && (!result || result.corners.some((p, i) => distance(p, prior[i]) > 5))
   const visible = jump ? visibleSidesThroughGlare(gray, w, h, prior) : 0
   if (visible >= 3) {
@@ -166,7 +166,7 @@ export function inspectFrame(frame, { mode, previous, quick }) {
     detectCardCorners(frame, frame.width, frame.height, { maxPasses: quick ? 1 : 4 })
   if (!corners) return { corners: null, method: 'miss' }
   return {
-    corners, method: result ? (mode === 'learned' ? 'model' : 'edges') : 'contour',
+    corners, method: result ? (mode === 'learned' || mode === 'dual' ? 'model' : 'edges') : 'contour',
     support: Math.round((result?.support ?? 0) * 100),
     ...describe(gray, w, resize(corners, scale)),
   }
