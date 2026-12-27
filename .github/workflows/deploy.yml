@@ -2,7 +2,10 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: "main" # Change to "master" if your default branch is master
+    branches: "main"
+  schedule:
+    - cron: '17 5 * * 2' # Tuesdays, UTC
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,11 +19,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Pushes with GITHUB_TOKEN don't trigger another push workflow. Publish
+  # the validated commit in this run, under the same Pages concurrency lock.
+  refresh_scanner:
+    if: github.event_name != 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.publish.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Update and verify scanner fingerprints
+        run: node scripts/generate-card-hashes.js --weekly --concurrency 4
+      - name: Check scanner and commit additions
+        id: publish
+        run: |
+          git add -- public/scanner/hashpack/
+          if git diff --cached --quiet; then exit 0; fi
+          npm test -- src/scanner
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update validated DeckLoom scanner fingerprints"
+          git push origin HEAD:main
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   build_site:
+    needs: refresh_scanner
+    if: >-
+      !cancelled() && (github.event_name == 'push' ||
+      (needs.refresh_scanner.result == 'success' && needs.refresh_scanner.outputs.sha != ''))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.refresh_scanner.outputs.sha || github.sha }}
 
       - name: Configure Pages
         uses: actions/configure-pages@v6
@@ -36,7 +76,7 @@ jobs:
 
       - name: Build
         # This section injects your Supabase keys into the build process
-        run: npm run build
+        run: GITHUB_SHA="$(git rev-parse HEAD)" npm run build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
@@ -52,6 +92,7 @@ jobs:
 
   deploy:
     needs: build_site
+    if: "!cancelled() && needs.build_site.result == 'success'"
     runs-on: ubuntu-latest
     environment:
       name: github-pages

@@ -25,8 +25,9 @@
  * unlocks after the first chunk).
  *
  * Usage:
- *   node scripts/generate-card-hashes.js [--reseed] [--concurrency N]
+ *   node scripts/generate-card-hashes.js [--reseed | --weekly] [--concurrency N]
  *
+ *   --weekly   validate inputs, newly generated chunks and preservation of old rows
  *   --reseed   discard the existing pack and rebuild everything (required
  *              when the hash algorithm changes)
  *
@@ -39,6 +40,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fetch from 'node-fetch'
 import sharp from 'sharp'
+import { checkScannerPack } from './lib/check-scanner-pack.mjs'
 import { resolveBulkDownload, streamBulkCardsFromUrl } from './lib/scryfall-bulk.mjs'
 import { CARD_W, CARD_H, TILE_GRID } from '../src/scanner/constants.js'
 import { computeSeedHashes } from '../src/scanner/hashCard.js'
@@ -53,6 +55,7 @@ const PACK_FORMAT = 2
 const CHUNK_SIZE = 24000        // rows per chunk after consolidation
 const CHECKPOINT_ROWS = 8000    // flush a delta chunk every N hashed rows
 const CONSOLIDATE_ABOVE = 8     // repack when the pack fragments past this many chunks
+const WEEKLY = process.argv.includes('--weekly')
 const FORCE_RESEED = process.argv.includes('--reseed')
 const UA = { 'User-Agent': 'DeckLoomHashSeeder/2.0', Accept: '*/*' }
 
@@ -72,7 +75,7 @@ function readManifest() {
   try { return JSON.parse(readFileSync(p, 'utf8')) } catch { return null }
 }
 
-/** Load the existing v8 pack as seed state. Returns null when unusable. */
+/** Load the existing pack as seed state. Returns null when unusable. */
 function loadPackState() {
   const manifest = readManifest()
   if (!manifest || manifest.hashVersion !== HASH_PIPELINE_VERSION) return null
@@ -139,6 +142,7 @@ async function fetchSetReleaseDates() {
 /** One task per face that has its own image. */
 function cardFaceTasks(card) {
   if (card.digital || !/^[0-9a-f-]{36}$/.test(card.id ?? '')) return []
+  if (card.image_status === 'missing' || card.image_status === 'placeholder') return []
   const tasks = []
   const frontUri = card.image_uris?.normal ?? card.card_faces?.[0]?.image_uris?.normal ?? null
   if (frontUri) {
@@ -158,7 +162,7 @@ function cardFaceTasks(card) {
 }
 
 async function hashTask(task) {
-  const res = await fetch(task.imageUri, { headers: UA, timeout: 20000 })
+  const res = await fetch(task.imageUri, { headers: UA, signal: AbortSignal.timeout(20000) })
   if (!res.ok) throw new Error(`image HTTP ${res.status}`)
   const buf = Buffer.from(await res.arrayBuffer())
   const { data } = await sharp(buf)
@@ -248,7 +252,9 @@ async function main() {
   console.log(`Hash pack seeder — pipeline v${HASH_PIPELINE_VERSION}${FORCE_RESEED ? ' (forced reseed)' : ''}`)
   mkdirSync(OUT_DIR, { recursive: true })
 
+  const previous = WEEKLY ? checkScannerPack(OUT_DIR) : null
   const state = FORCE_RESEED ? null : loadPackState()
+  if (WEEKLY && !state) throw new Error('Weekly updates require a readable current pack')
   const have = new Set()
   if (state) {
     for (const { id, face } of state.store.entries()) have.add(`${id}|${face}`)
@@ -267,6 +273,10 @@ async function main() {
     .filter(t => !have.has(`${t.card.id}|${t.face}`))
   console.log(`${tasks.length} faces to hash (concurrency ${CONCURRENCY}). Estimated download ~${(tasks.length * 0.13 / 1024).toFixed(1)} GB.`)
 
+  if (state && !tasks.length) {
+    console.log('Pack is current.')
+    return
+  }
   let chunkMetas = state ? [...state.manifest.chunks] : []
   let pending = []
   let done = 0, errors = 0, lastLog = 0
@@ -297,6 +307,7 @@ async function main() {
   })
   flushCheckpoint()
 
+  if (WEEKLY && !done) throw new Error('Could not generate any of the new fingerprints')
   if (!chunkMetas.length) {
     console.log('Nothing hashed and no existing pack — aborting without a manifest.')
     process.exit(1)
@@ -307,12 +318,28 @@ async function main() {
   if (manifest.chunks.length > CONSOLIDATE_ABOVE) {
     console.log(`Consolidating ${manifest.chunks.length} chunks…`)
     const store = new HashPackStore()
+    // Merge small recent deltas without invalidating the cached base
+    // chunks on every fourth weekly update.
+    const merge = []
+    let count = 0
     for (const c of manifest.chunks) {
+      if (count + c.count > CHUNK_SIZE) break
+      merge.push(c)
+      count += c.count
       const bytes = readFileSync(path.join(OUT_DIR, c.file))
       store.appendChunkBuffer(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
     }
-    manifest = repackAll(storeToRows(store), releaseDates)
+    if (merge.length >= 2) {
+      const rest = manifest.chunks.slice(merge.length)
+      const combined = writeChunk(sortNewestFirst(storeToRows(store), releaseDates), rest.length)
+      manifest = writeManifest([combined, ...rest])
+    } else {
+      const all = loadPackState()
+      if (!all) throw new Error('Unreadable pack during consolidation')
+      manifest = repackAll(storeToRows(all.store), releaseDates)
+    }
   }
+  if (WEEKLY) checkScannerPack(OUT_DIR, previous, done)
   pruneUnreferencedChunks(manifest)
 
   const mb = manifest.chunks.reduce((s, c) => s + c.bytes, 0) / 1024 / 1024
