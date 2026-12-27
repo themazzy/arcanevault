@@ -45,6 +45,18 @@ function naiveBest(cards, query, colorQuery = null, allowedSets = null) {
 }
 
 describe('createMatcher', () => {
+  it('preserves first encounter order at the band cutoff and clears scratch between queries', () => {
+    const zero = '0'.repeat(64)
+    const { matcher } = buildMatcher(CARDS.map(c => ({ ...c, phash_hex: zero, phash_full_hex: zero })))
+    const query = hexToHash(zero)
+    const result = matcher.match(query, null, query)
+    expect(result.candidateCount).toBe(1500)
+    expect(result.best.id).toBe(CARDS[0].scryfall_id)
+    expect(result.second.id).toBe(CARDS[1].scryfall_id)
+    expect(matcher.match(hexToHash('f'.repeat(64))).candidateCount).toBe(CARDS.length)
+    expect(matcher.match(query, null, query)).toEqual(result)
+  })
+
   it('finds the exact card for an unmodified stored hash', () => {
     const { matcher } = buildMatcher()
     const query = hexToHash(CARDS[1234].phash_hex)

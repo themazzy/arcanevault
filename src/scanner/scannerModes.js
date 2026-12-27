@@ -27,3 +27,10 @@ export function chooseCapture(previous, current, stable, since) {
   }
   return current.captured - since >= 300 ? current : null
 }
+
+// An isolated, low-detail contour can be a patch of tabletop. Wait for a
+// second consistent sighting, without penalizing glare or rejecting dark cards.
+export function needsConfirmation(detection, previousThumb, stable) {
+  return detection.method === 'contour' && detection.quality < 8 && detection.clipped === 0 &&
+    !(stable && sameArtwork(previousThumb, detection.thumb))
+}

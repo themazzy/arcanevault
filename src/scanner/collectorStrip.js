@@ -48,3 +48,42 @@ export function titleStrip(frame, corners) {
   out.set(gray, 480 * 66)
   return out
 }
+
+// A second view for unreadable collector text. Find the two rows of small
+// letters by their horizontal contrast, ignoring long solid border edges.
+// Keep the original bridge dimensions and mask the adjacent artist credit.
+export function focusCollector(gray) {
+  const width = 480
+  const energy = new Float32Array(192)
+  for (let y = 0; y < energy.length; y++) {
+    for (let x = 35; x < 252; x++) {
+      const i = y * width + x
+      energy[y] += Math.max(0, Math.abs(gray[i] - gray[i - 4]) - 20)
+    }
+  }
+  let center = 0, best = 0
+  for (let y = 32; y < 160; y++) {
+    let top = 0, bottom = 0
+    for (let k = 7; k <= 29; k++) {
+      top += energy[y - k]
+      bottom += energy[y + k]
+    }
+    const score = Math.min(top, bottom) + (top + bottom) / 4
+    if (score > best) { best = score; center = y }
+  }
+  if (best < 20000) return null
+  let left = 20
+  for (; left < 145; left++) {
+    let ink = 0
+    for (let y = center + 6; y < center + 30; y++) {
+      if (gray[y * width + left] < 145) ink++
+    }
+    if (ink >= 5) break
+  }
+  const out = new Uint8Array(gray.length).fill(255)
+  for (let y = Math.max(0, center - 37); y < Math.min(192, center + 37); y++) {
+    const start = y * width + left - 12
+    out.set(gray.subarray(start, start + 192), start)
+  }
+  return out
+}

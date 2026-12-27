@@ -102,14 +102,23 @@ export function createMatcher(store) {
     return { starts, entries }
   }
 
+  // At most 16 art + 16 full-card hits per row. Reuse typed scratch
+  // across synchronous lookups instead of allocating tens of thousands of
+  // Map entries, pairs and sort keys for every crop.
+  let hits, touched
+  const offsets = new Uint32Array(2 * BANDS + 1)
+  const shortlist = new Uint32Array(2500)
+
   function ensureIndex() {
     if (indexCount === store.count) return
     artIndex = buildBandIndex(chunk => chunk.luma)
     fullIndex = store.hasFullHashes ? buildBandIndex(chunk => chunk.full) : null
+    hits = new Uint8Array(store.count)
+    touched = new Uint32Array(store.count)
     indexCount = store.count
   }
 
-  function probeBands(index, query, hitCounts) {
+  function probeBands(index, query, seen) {
     const count = store.count
     for (let b = 0; b < BANDS; b++) {
       const key = (query[BAND_SPECS[b][0]] >>> BAND_SPECS[b][1]) & BAND_MASK
@@ -118,9 +127,10 @@ export function createMatcher(store) {
       const to = b * count + index.starts[off + key + 1]
       for (let e = from; e < to; e++) {
         const idx = index.entries[e]
-        hitCounts.set(idx, (hitCounts.get(idx) ?? 0) + 1)
+        if (hits[idx]++ === 0) touched[seen++] = idx
       }
     }
+    return seen
   }
 
   /** Candidate global indices for a query, or null for "scan everything". */
@@ -129,24 +139,29 @@ export function createMatcher(store) {
     if (count <= INDEX_MIN_CARDS) return null
     ensureIndex()
 
-    const hitCounts = new Map()
-    probeBands(artIndex, query, hitCounts)
-    if (fullQuery && fullIndex) probeBands(fullIndex, fullQuery, hitCounts)
+    let seen = probeBands(artIndex, query, 0)
+    if (fullQuery && fullIndex) seen = probeBands(fullIndex, fullQuery, seen)
+    if (!seen) return null
 
-    let candidates = [...hitCounts.entries()]
-      .filter(([, c]) => c >= 2)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 1500)
-      .map(([idx]) => idx)
-
-    if (candidates.length >= 32) return candidates
-
-    candidates = [...hitCounts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 2500)
-      .map(([idx]) => idx)
-
-    return candidates.length ? candidates : null
+    // Stable counting sort. Equal-hit rows must follow first encounter
+    // order, including ties at the cutoff between two identical reprints.
+    offsets.fill(0)
+    for (let i = 0; i < seen; i++) offsets[hits[touched[i]]]++
+    const multiple = seen - offsets[1]
+    const limit = multiple >= 32 ? Math.min(multiple, 1500) : Math.min(seen, 2500)
+    let start = 0
+    for (let h = offsets.length - 1; h > 0; h--) {
+      const size = offsets[h]
+      offsets[h] = start
+      start += size
+    }
+    for (let i = 0; i < seen; i++) {
+      const idx = touched[i]
+      const pos = offsets[hits[idx]]++
+      if (pos < limit) shortlist[pos] = idx
+      hits[idx] = 0
+    }
+    return shortlist.subarray(0, limit)
   }
 
   /** Per-chunk allowed-set-index flags for a Set of lowercase set codes. */

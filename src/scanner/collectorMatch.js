@@ -79,6 +79,12 @@ export function titleMatches(text, card) {
   })
 }
 
+// Tighter crops can truncate characters. Require the same visual
+// corroboration as a collector rescue before letting a retry vote.
+export function visuallySupported(reading) {
+  return reading.score >= .90
+}
+
 // Keep readings scoped to a single scan. A failed parse, timeout or unknown
 // number leaves the original art result available. A real conflict must not
 // silently select an unrelated card.
@@ -91,7 +97,7 @@ export function decideDual(art, reads, allowedSets) {
   if (valid.some(r => r.card.id !== card.id)) return { match: null, reason: 'collector conflict' }
   if (art && art.name !== card.name) return { match: null, reason: 'name conflict' }
   if (art?.id === card.id) return { match: art, reason: 'agreement' }
-  const supported = new Set(valid.filter(r => r.score >= .90).map(r => r.frameId))
+  const supported = new Set(valid.filter(visuallySupported).map(r => r.frameId))
   if (supported.size >= 2) return { match: card, reason: art ? 'printing refined' : 'collector rescue' }
   if (!art && new Set(valid.map(r => r.frameId)).size >= 2 && valid.some(r => r.titleConfirmed)) {
     return { match: card, reason: 'collector + title' }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { inspectFrame } from './experimentalDetection.js'
-import { activeMode, quickProbe, sameArtwork, chooseCapture } from './scannerModes.js'
+import { activeMode, quickProbe, sameArtwork, chooseCapture, needsConfirmation } from './scannerModes.js'
 import { visionClient } from './visionClient.js'
 
 function frame(bg, rim, glare, shift = 0) {
@@ -16,6 +16,19 @@ function frame(bg, rim, glare, shift = 0) {
 }
 
 describe('scanner experiments', () => {
+  it('defers isolated table-like contours but accepts consistent dark artwork and glare', () => {
+    const weak = { method: 'contour', thumb: [80, 90], quality: 6, clipped: 0 }
+    expect(needsConfirmation(weak, null, false)).toBe(true)
+    expect(needsConfirmation(weak, [83, 91], false)).toBe(true)
+    expect(needsConfirmation(weak, [140, 180], true)).toBe(true)
+    expect(needsConfirmation(weak, [83, 91], true)).toBe(false)
+    expect(needsConfirmation({ ...weak, clipped: 4 }, null, false)).toBe(false)
+    expect(needsConfirmation({ ...weak, method: 'model' }, null, false)).toBe(false)
+    for (const quality of [8, 10, 15]) {
+      expect(needsConfirmation({ ...weak, quality }, null, false)).toBe(false)
+    }
+  })
+
   it('only honors a known selection for the confirmed active admin', () => {
     const choice = { owner: 'a', mode: 'learned' }
     expect(activeMode('a', 'a', choice)).toBe('learned')

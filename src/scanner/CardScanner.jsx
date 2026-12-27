@@ -36,9 +36,10 @@ import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { databaseService } from './DatabaseService'
 import { visionClient } from './visionClient'
 import { canCheckReader, checkCollectorReader, createLocalReader, readCollector } from './collectorReader'
-import { decideDual, parseCollector, titleMatches } from './collectorMatch'
+import { focusCollector } from './collectorStrip'
+import { decideDual, parseCollector, titleMatches, visuallySupported } from './collectorMatch'
 import { fuseFrameHashes } from './hashFusion'
-import { activeMode, scannerModes, quickProbe, sameArtwork, chooseCapture } from './scannerModes'
+import { activeMode, scannerModes, quickProbe, sameArtwork, chooseCapture, needsConfirmation } from './scannerModes'
 import { pushScanLog, getScanLog, clearScanLog, subscribeScanLog, formatScanLog, SCAN_LOG_LIMIT } from './scanLog'
 import { isCurrentUserAdmin } from '../lib/admin'
 import { useAuth } from '../components/Auth'
@@ -787,7 +788,7 @@ export default function CardScanner({ onMatch, onClose }) {
 
   useEffect(() => {
     if (!isAdmin) return
-    pushScanLog('[engine] ' + engine + ' · v4' + (canCheck ? '' : ' reader unavailable'))
+    pushScanLog('[engine] ' + engine + ' · v5' + (canCheck ? '' : ' reader unavailable'))
     probeStatsRef.current = {
       count: 0, capMs: 0, detMs: 0, quads: 0, fulls: 0, maxStable: 0,
       maxDcx: 0, maxDarea: 0, lastEmit: performance.now(),
@@ -1589,9 +1590,9 @@ export default function CardScanner({ onMatch, onClose }) {
     return pool[0]
   }, [])
 
-  const captureFrame = useCallback(async ({ quality = NATIVE_CAPTURE_QUALITY } = {}) => {
+  const captureFrame = useCallback(async ({ quality = NATIVE_CAPTURE_QUALITY, warmProbe = false } = {}) => {
     if (isNative) {
-      await sleep(NATIVE_CAPTURE_SETTLE_MS)
+      if (!warmProbe) await sleep(NATIVE_CAPTURE_SETTLE_MS)
       const { value } = await CameraPreview.captureSample({ quality })
       // base64 → Blob → ImageBitmap: async decode off the main thread. Falls
       // back to the data-URL <img> path on WebViews without createImageBitmap.
@@ -1799,7 +1800,7 @@ export default function CardScanner({ onMatch, onClose }) {
 
     const reader = localReader.current
     const readStrip = gray => reader ? reader.readGray(gray) : readCollector(gray)
-    let collectorTask = null, titleCrop = null
+    let collectorTask = null, titleCrop = null, collectorCrop = null
     let cardLoaded = false
     if (corners) {
       const tw = performance.now()
@@ -1808,7 +1809,10 @@ export default function CardScanner({ onMatch, onClose }) {
       timing.warp += performance.now() - tw
       // Run text recognition concurrently with the match worker. No
       // photo or text is kept between attempts or put into the scan log.
-      if (strip) collectorTask = readStrip(strip)
+      if (strip) {
+        collectorCrop = strip
+        collectorTask = readStrip(strip)
+      }
       if (ok) { cardLoaded = true; await runLadder('corners') }
     }
     // Never verify text with an unrelated reticle crop.
@@ -1825,18 +1829,31 @@ export default function CardScanner({ onMatch, onClose }) {
 
     let reading = null
     if (dual) {
-      const ocr = await collectorTask
-      const key = parseCollector(ocr?.text)
+      let ocr = await collectorTask
+      let key = parseCollector(ocr?.text)
+      let retryMs = null
+      // A focused crop is a replacement reading of this same frame. Never
+      // count it as another vote or delay a decisive artwork result.
+      if (!key && (ocr?.status === 'read' || ocr?.status === 'empty') && !isDecisiveCandidate(best, bestGap)) {
+        const focused = focusCollector(collectorCrop)
+        if (focused) {
+          retryMs = ocr.ms
+          ocr = await readStrip(focused)
+          key = parseCollector(ocr.text)
+        }
+      }
       const found = key && databaseService.lookupCollector(key, warpHashes)
       const status = !key ? (ocr?.status === 'read' ? 'unparsed' : ocr?.status ?? 'no-strip') :
         !databaseService.isFullyLoaded ? 'pack-loading' :
         !found ? 'unknown' : key.set + '/' + key.number + ' visual=' + found.score.toFixed(3)
-      timing.ocr = (reader ? 'local ' : 'native ') + status + '@' + (ocr?.ms ?? 0) + 'ms'
-      if (found) {
+      const attempt = retryMs === null ? '' : 'focus+' + retryMs + 'ms '
+      timing.ocr = (reader ? 'local ' : 'native ') + attempt + status + '@' + (ocr?.ms ?? 0) + 'ms'
+      if (found && retryMs !== null && !visuallySupported(found)) timing.ocr += ' ignored'
+      else if (found) {
         reading = { ...found, frameId }
         if (titleCrop && previousRead?.card.id === found.card.id && previousRead.frameId !== frameId &&
             !(best?.id === found.card.id && isDecisiveCandidate(best, bestGap)) &&
-            (previousRead.score < .90 || found.score < .90) && !previousRead.titleConfirmed) {
+            (!visuallySupported(previousRead) || !visuallySupported(found)) && !previousRead.titleConfirmed) {
           const title = await readStrip(titleCrop)
           reading.titleConfirmed = titleMatches(title.text, found.card)
           timing.ocr += ' title=' + (reading.titleConfirmed ? 'yes' : 'no') + '@' + title.ms + 'ms'
@@ -2089,7 +2106,7 @@ export default function CardScanner({ onMatch, onClose }) {
           ` | broad ${BROAD_BUDGET_PER_SCAN - broadBudget.remaining}/${BROAD_BUDGET_PER_SCAN}` +
           (probeStats.count
             ? ` | probe ×${probeStats.count} cap ${r(probeStats.capMs)} det ${r(probeStats.detMs)}` +
-              ` drift ${r(probeStats.maxDcx)}px`
+              ` drift ${r(probeStats.maxDcx)}px` + (probeStats.deferred ? ` deferred ${probeStats.deferred}` : '')
             : '') +
           ` | mode ${isAutoScan ? 'auto' : 'manual'} | pack ${databaseService.cardCount}`
         console.info(line)
@@ -2169,6 +2186,7 @@ export default function CardScanner({ onMatch, onClose }) {
     let pending = null
     let firstSeen = 0
     let lastThumb = null
+    let probeThumb = null
     let lastVideoTime = -1
     let lastDetection = null
     // When the current run of quad-less probes began (0 = a quad is showing).
@@ -2233,7 +2251,9 @@ export default function CardScanner({ onMatch, onClose }) {
             lastVideoTime = time
           }
           const probeT0 = performance.now()
-          const frame = await captureFrame({ quality: NATIVE_PROBE_QUALITY })
+          // Subsequent Dual probes already wait between captures. Keep the
+          // settle delay for startup, manual scans and burst retries.
+          const frame = await captureFrame({ quality: NATIVE_PROBE_QUALITY, warmProbe: mode === 'dual' && !!lastDetection })
           const probeCapMs = performance.now() - probeT0
           // Quick probe = detection pass 1 only. Once it has missed a few
           // times in a row, periodically escalate to the full multi-pass
@@ -2269,7 +2289,6 @@ export default function CardScanner({ onMatch, onClose }) {
           if (corners) {
             missStreak = 0
             quadLostSince = 0
-            showQuad(mapQuadToViewport(corners, frame.sw, frame.sh))
             const sig = quadSig(corners)
             const stable = quadSigRoughlyEqual(sig, lastSig, AUTOSCAN_PROBE_EPS_PX, AUTOSCAN_PROBE_AREA_TOL)
             // Record WHY stability failed: a quad found on every probe but
@@ -2280,10 +2299,20 @@ export default function CardScanner({ onMatch, onClose }) {
               ps.maxDcx = Math.max(ps.maxDcx, Math.hypot(sig.cx - lastSig.cx, sig.cy - lastSig.cy))
               ps.maxDarea = Math.max(ps.maxDarea, Math.abs(sig.area - lastSig.area) / Math.max(1, lastSig.area))
             }
-            stableCount = stable ? stableCount + 1 : 1
+            const defer = mode === 'dual' && needsConfirmation(detection, probeThumb, stable)
+            probeThumb = detection?.thumb
+            if (defer) {
+              pending = null
+              const ps = probeStatsRef.current
+              ps.deferred = (ps.deferred ?? 0) + 1
+              showQuad(null)
+            } else {
+              showQuad(mapQuadToViewport(corners, frame.sw, frame.sh))
+            }
+            stableCount = defer ? 0 : stable ? stableCount + 1 : 1
             probeStatsRef.current.maxStable = Math.max(probeStatsRef.current.maxStable, stableCount)
             const changed = experimental && !sameArtwork(lastThumb, detection.thumb)
-            if (!stable || changed) duplicateHoldUntilRef.current = 0
+            if (changed || (!stable && mode !== 'dual')) duplicateHoldUntilRef.current = 0
             lastSig = sig
             if (stableCount >= AUTOSCAN_PROBE_STABLE) {
               if (Date.now() < duplicateHoldUntilRef.current) {
@@ -2320,6 +2349,7 @@ export default function CardScanner({ onMatch, onClose }) {
             }
           } else {
             pending = null
+            probeThumb = null
             missStreak++
             stableCount = 0
             lastSig = null
@@ -2353,6 +2383,7 @@ export default function CardScanner({ onMatch, onClose }) {
             ` | quad ${ps.quads}/${ps.count} (full ${ps.fulls}) stable-max ${ps.maxStable}/${AUTOSCAN_PROBE_STABLE}` +
             ` | drift ${r(ps.maxDcx)}px (limit ${AUTOSCAN_PROBE_EPS_PX})` +
             ` darea ${r(ps.maxDarea * 100)}% (limit ${r(AUTOSCAN_PROBE_AREA_TOL * 100)})` +
+            (ps.deferred ? ` | deferred ${ps.deferred}` : '') +
             (lastDetection ? ` | detector ${lastDetection}` : '') +
             ` | cap ${r(ps.capMs)} det ${r(ps.detMs)}`,
           )

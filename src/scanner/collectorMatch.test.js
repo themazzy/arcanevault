@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { parseCollector, lookupCollector, decideDual, titleMatches } from './collectorMatch.js'
 import { createLocalReader, readCollector } from './collectorReader.js'
-import { collectorStrip } from './collectorStrip.js'
+import { collectorStrip, focusCollector } from './collectorStrip.js'
 import { visionClient } from './visionClient.js'
 import { encodeHashPack, HashPackStore } from './hashPack.js'
 import { activeMode } from './scannerModes.js'
@@ -17,6 +17,24 @@ describe('Dual AI', () => {
     expect(activeMode('a', 'a', saved)).toBe('original')
     expect(activeMode('a', null, saved, true)).toBe('original')
     expect(activeMode('a', 'a', saved, true)).toBe('dual')
+  })
+
+  it('isolates two lines of collector text and skips featureless crops', () => {
+    const gray = new Uint8Array(480 * 192).fill(255)
+    gray.fill(0, 0, 50 * 480)
+    expect(focusCollector(gray)).toBeNull()
+    for (const start of [70, 106]) {
+      for (let y = start; y < start + 24; y++) {
+        for (let x = 70; x < 460; x += 10) gray.fill(0, y * 480 + x, y * 480 + x + 5)
+      }
+    }
+    const focused = focusCollector(gray)
+    expect(focused.length).toBe(gray.length)
+    expect(focused[80 * 480 + 70]).toBe(0)
+    expect(focused[120 * 480 + 220]).toBe(0)
+    expect(focused[120 * 480 + 330]).toBe(255)
+    expect(gray[120 * 480 + 330]).toBe(0)
+    expect(focused[10 * 480 + 70]).toBe(255)
   })
 
   it('parses modern, fractional and suffixed collector numbers without substituting digits', () => {
