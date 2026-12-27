@@ -39,7 +39,7 @@ import { databaseService } from './DatabaseService'
 import { visionClient } from './visionClient'
 import { canCheckReader, checkCollectorReader, createLocalReader, readCollector } from './collectorReader'
 import { focusCollector } from './collectorStrip'
-import { decideDual, parseCollector, titleMatches, visuallySupported } from './collectorMatch'
+import { decideDual, parseCollector, textShape, titleMatches, visuallySupported } from './collectorMatch'
 import { fuseFrameHashes } from './hashFusion'
 import { activeMode, scannerModes, quickProbe, sameArtwork, chooseCapture, needsConfirmation } from './scannerModes'
 import { pushScanLog, getScanLog, clearScanLog, subscribeScanLog, formatScanLog, SCAN_LOG_LIMIT } from './scanLog'
@@ -1948,6 +1948,10 @@ export default function CardScanner({ onMatch, onClose }) {
         !found ? 'unknown' : key.set + '/' + key.number + ' visual=' + found.score.toFixed(3)
       const attempt = retryMs === null ? '' : 'focus+' + retryMs + 'ms '
       timing.ocr = (reader ? 'local ' : 'native ') + attempt + status + '@' + (ocr?.ms ?? 0) + 'ms'
+      // A reading that did not parse or resolve: log its masked layout only.
+      if ((!key && ocr?.status === 'read') || (key && databaseService.isFullyLoaded && !found)) {
+        timing.ocr += ' shape="' + textShape(ocr.text) + '"'
+      }
       if (found && retryMs !== null && !visuallySupported(found)) timing.ocr += ' ignored'
       else if (found) {
         reading = { ...found, frameId }

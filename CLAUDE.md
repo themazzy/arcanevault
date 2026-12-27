@@ -1012,15 +1012,26 @@ stability voting (up to STABILITY_SAMPLES=3 frames, SAMPLE_DELAY_MS=20)
 
 **Foil fallback**: `computeAllHashes` returns a `foilHash` alongside the standard one, re-hashed with `percentileCap(0.92)` (aggressive glare suppression); `matchAll` tries it when the standard query comes back weak. Does not affect stored DB hashes.
 
-#### OCR — removed 2026-08-08
+#### Admin-only experimental engines — Dual AI and CameraX (2026-12)
 
-Collector-line OCR (printing auto-correct) and the title-OCR rescue are **gone**, along with `collectorOcr.js`, `nameMatch.js`, `DatabaseService.identifyByTitle`, the `scanOcr` setting, the `tesseract.js` dependency and ~6.7 MB of self-hosted assets in `public/ocr/`.
+Admins pick an engine in Scanner Settings (`scannerModes.js`, stored per account in `localStorage` as `scanner-mode:<userId>`): **Original** (everything above; the benchmark, and the only engine anyone else ever gets), Hybrid and Learned (alternative edge detectors in `experimentalDetection.js`), **Dual AI** (artwork match plus an on-device collector-number reader) and **CameraX + Dual AI** (native live detection). `activeMode()` falls back to Original whenever the user isn't the admin, the reader isn't available, or CameraX fails its check.
+
+- **Collector reader.** `collectorStrip.js` projects a 480×192 grayscale strip of the bottom-left collector line straight from the camera frame (before the 500×700 warp). On Android it goes to ML Kit through `DeckloomCollectorPlugin.java` (bundled Latin model, nothing leaves the phone); if that plugin is missing, `createLocalReader()` runs tesseract.js-core in `collectorWorker.js` (~6 MB, runtime-cached, never precached). **A timed-out local read must not end the worker**: reloading the engine takes longer than one read's 1 s budget, so every later read would time out too. Jobs carry ids and a late answer is dropped; only a worker silent for 15 s is replaced. `parseCollector` is strict (one set code with a language marker, one 3–5 digit number, no digit substitution), and the log records only `textShape()` of an unparsed reading, letters masked to `A` and digits to `9`, never the text.
+- **Evidence rules (`decideDual`).** Conflicting readings, a name conflict with the artwork, or a reading outside a locked set abstain. One reading never rescues an artwork miss: refining the printing or rescuing a miss needs readings from two frames with a visual score ≥ 0.90 (the verifier MLP in `verifierModel.js`; a similarity, not a probability), or two frames plus a matching title read. Change thresholds only with phone evidence.
+- **Newest same-art printing.** Dual modes swap an artwork-only hit for the newest released printing of the same illustration through `reprintIndex.js` (the `reprints-*.bin` file in the manifest). Its rows are global pack rows, so it is used only after the whole pack loaded in manifest order, and the row's card id is checked first. A confirmed reading or a set lock wins over it.
+- **CameraX** (`DeckloomCameraPlugin.java`, `CardAnalyzer.java`, `CardEdges.java`, `cameraX.js`) owns the rear camera while selected: the analyzer finds the card on a luminance frame scaled to 256 px on its short side and keeps the last four 640×896 rectified crops, which JS fetches by frame id as JPEG. Native changes need a new APK; the web side reaches an existing APK with the next deploy.
+- **APK identity.** `versionCode` is the Actions run number; the scan log header shows `[android] … build=N` beside the web bundle's SHA. CI APKs are signed with each runner's fresh debug key, so installing a newer one over an older one fails and needs an uninstall (which clears local app data) until a fixed keystore is used.
+- **Weekly fingerprints.** `deploy.yml` also runs Tuesdays 05:17 UTC: `generate-card-hashes.js --weekly` adds new faces, `check-scanner-pack.mjs` fails the run if any existing row changed or went missing, and the job commits `public/scanner/hashpack/` to main from Actions before building. That push triggers the Supabase integration like any other push to main. The health check does not track this schedule, because `deploy.yml` also succeeds on every ordinary push.
+
+#### OCR — removed from Original 2026-08-08
+
+Collector-line OCR (printing auto-correct) and the title-OCR rescue are **gone from the Original engine**, along with the old `collectorOcr.js`, `nameMatch.js`, `DatabaseService.identifyByTitle`, the `scanOcr` setting, the `tesseract.js` dependency and ~6.7 MB of self-hosted assets in `public/ocr/`. Dual AI (above) is a separate, admin-only reader with stricter rules; today's `collectorOcr.js` is its tesseract fallback, not the old module.
 
 Both were measured against real device logs and neither earned its place. The title rescue fired on seven logged scans and **every one still missed** — it never once converted a miss into a hit, at 97–516 ms a time. The collector-line refinement had been reported as *"has not worked well at all"* in practice since July. Meanwhile the scan path itself was tuned to 41–216 ms typical with zero wrong matches, so the fallbacks were paying a latency cost to rescue failures that had largely stopped happening.
 
 **Same-art reprints are not a hole — printing selection is deliberate and unchanged.** The art hash carries no set information, so every printing of one artwork ties on distance, and the tie is resolved in two defined ways: the **Lock Set** setting restricts the candidate pool up front (`buildAllowedFlags` in `matchCore`), and with no lock the **newest printing** wins — the manifest lists chunks newest-first and `rank()` inserts equal-distance candidates *after* existing ones (`top[at - 1].d > d`, strictly greater), so the first row in scan order takes it. Collector OCR only ever narrowed that same choice; it did not provide a capability that is now missing.
 
-The one genuine loss is that there is **no name-based fallback when hashing fails** — a scan that cannot hash now simply misses. `visionClient.getCollectorStrip()`/`getTitleStrip()`, the vision worker's `getStrip` handler, and `ScannerEngine`'s strip extraction were removed with the rest.
+The one genuine loss in Original is that there is **no name-based fallback when hashing fails** — a scan that cannot hash simply misses. `visionClient.getCollectorStrip()`/`getTitleStrip()`, the vision worker's `getStrip` handler, and `ScannerEngine`'s strip extraction were removed with the rest.
 
 #### Hash algorithm — must match seed script exactly
 
@@ -1060,7 +1071,7 @@ Every scan attempt emits one `[scan]` line with a per-stage wall-clock breakdown
 
 `src` names the winning path (`corners` / `reticle` / `+rot180` / `fused×N`), and `mode` separates auto-scan from manual — they differ materially, because auto-scan hands frame 1 a prefetched frame (skipping a capture and a detect pass) and never runs the reticle fallback.
 
-Reading these off a phone used to need USB debugging and `chrome://inspect`. The same lines now also go to `src/scanner/scanLog.js`, a 40-entry in-memory ring buffer rendered at the bottom of **Scanner Settings for `admin_users` only**, with copy and clear. Memory only — never persisted or transmitted.
+Reading these off a phone used to need USB debugging and `chrome://inspect`. The same lines now also go to `src/scanner/scanLog.js`, a 100-entry in-memory ring buffer rendered at the bottom of **Scanner Settings for `admin_users` only**, with copy and clear. Memory only — never persisted or transmitted.
 
 The auto-scan probe loop also reports itself every 2.5 s, but **only when a scan has not already drained the counters** — the "tracking frame flashes but nothing scans" state produces no `[scan]` line at all, so it was previously invisible:
 

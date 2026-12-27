@@ -58,8 +58,14 @@ export async function readCollector(gray, reader = native, timeoutMs = 700) {
 
 // One reader per scanner session. Bound both startup and inference. A timed-out
 // request must never satisfy a subsequent frame, even when the worker is slow.
+// A timeout does NOT end the worker: restarting it reloads the ~6 MB engine and
+// model, which on a phone takes longer than one read's budget, so every later
+// read would time out too. Each job carries an id instead, and a late answer is
+// dropped. Only a worker that stays silent for HUNG_MS is replaced.
+const HUNG_MS = 15000
+
 export function createLocalReader() {
-  let worker, pending
+  let worker, pending, running = null, seq = 0
   function finish(result) {
     clearTimeout(pending?.timer)
     pending?.resolve(result)
@@ -68,13 +74,22 @@ export function createLocalReader() {
   function close(status = 'closed') {
     worker?.terminate()
     worker = null
+    running = null
     finish({ status })
   }
   function readGray(gray, timeoutMs = 1000) {
     if (pending) return Promise.resolve({ status: 'busy', ms: 0 })
+    // The previous job timed out but is still running. Wait for it rather
+    // than queueing frames behind it, unless it has hung outright.
+    if (running) {
+      if (performance.now() - running.since < HUNG_MS) return Promise.resolve({ status: 'busy', ms: 0 })
+      close('timeout')
+    }
     const start = performance.now()
+    const id = ++seq
     return new Promise(resolve => {
-      pending = { resolve, timer: setTimeout(() => close('timeout'), timeoutMs) }
+      pending = { id, resolve, timer: setTimeout(() => finish({ status: 'timeout' }), timeoutMs) }
+      running = { id, since: start }
       try {
         if (!worker) {
           const current = new Worker(new URL('./collectorWorker.js', import.meta.url))
@@ -82,11 +97,15 @@ export function createLocalReader() {
           current.onerror = () => { if (worker === current) close('error') }
           current.onmessage = ({ data }) => {
             if (worker !== current) return
-            if (typeof data?.text !== 'string') close('error')
-            else finish({ status: data.text ? 'read' : 'empty', text: data.text })
+            if (data?.id === running?.id) running = null
+            if (data?.error || typeof data?.text !== 'string') {
+              close('error')
+              return
+            }
+            if (pending && data.id === pending.id) finish({ status: data.text ? 'read' : 'empty', text: data.text })
           }
         }
-        worker.postMessage(gray)
+        worker.postMessage({ id, gray })
       } catch {
         close('error')
       }

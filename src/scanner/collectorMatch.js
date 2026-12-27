@@ -20,6 +20,16 @@ export function parseCollector(text) {
   return { set, number: [...numbers][0] }
 }
 
+// The layout of an OCR reading with every letter masked to A and every digit
+// to 9, for the admin log. Shows why a strip did not parse (a missing language
+// marker, an O read as a zero, extra digits) without logging the text itself.
+export function textShape(text) {
+  if (!text) return ''
+  return text.toUpperCase().trim().replace(/\s*\n\s*/g, '|').replace(/[ \t]+/g, ' ')
+    .replace(/\p{N}/gu, '9').replace(/\p{L}/gu, 'A')
+    .replace(/[^A9 |/•·.:+*\-()]/g, '?').slice(0, 48)
+}
+
 // Same 12 features as train-scanner-verifier.py. Only evaluate rows of the
 // proposed print. The score is a learned similarity, not a calibrated probability.
 function visualScore(chunk, local, hashes) {

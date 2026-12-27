@@ -20,12 +20,15 @@ async function load() {
 }
 
 let ready
+// Every answer echoes its job id, so the reader can drop one that arrives
+// after its scan has already timed out.
 self.onmessage = async ({ data }) => {
+  const { id, gray } = data ?? {}
   try {
     ready ??= load()
     const read = await ready
-    self.postMessage({ text: read(data) })
+    self.postMessage({ id, text: read(gray) })
   } catch {
-    self.postMessage({ error: true })
+    self.postMessage({ id, error: true })
   }
 }

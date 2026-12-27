@@ -116,9 +116,9 @@ it('stays in Dual AI when Android is missing the plugin and releases the local w
   const terminate = vi.fn()
   vi.stubGlobal('Worker', class {
     terminate = terminate
-    postMessage(gray) {
+    postMessage({ id, gray }) {
       expect(gray).toHaveLength(480 * 192)
-      queueMicrotask(() => this.onmessage({ data: { text: '' } }))
+      queueMicrotask(() => this.onmessage({ data: { id, text: '' } }))
     }
   })
   render(<CardScanner />)

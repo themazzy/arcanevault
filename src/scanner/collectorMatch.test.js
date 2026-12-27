@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { parseCollector, lookupCollector, decideDual, titleMatches } from './collectorMatch.js'
+import { parseCollector, lookupCollector, decideDual, textShape, titleMatches } from './collectorMatch.js'
 import { createLocalReader, readCollector } from './collectorReader.js'
 import { collectorStrip, focusCollector } from './collectorStrip.js'
 import { visionClient } from './visionClient.js'
@@ -45,6 +45,13 @@ describe('Dual AI', () => {
     for (const bad of ['DSK EN', 'R 0292', 'R 02S2 DSK EN', 'DSK EN 0292 0192', '0292 DSK EN M19 DE']) {
       expect(parseCollector(bad)).toBeNull()
     }
+  })
+
+  it('logs only the masked layout of an unparsed reading', () => {
+    expect(textShape('R 0292\nDSK • EN  Rovina Cai')).toBe('A 9999|AAA • AA AAAAAA AAA')
+    expect(textShape('U O132, FRA » EN')).toBe('A A999? AAA ? AA')
+    expect(textShape('')).toBe('')
+    expect(textShape('9'.repeat(80))).toHaveLength(48)
   })
 
   it('checks both faces, rejects padded collisions and scores visual agreement', () => {
@@ -125,21 +132,54 @@ describe('Dual AI', () => {
     const workers = []
     vi.stubGlobal('Worker', class {
       constructor() { workers.push(this) }
-      postMessage() {}
+      postMessage = vi.fn()
       terminate = vi.fn()
     })
     const reader = createLocalReader()
     const gray = new Uint8Array(480 * 192)
+    const idOf = call => workers[0].postMessage.mock.calls[call][0].id
     try {
       const first = reader.readGray(gray, 5)
       expect((await reader.readGray(gray)).status).toBe('busy')
       expect((await first).status).toBe('timeout')
-      expect(workers[0].terminate).toHaveBeenCalledOnce()
+      // A timeout keeps the loaded engine. The late job still holds it.
+      expect(workers[0].terminate).not.toHaveBeenCalled()
+      expect((await reader.readGray(gray)).status).toBe('busy')
+      workers[0].onmessage({ data: { id: idOf(0), text: 'stale' } })
       const second = reader.readGray(gray)
-      workers[0].onmessage({ data: { text: 'stale' } })
-      workers[1].onmessage({ data: { text: 'U 0132 FRA EN' } })
+      expect(workers).toHaveLength(1)
+      workers[0].onmessage({ data: { id: idOf(0), text: 'stale' } })
+      workers[0].onmessage({ data: { id: idOf(1), text: 'U 0132 FRA EN' } })
       expect((await second).text).toBe('U 0132 FRA EN')
     } finally {
+      reader.close()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('replaces a local reader that has hung or failed', async () => {
+    const workers = []
+    vi.stubGlobal('Worker', class {
+      constructor() { workers.push(this) }
+      postMessage = vi.fn()
+      terminate = vi.fn()
+    })
+    const clock = vi.spyOn(performance, 'now')
+    const reader = createLocalReader()
+    const gray = new Uint8Array(480 * 192)
+    try {
+      clock.mockReturnValue(0)
+      const hung = reader.readGray(gray, 5)
+      expect((await hung).status).toBe('timeout')
+      clock.mockReturnValue(16000)
+      const next = reader.readGray(gray)
+      expect(workers[0].terminate).toHaveBeenCalledOnce()
+      expect(workers).toHaveLength(2)
+      workers[1].onmessage({ data: { id: workers[1].postMessage.mock.calls[0][0].id, error: true } })
+      expect((await next).status).toBe('error')
+      expect(workers[1].terminate).toHaveBeenCalledOnce()
+    } finally {
+      clock.mockRestore()
       reader.close()
       vi.unstubAllGlobals()
     }
