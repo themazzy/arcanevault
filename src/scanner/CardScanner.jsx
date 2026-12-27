@@ -32,7 +32,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { CheckIcon, CloseIcon } from '../icons'
 import CardPreview from '../components/CardPreview'
 import { Capacitor } from '@capacitor/core'
-import { createCameraX, cropCorners, supportsCameraX, setCameraXTorch, queueCamera } from './cameraX'
+import { createCameraX, cropCorners, checkCameraX, cameraXMessage, setCameraXTorch, queueCamera } from './cameraX'
 import { CameraPreview } from '@capacitor-community/camera-preview'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { databaseService } from './DatabaseService'
@@ -635,7 +635,10 @@ export default function CardScanner({ onMatch, onClose }) {
   const canCheck = isAdmin && canCheckReader()
   const readerReady = readerStatus === 'ready' || readerStatus === 'local'
   const readerFailed = readerStatus === 'error' || readerStatus === 'timeout'
-  const [hasCameraX, setHasCameraX] = useState(false)
+  const [cameraCheck, setCameraCheck] = useState(null)
+  const [apkInfo, setApkInfo] = useState(null)
+  const [cameraRetry, setCameraRetry] = useState(0)
+  const hasCameraX = cameraCheck?.status === 'ready'
   const [waitingForCameraX, setWaitingForCameraX] = useState(() => {
     try { return isNative && !!user?.id && localStorage.getItem('scanner-mode:' + user.id) === 'camerax' }
     catch { return false }
@@ -657,7 +660,9 @@ export default function CardScanner({ onMatch, onClose }) {
     setAdminId(null)
     setSelection(null)
     setReaderStatus(null)
-    setHasCameraX(false)
+    setCameraCheck(null)
+    setApkInfo(null)
+    setCameraRetry(0)
     if (!user?.id) {
       setWaitingForCameraX(false)
       return undefined
@@ -665,9 +670,9 @@ export default function CardScanner({ onMatch, onClose }) {
     isCurrentUserAdmin(user.id)
       .then(async ok => {
         if (cancelled || !ok) return
-        const available = await supportsCameraX()
+        const check = await checkCameraX()
         if (cancelled) return
-        setHasCameraX(available)
+        setCameraCheck(check)
         setAdminId(user.id)
         try {
           setSelection({ owner: user.id, mode: localStorage.getItem('scanner-mode:' + user.id) })
@@ -678,6 +683,34 @@ export default function CardScanner({ onMatch, onClose }) {
     return () => { cancelled = true }
   }, [user?.id])
 
+  // Android's installed versionCode is independent of the live site's SHA.
+  // Show its literal value, even on older apps that all used versionCode 1.
+  useEffect(() => {
+    if (!isAdmin || Capacitor.getPlatform?.() !== 'android') return
+    let cancelled = false
+    import('@capacitor/app').then(({ App }) => App.getInfo()).then(({ id, version, build }) => {
+      if (cancelled) return
+      setApkInfo({ id, version, build })
+      pushScanLog(`[android] ${id} version=${version} build=${build}`)
+    }).catch(() => {
+      if (!cancelled) pushScanLog('[android] build unavailable')
+    })
+    return () => { cancelled = true }
+  }, [isAdmin])
+
+  useEffect(() => {
+    if (!isAdmin || !cameraRetry) return
+    let cancelled = false
+    checkCameraX().then(check => { if (!cancelled) setCameraCheck(check) })
+    return () => { cancelled = true }
+  }, [isAdmin, cameraRetry])
+
+  useEffect(() => {
+    if (!cameraCheck || cameraCheck.status === 'checking') return
+    const { advertised, status, ms } = cameraCheck
+    pushScanLog(`[cameraX] advertised=${advertised} test=${status} ${ms}ms`)
+  }, [cameraCheck])
+
   // The installed APK and the live web bundle can have different capabilities.
   // Keep the worker bound to this Dual session, including during cold startup.
   const localReader = useRef(null)
@@ -685,9 +718,6 @@ export default function CardScanner({ onMatch, onClose }) {
     if (!dual) return undefined
     let cancelled = false
     setReaderStatus(null)
-    import('@capacitor/app').then(({ App }) => App.getInfo()).then(({ build }) => {
-      if (!cancelled) pushScanLog('[reader] APK ' + (build === '1' ? 'unversioned' : build))
-    }).catch(() => { /* An older app may not expose build metadata. */ })
     checkCollectorReader().then(async ({ status, log }) => {
       if (cancelled) return
       pushScanLog(log)
@@ -3394,7 +3424,16 @@ export default function CardScanner({ onMatch, onClose }) {
               ))}
               {scanning && <span role="status">Finishing the current scan…</span>}
               {!canCheck && <span role="status">Dual AI needs the Android app.</span>}
-              {canCheck && !hasCameraX && <span>CameraX needs a compatible Android APK.</span>}
+              {cameraCheck && <span role="status">
+                {apkInfo?.build ? `Android build ${apkInfo.build} · ` : ''}
+                {cameraXMessage(apkInfo?.build, cameraCheck.status)}
+                {!hasCameraX && cameraCheck.status !== 'checking' && (
+                  <button type="button" className={styles.cameraRetry} onClick={() => {
+                    setCameraCheck({ status: 'checking' })
+                    setCameraRetry(n => n + 1)
+                  }}>Check again</button>
+                )}
+              </span>}
               {dual && <span role="status">
                 {readerStatus === 'local' ? 'Local reader ready' :
                   readerStatus === 'ready' ? 'Collector reader ready' :

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { Capacitor } from '@capacitor/core'
+import { App } from '@capacitor/app'
 import { isCurrentUserAdmin } from '../lib/admin'
 import { CameraPreview } from '@capacitor-community/camera-preview'
 import CardScanner from './CardScanner'
@@ -9,6 +10,9 @@ import { readCollector } from './collectorReader'
 import { visionClient } from './visionClient'
 import { clearScanLog, getScanLog } from './scanLog'
 
+vi.mock('@capacitor/app', () => ({ App: {
+  getInfo: vi.fn(async () => ({ id: 'com.arcanevault.app', version: '1.0', build: '894' })),
+} }))
 vi.mock('@capacitor/core', async importOriginal => ({
   ...await importOriginal(), Capacitor: {
     isNativePlatform: vi.fn(() => true), getPlatform: vi.fn(() => 'android'),
@@ -219,10 +223,12 @@ it('restores Original if CameraX binding fails and never runs two previews', asy
 })
 
 it('keeps old Android APKs on Original even with a persisted CameraX selection', async () => {
+  App.getInfo.mockResolvedValueOnce({ id: 'com.arcanevault.app', version: '1.0', build: '1' })
   localStorage.setItem('scanner-mode:tester', 'camerax')
   render(<CardScanner />)
   fireEvent.click(screen.getByLabelText('Scanner settings'))
   expect((await screen.findByLabelText('CameraX + Dual AI')).disabled).toBe(true)
+  expect(await screen.findByText(/Android build 1 · CameraX requires Android build 894/)).toBeTruthy()
   expect(screen.getByLabelText('Original').checked).toBe(true)
   await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledOnce())
 })
@@ -268,4 +274,24 @@ it('releases the failed legacy fragment and retries once when the lens is busy',
   await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledTimes(2))
   expect(CameraPreview.stop).toHaveBeenCalledOnce()
   expect(getScanLog().some(e => e.line.includes('rear camera busy'))).toBe(true)
+})
+
+it('distinguishes a missing plugin on build 894 and allows a live bridge retry', async () => {
+  Capacitor.isPluginAvailable.mockReturnValue(false)
+  Capacitor.nativePromise
+    .mockRejectedValueOnce(new Error('Unable to find plugin : DeckloomCamera'))
+    .mockResolvedValueOnce({ version: 1 })
+  render(<CardScanner />)
+  fireEvent.click(screen.getByLabelText('Scanner settings'))
+  await screen.findByText(/Android build 894 · Android couldn’t find the CameraX plugin/)
+  expect(screen.getByLabelText('CameraX + Dual AI').disabled).toBe(true)
+  fireEvent.click(screen.getByText('Check again'))
+  await screen.findByText(/Android build 894 · CameraX ready/)
+  expect(screen.getByLabelText('CameraX + Dual AI').disabled).toBe(false)
+  expect(screen.getByLabelText('Original').checked).toBe(true)
+  expect(CameraPreview.start).toHaveBeenCalledOnce()
+  const logs = getScanLog().map(entry => entry.line).join('\n')
+  expect(logs).toContain('[android] com.arcanevault.app version=1.0 build=894')
+  expect(logs).toContain('[cameraX] advertised=false test=missing')
+  await waitFor(() => expect(getScanLog().some(e => e.line.includes('[cameraX] advertised=false test=ready'))).toBe(true))
 })

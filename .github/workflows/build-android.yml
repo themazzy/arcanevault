@@ -80,9 +80,12 @@ jobs:
               print("CameraX analysis and collector reader classes present")
           PYTHON
 
+      - name: Include the build number in the extracted APK filename
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "DeckLoom-$GITHUB_RUN_NUMBER.apk"
+
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
           name: arcanevault-debug-${{ github.run_number }}
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: DeckLoom-${{ github.run_number }}.apk
           retention-days: 30

@@ -18,9 +18,30 @@ async function call(method, params = {}, timeout = 2000) {
   }
 }
 
-export async function supportsCameraX() {
-  if (Capacitor.getPlatform?.() !== 'android') return false
-  try { return (await call('capabilities')).version === 1 } catch { return false }
+export async function checkCameraX() {
+  if (Capacitor.getPlatform?.() !== 'android') return null
+  const advertised = Capacitor.isPluginAvailable?.(name) === true
+  const start = performance.now()
+  let status
+  try {
+    const reply = await call('capabilities')
+    status = reply?.version === 1 ? 'ready' : 'unsupported'
+  } catch (e) {
+    if (e?.code === 'UNIMPLEMENTED' || /unable to find plugin|not implemented/i.test(e?.message)) status = 'missing'
+    else if (/timeout/i.test(e?.message)) status = 'timeout'
+    else status = 'error'
+  }
+  return { status, advertised, ms: Math.round(performance.now() - start) }
+}
+
+export function cameraXMessage(build, status) {
+  if (status === 'ready') return 'CameraX ready.'
+  if (status === 'timeout') return 'CameraX check timed out.'
+  if (status === 'error') return 'CameraX check failed.'
+  if (status === 'checking') return 'Checking CameraX…'
+  if (Number(build) > 0 && Number(build) < 894) return 'CameraX requires Android build 894 or later.'
+  if (status === 'missing') return 'Android couldn’t find the CameraX plugin.'
+  return 'CameraX returned an unsupported response.'
 }
 
 export const setCameraXTorch = on => call('torch', { on })

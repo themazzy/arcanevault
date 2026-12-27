@@ -2332,3 +2332,13 @@
 }
 .enginePicker input { margin: 0; accent-color: var(--gold, #c9a84c); }
 .enginePicker span { width: 100%; }
+.cameraRetry {
+  margin-left: .5rem;
+  padding: .5rem;
+  background: transparent;
+  border: 0;
+  color: var(--gold, #c9a84c);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
