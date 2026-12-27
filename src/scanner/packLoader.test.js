@@ -11,7 +11,7 @@ const db = vi.hoisted(() => ({
 
 vi.mock('../lib/db', () => db)
 
-const { loadManifest, loadChunkBuffer, isValidManifest } = await import('./packLoader')
+const { loadManifest, loadChunkBuffer, isValidManifest, prunePackChunks } = await import('./packLoader')
 
 const validManifest = {
   formatVersion: 2,
@@ -139,4 +139,11 @@ describe('isValidManifest', () => {
   it('rejects a manifest with no chunks', () => {
     expect(isValidManifest({ ...validManifest, chunks: [] })).toBe(false)
   })
+})
+
+it('keeps the active illustration index when pruning old scanner files', async () => {
+  const reprints = { file: 'reprints-current.bin' }
+  db.getPackChunkKeys.mockResolvedValueOnce([validManifest.chunks[0].file, reprints.file, 'reprints-old.bin'])
+  await prunePackChunks({ ...validManifest, reprints })
+  expect(db.deletePackChunks).toHaveBeenCalledWith(['reprints-old.bin'])
 })

@@ -42,6 +42,7 @@ import { fileURLToPath } from 'node:url'
 import fetch from 'node-fetch'
 import sharp from 'sharp'
 import { planScannerUpdate, scannerCoverage } from './lib/scanner-coverage.mjs'
+import { writeReprints } from './lib/scanner-reprints.mjs'
 import { checkScannerPack } from './lib/check-scanner-pack.mjs'
 import { resolveBulkDownload, streamBulkCardsFromUrl } from './lib/scryfall-bulk.mjs'
 import { CARD_W, CARD_H, TILE_GRID } from '../src/scanner/constants.js'
@@ -115,8 +116,20 @@ function writeManifest(chunkMetas) {
   return manifest
 }
 
+// Resolve row numbers only after any chunk consolidation. Do this even
+// on a no-addition week so illustration/date corrections reach clients.
+function updateReprints(plan, { manifest, store }) {
+  const reprints = writeReprints(OUT_DIR, plan.illustrations, store)
+  if (manifest.reprints?.sha256 !== reprints.sha256) {
+    manifest.reprints = reprints
+    writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
+  }
+  return manifest
+}
+
 function pruneUnreferencedChunks(manifest) {
   const valid = new Set(manifest.chunks.map(c => c.file))
+  if (manifest.reprints) valid.add(manifest.reprints.file)
   for (const f of readdirSync(OUT_DIR)) {
     if (f.endsWith('.bin') && !valid.has(f)) rmSync(path.join(OUT_DIR, f))
   }
@@ -262,6 +275,7 @@ async function main() {
   console.log(`${tasks.length} faces to hash (concurrency ${CONCURRENCY}). Estimated download ~${(tasks.length * 0.13 / 1024).toFixed(1)} GB.`)
 
   if (state && !tasks.length) {
+    pruneUnreferencedChunks(updateReprints(plan, state))
     reportCoverage(plan, have)
     console.log('No new faces to hash.')
     return
@@ -332,6 +346,7 @@ async function main() {
       manifest = repackAll(storeToRows(all.store), releaseDates)
     }
   }
+  manifest = updateReprints(plan, loadPackState())
   if (WEEKLY) {
     const validated = checkScannerPack(OUT_DIR, previous, done)
     reportCoverage(plan, validated)

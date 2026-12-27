@@ -46,4 +46,47 @@ public class CardEdgesTest {
         for (int i = 0; i < pixels.length; i++) pixels[i] = 100 + (i / 256 % 31);
         assertNull(detector.detect());
     }
+
+    private void sleeve(int cx, int cy, double angle) {
+        double c = Math.cos(angle), s = Math.sin(angle);
+        int[] pixels = detector.luminance();
+        for (int y = 0; y < 554; y++) {
+            for (int x = 0; x < 256; x++) {
+                double u = (x-cx)*c + (y-cy)*s;
+                double v = (y-cy)*c - (x-cx)*s;
+                double edge = Math.min(60 - Math.abs(u), 84 - Math.abs(v));
+                if (edge < -4) continue;
+                pixels[y*256+x] = edge < 0 ? 205 : edge < 5 ? 24 : 100 + x*y % 55;
+            }
+        }
+    }
+
+    @Test public void fitsTheTiltedTopCardAndReacquiresAfterRemoval() {
+        int[] pixels = detector.luminance();
+        java.util.Arrays.fill(pixels, 135);
+        sleeve(138, 303, 0);
+        sleeve(139, 286, .03);
+        sleeve(134, 271, .04);
+        int[] lower = pixels.clone();
+        sleeve(126, 255, .1);
+        for (int i = 0; i < 2; i++) {
+            CardEdges.Result top = detector.detect();
+            assertNotNull(top);
+            assertTrue(top.layered);
+            assertArrayEquals(new float[]{75,165, 194,177, 177,345, 58,333}, top.corners, 5f);
+        }
+        System.arraycopy(lower, 0, pixels, 0, pixels.length);
+        CardEdges.Result next = detector.detect();
+        assertNotNull(next);
+        assertArrayEquals(new float[]{77,185, 197,189, 191,357, 71,353}, next.corners, 5f);
+    }
+
+    @Test public void rejectsSpuriousEdgesInNoise() {
+        java.util.Random random = new java.util.Random(42);
+        int[] pixels = detector.luminance();
+        for (int frame = 0; frame < 10; frame++) {
+            for (int i = 0; i < pixels.length; i++) pixels[i] = 45 + random.nextInt(160);
+            assertNull(detector.detect());
+        }
+    }
 }

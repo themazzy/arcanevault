@@ -85,7 +85,7 @@ export function createCameraX(invoke = call, decode = decodeCard) {
       if (info.id > lastId) {
         const { id, width, height, corners, thumb, support, quality, clipped, sensor, fps, detect, total } = info
         lastId = id
-        const detail = `cameraX ${sensor} ${fps}fps native=${total}ms det=${detect}ms`
+        const detail = `cameraX ${sensor} ${fps}fps native=${total}ms det=${detect}ms` + (info.layered ? ' multi-rim' : '')
         return {
           frameId: id, sw: width, sh: height, w: 640, h: 896,
           detection: { corners: corners ?? null, method: detail, thumb, support, quality, clipped },

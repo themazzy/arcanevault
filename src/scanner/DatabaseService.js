@@ -21,6 +21,7 @@
 
 import { Capacitor } from '@capacitor/core'
 import { HashPackStore } from './hashPack'
+import { createReprintIndex } from './reprintIndex.js'
 import { lookupCollector } from './collectorMatch.js'
 import { createMatcher } from './matchCore'
 import { loadManifest, loadChunkBuffer, prunePackChunks, MANIFEST_META_KEY } from './packLoader'
@@ -115,6 +116,7 @@ class DatabaseService {
   async _loadPack() {
     this._packLoading = true
     this._fullyLoaded = false
+    this._newest = null
     this._store = new HashPackStore()
     this._matcher = createMatcher(this._store)
     this._postMatchWorker('reset', {}).catch(() => {})
@@ -133,6 +135,17 @@ class DatabaseService {
     const totalCount = manifest.totalCount ||
       manifest.chunks.reduce((sum, c) => sum + (c.count || 0), 0)
     this._emitProgress({ loadedCount: 0, totalCount, phase: 'checking cache', source: 'idb' })
+
+    // Optional side data must never block detection or collector reads.
+    // The row offsets are only usable with this complete pack.
+    const store = this._store
+    if (manifest.reprints) {
+      loadChunkBuffer(manifest.reprints, { hashVersion: manifest.hashVersion }).then(({ buf }) => {
+        if (store === this._store && buf.byteLength === manifest.reprints.bytes) {
+          this._newest = createReprintIndex(buf, totalCount)
+        }
+      }).catch(() => { /* preserve the visual winner offline */ })
+    }
 
     let resolveFirst
     const firstChunk = new Promise(r => { resolveFirst = r })
@@ -376,6 +389,10 @@ class DatabaseService {
       }))
       return this._matcher.matchAll(normalized, colorHash, fullHash, this._normalizeMatchOpts(opts))
     }
+  }
+
+  newestPrinting(art, allowedSets) {
+    return this._fullyLoaded && this._newest ? this._newest(this._store, art, allowedSets) : art
   }
 
   lookupCollector(key, hashes) {

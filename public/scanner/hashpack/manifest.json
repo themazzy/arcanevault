@@ -40,5 +40,10 @@
       "bytes": 1918431,
       "sha256": "d79c0a0db90ea65f48376a07ef7d641ec19c5e6e50ae907f6655552654ba72de"
     }
-  ]
+  ],
+  "reprints": {
+    "file": "reprints-1ce407e5f8.bin",
+    "bytes": 629152,
+    "sha256": "1ce407e5f86ad116fccec019aa5679d5ec3802b5f90473e4bb2d5b8b464f23f7"
+  }
 }

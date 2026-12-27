@@ -1,3 +1,5 @@
+import { recordIllustration } from './scanner-reprints.mjs'
+
 /** One task per face that has its own image. */
 function cardFaceTasks(card) {
   if (card.digital || !/^[0-9a-f-]{36}$/.test(card.id ?? '')) return []
@@ -23,7 +25,7 @@ function cardFaceTasks(card) {
 // Stream the bulk export once. Keep only the IDs needed for coverage and
 // the download tasks for new faces, not a second copy of the full catalog.
 export async function planScannerUpdate(cards, have, readPrint) {
-  const sets = new Map(), tasks = []
+  const sets = new Map(), tasks = [], illustrations = new Map()
   for await (const card of cards) {
     if (card.digital) continue
     const code = card.set
@@ -45,6 +47,7 @@ export async function planScannerUpdate(cards, have, readPrint) {
       continue
     }
     for (const task of faces) {
+      recordIllustration(illustrations, task)
       const key = card.id + '|' + task.face
       group.keys.push(key)
       if (have.has(key)) group.before++
@@ -52,7 +55,7 @@ export async function planScannerUpdate(cards, have, readPrint) {
     }
   }
   if (!sets.size) throw new Error('Empty physical catalog')
-  return { sets, tasks }
+  return { sets, tasks, illustrations }
 }
 
 export function scannerCoverage({ sets }, index) {

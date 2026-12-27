@@ -141,6 +141,7 @@ export async function loadChunkBuffer(chunkMeta, { onBytes, hashVersion } = {}) 
 export async function prunePackChunks(manifest) {
   try {
     const valid = new Set(manifest.chunks.map(c => c.file))
+    if (manifest.reprints) valid.add(manifest.reprints.file)
     const keys = await getPackChunkKeys()
     const stale = keys.filter(k => !valid.has(k))
     await deletePackChunks(stale)

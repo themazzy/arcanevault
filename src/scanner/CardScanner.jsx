@@ -1992,6 +1992,7 @@ export default function CardScanner({ onMatch, onClose }) {
     setScanning(true)
     const scanStart = Date.now()
     try {
+      const newestPrinting = (art, sets) => databaseService.newestPrinting(art, sets)
       const votes = new Map()
       const reads = []
       let bestObserved = null, bestObservedGap = null
@@ -2064,7 +2065,7 @@ export default function CardScanner({ onMatch, onClose }) {
         const decisive = isDecisiveCandidate(result.best, result.gap ?? 0)
         if (stableVote?.count >= STABILITY_REQUIRED || decisive) {
           const needsRead = dual && reads.length &&
-            decideDual(stableVote?.best ?? result.best, reads, allowedSets).reason === 'unconfirmed collector'
+            decideDual(stableVote?.best ?? result.best, reads, allowedSets, newestPrinting).reason === 'unconfirmed collector'
           if (!needsRead) break
         }
         if (i < STABILITY_SAMPLES - 1) await sleep(SAMPLE_DELAY_MS)
@@ -2135,7 +2136,7 @@ export default function CardScanner({ onMatch, onClose }) {
         fusionMs = performance.now() - fusionStart
       }
 
-      const decision = dual ? decideDual(match, reads, allowedSets) : null
+      const decision = dual ? decideDual(match, reads, allowedSets, newestPrinting) : null
       if (decision) {
         match = decision.match
         if (match && decision.reason !== 'art' && decision.reason !== 'agreement') {
@@ -2197,6 +2198,7 @@ export default function CardScanner({ onMatch, onClose }) {
             ? `hit "${match.name}"${isDuplicate ? ' (dup)' : ''}`
             : `miss (${decision?.reason ?? acceptance.reason})${bestObserved ? ` rejected "${bestObserved.name}"` : ''}`}` +
           (prefetched?.firstSeen ? ` | first probe to decision ${r(performance.now() - prefetched.firstSeen)}ms` : '') +
+          (match ? ` | print ${match.setCode}/${match.collNum}` : '') +
           ` | frames ${frameSummaries.join(' ')}` +
           (experimental ? ` | detector ${[prefetched?.detail, ...frameTimings.map(t => t.method)].filter(Boolean).join(',')}` : '') +
           ` | cap ${r(stage.capture)} det ${r(stage.detect)} warp ${r(stage.warp)} hash ${r(stage.hash)} match ${r(stage.match)}` +

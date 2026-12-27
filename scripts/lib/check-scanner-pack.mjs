@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { createReprintIndex } from '../../src/scanner/reprintIndex.js'
 import { HashPackStore } from '../../src/scanner/hashPack.js'
 
 // Validate the files that will actually ship, including any re-encoded
@@ -25,6 +26,15 @@ export function checkScannerPack(directory, previous = new Map(), added = 0) {
     assert.ok(chunk.count > 0 && chunk.count === meta.count, meta.file)
   }
   assert.equal(store.count, manifest.totalCount)
+  if (manifest.reprints) {
+    const { file, bytes, sha256 } = manifest.reprints
+    assert.match(file, /^reprints-[a-f0-9]{10}\.bin$/)
+    const data = readFileSync(path.join(directory, file))
+    assert.equal(file, 'reprints-' + sha256.slice(0, 10) + '.bin')
+    assert.equal(createHash('sha256').update(data).digest('hex'), sha256)
+    assert.equal(data.byteLength, bytes)
+    createReprintIndex(data.buffer.slice(data.byteOffset, data.byteOffset + bytes), store.count)
+  }
   if (previous.size) assert.equal(store.count, previous.size + added)
 
   const rows = new Map()

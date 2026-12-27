@@ -88,17 +88,27 @@ export function visuallySupported(reading) {
 // Keep readings scoped to a single scan. A failed parse, timeout or unknown
 // number leaves the original art result available. A real conflict must not
 // silently select an unrelated card.
-export function decideDual(art, reads, allowedSets) {
+export function decideDual(art, reads, allowedSets, newestPrinting) {
   const valid = reads.filter(r => r?.card)
   if (allowedSets?.size && (valid.some(r => !allowedSets.has(r.card.setCode)) ||
       (art && !allowedSets.has(art.setCode)))) return { match: null, reason: 'outside locked sets' }
-  if (!valid.length) return { match: art, reason: art ? 'art' : 'no evidence' }
+  if (!valid.length) {
+    if (!art) return { match: null, reason: 'no evidence' }
+    const match = newestPrinting?.(art, allowedSets) ?? art
+    return { match, reason: match.id === art.id ? 'art' : 'newest same art' }
+  }
   const { card } = valid[0]
   if (valid.some(r => r.card.id !== card.id)) return { match: null, reason: 'collector conflict' }
   if (art && art.name !== card.name) return { match: null, reason: 'name conflict' }
   if (art?.id === card.id) return { match: art, reason: 'agreement' }
   const supported = new Set(valid.filter(visuallySupported).map(r => r.frameId))
   if (supported.size >= 2) return { match: card, reason: art ? 'printing refined' : 'collector rescue' }
+  // If the default for this exact illustration independently agrees with
+  // a clear read, there is no competing printing to resolve. This branch
+  // never rescues a failed art match or crosses between illustrations.
+  if (art && supported.size && newestPrinting?.(art, allowedSets)?.id === card.id) {
+    return { match: card, reason: 'same art agreement' }
+  }
   if (!art && new Set(valid.map(r => r.frameId)).size >= 2 && valid.some(r => r.titleConfirmed)) {
     return { match: card, reason: 'collector + title' }
   }

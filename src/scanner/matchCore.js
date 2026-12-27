@@ -289,7 +289,7 @@ export function createMatcher(store) {
 
   function toResult(ranked, fallback) {
     return {
-      best: ranked.bestIdx >= 0 ? store.getCardPublic(ranked.bestIdx, ranked.bestDist) : null,
+      best: ranked.bestIdx >= 0 ? { ...store.getCardPublic(ranked.bestIdx, ranked.bestDist), packRow: ranked.bestIdx } : null,
       second: ranked.secondIdx >= 0 ? store.getCardPublic(ranked.secondIdx, ranked.secondDist) : null,
       // Gap to the first DIFFERENT-NAME candidate — the gate callers should
       // use for confidence/escalation (same-name reprints sit at raw gap ~0).

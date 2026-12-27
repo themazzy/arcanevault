@@ -168,6 +168,7 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
             meta.put("quality", hit.quality);
             meta.put("clipped", hit.clipped);
             meta.put("support", hit.support);
+            meta.put("layered", hit.layered);
         }
         samples++;
         if (start - epoch >= 1000) {

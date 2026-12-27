@@ -20,7 +20,8 @@ export async function maybePrefetchScannerAssets() {
 
     const resolved = await loadManifest({ timeoutMs: 10000 }).catch(() => null)
     if (!resolved) return
-    for (const chunk of resolved.manifest.chunks) {
+    const { chunks, reprints } = resolved.manifest
+    for (const chunk of reprints ? [...chunks, reprints] : chunks) {
       await loadChunkBuffer(chunk, { hashVersion: resolved.manifest.hashVersion }).catch(() => {})
     }
   } catch { /* best-effort */ }
