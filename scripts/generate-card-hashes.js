@@ -125,13 +125,14 @@ function pruneUnreferencedChunks(manifest) {
 // ── Scryfall ─────────────────────────────────────────────────────────────────
 
 function reportCoverage(plan, index) {
-  const { missing, report } = scannerCoverage(plan, index)
+  const { missing, stale, report } = scannerCoverage(plan, index)
   console.log(report)
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + '\n')
   }
   if (missing && WEEKLY) console.warn(`::warning::${missing} eligible faces still missing. See the scanner coverage report.`)
-  if (missing && AUDIT) process.exitCode = 1
+  if (stale && WEEKLY) console.warn(`::warning::Review ${stale} changed printings in the scanner coverage report.`)
+  if ((missing || stale) && AUDIT) process.exitCode = 1
 }
 
 async function fetchSetReleaseDates() {
@@ -238,9 +239,9 @@ async function main() {
   const previous = (WEEKLY || AUDIT) ? checkScannerPack(OUT_DIR) : null
   const state = FORCE_RESEED ? null : loadPackState()
   if ((WEEKLY || AUDIT) && !state) throw new Error('A readable current pack is required')
-  const have = new Set()
+  const have = new Map()
   if (state) {
-    for (const { id, face } of state.store.entries()) have.add(`${id}|${face}`)
+    for (const { id, face } of state.store.entries()) have.set(`${id}|${face}`, have.size)
     console.log(`Existing v${HASH_PIPELINE_VERSION} pack: ${have.size} rows — hashing only what's missing.`)
   } else {
     console.log(`No usable v${HASH_PIPELINE_VERSION} pack state — full build (an older pack is superseded).`)
@@ -249,7 +250,10 @@ async function main() {
   console.log('Downloading Scryfall bulk data…')
   const options = { userAgent: UA['User-Agent'] }
   const bulk = await resolveBulkDownload('default_cards', options)
-  const plan = await planScannerUpdate(streamBulkCardsFromUrl(bulk.url, bulk.format, options), have)
+  const plan = await planScannerUpdate(
+    streamBulkCardsFromUrl(bulk.url, bulk.format, options), have,
+    key => state.store.getCardPublic(have.get(key), null),
+  )
   const { tasks } = plan
   if (AUDIT) {
     reportCoverage(plan, have)
@@ -259,7 +263,7 @@ async function main() {
 
   if (state && !tasks.length) {
     reportCoverage(plan, have)
-    console.log('Pack is current.')
+    console.log('No new faces to hash.')
     return
   }
   const releaseDates = await fetchSetReleaseDates()

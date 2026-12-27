@@ -44,6 +44,16 @@ it('keeps unavailable artwork separate from downloadable gaps and excludes digit
   await expect(planScannerUpdate([], have)).rejects.toThrow('Empty physical catalog')
 })
 
+it('flags renumbered cards even when every face is present', async () => {
+  const card = fixture(1, 'amkm', { name: 'Aurelia', collector_number: '46' })
+  const have = new Set([key(card)])
+  const current = { name: card.name, setCode: card.set, collNum: '41' }
+  const plan = await planScannerUpdate([card], have, () => current)
+  expect(plan.tasks).toEqual([])
+  expect(scannerCoverage(plan, have)).toMatchObject({ missing: 0, stale: 1 })
+  expect(scannerCoverage(plan, have).report).toContain('| amkm | 1 | 1 | 1 | 0 | 0 | 1 |')
+})
+
 it('resolves both Venser printings and Fatehold Charm in the shipped catalog', () => {
   const dir = new URL('../../public/scanner/hashpack/', import.meta.url)
   const { chunks } = JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8'))
@@ -59,4 +69,6 @@ it('resolves both Venser printings and Fatehold Charm in the shipped catalog', (
     id: '78f81f7d-6c79-4912-a830-43479321a900', name: 'Venser, Fervent Forger', collNum: '94',
   })
   expect(lookup('U 0132 FRA • EN')?.name).toBe('Fatehold Charm')
+  expect(lookup('041 AMKM • EN')?.name).toBe('Clue // Clue')
+  expect(lookup('046 AMKM • EN')?.name).toContain('Aurelia, the Law Above')
 })
