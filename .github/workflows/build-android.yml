@@ -61,9 +61,29 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
 
+      # One signing key for every build, so a new APK updates the installed one
+      # instead of needing an uninstall. The secret is the base64 of a standard
+      # debug keystore (store and key password "android", alias androiddebugkey).
+      - name: Use the shared debug signing key
+        env:
+          ANDROID_DEBUG_KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+        run: |
+          if [ -z "$ANDROID_DEBUG_KEYSTORE" ]; then
+            echo "::warning::ANDROID_DEBUG_KEYSTORE is not set. This APK gets a fresh signing key and cannot update an earlier install."
+            exit 0
+          fi
+          printf '%s' "$ANDROID_DEBUG_KEYSTORE" | base64 -d > "$RUNNER_TEMP/debug.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey > /dev/null
+          echo "ANDROID_DEBUG_KEYSTORE_PATH=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew :app:testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Print the APK signing certificate
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep -m1 'SHA-256' || true
 
       - name: Verify native scanner classes in the packaged APK
         run: |

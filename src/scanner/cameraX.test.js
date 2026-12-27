@@ -37,3 +37,21 @@ it('does not count an expired or substituted crop as a fresh collector vote', as
   expect(await frame.getFullImageData()).toBeNull()
   expect(decode).not.toHaveBeenCalled()
 })
+
+it('passes on the native collector strip and its timings, and stays compatible with older APKs', async () => {
+  const strip = new Uint8Array(480 * 192).fill(7)
+  const encoded = btoa(String.fromCharCode(...strip.subarray(0, 3)))
+  const base = { width: 256, height: 554, fps: 15, detect: 5, total: 14, copy: 3, warp: 4, sensor: '900x1948' }
+  const corners = cropCorners(base)
+  const replies = [{ ...base, id: 1, corners }, { id: 1, value: 'jpeg', strip: encoded, encode: 21, age: 30 },
+    { ...base, id: 2, corners }, { id: 2, value: 'jpeg' }]
+  const invoke = vi.fn(async () => replies.shift())
+  const camera = createCameraX(invoke, async () => ({ width: 640, height: 896 }))
+  const frame = await camera.next()
+  expect(frame.detection.method).toContain('copy=3ms warp=4ms')
+  const image = await frame.getFullImageData()
+  expect([...image.nativeStrip]).toEqual([7, 7, 7])
+  expect(image.nativeTiming).toBe('card encode=21ms age=30ms')
+  const older = await (await camera.next()).getFullImageData()
+  expect(older.nativeStrip).toBeUndefined()
+})

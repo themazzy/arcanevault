@@ -18,6 +18,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        // CI signs every debug APK with one shared key (the ANDROID_DEBUG_KEYSTORE
+        // secret, written out by build-android.yml), so a new build installs over
+        // the old one. Without it each runner makes its own debug key, and every
+        // update needs an uninstall that clears the app's local data.
+        debug {
+            def shared = System.getenv("ANDROID_DEBUG_KEYSTORE_PATH")
+            if (shared) {
+                storeFile file(shared)
+                storePassword "android"
+                keyAlias "androiddebugkey"
+                keyPassword "android"
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false

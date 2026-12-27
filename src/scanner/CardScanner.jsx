@@ -38,7 +38,7 @@ import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { databaseService } from './DatabaseService'
 import { visionClient } from './visionClient'
 import { canCheckReader, checkCollectorReader, createLocalReader, readCollector } from './collectorReader'
-import { focusCollector } from './collectorStrip'
+import { focusCollector, normalizeStrip } from './collectorStrip'
 import { decideDual, parseCollector, textShape, titleMatches, visuallySupported } from './collectorMatch'
 import { fuseFrameHashes } from './hashFusion'
 import { activeMode, scannerModes, quickProbe, sameArtwork, chooseCapture, needsConfirmation } from './scannerModes'
@@ -1896,7 +1896,7 @@ export default function CardScanner({ onMatch, onClose }) {
 
     const reader = localReader.current
     const readStrip = gray => reader ? reader.readGray(gray) : readCollector(gray)
-    let collectorTask = null, titleCrop = null, collectorCrop = null
+    let collectorTask = null, titleCrop = null, collectorCrop = null, stripSource = ''
     let cardLoaded = false
     if (corners) {
       const tw = performance.now()
@@ -1904,14 +1904,21 @@ export default function CardScanner({ onMatch, onClose }) {
       if (!image) return { status: 'notfound', stage: 'expired', timing }
       if (cameraX) timing.capture += performance.now() - tw
       const warpStart = performance.now()
-      const { ok, strip, title } = await visionClient.loadWarped(image, cameraX ? cropCorners(image) : corners, dual, !!previousRead)
+      // CameraX on APK 899+ also hands over the collector strip cut from the
+      // full analysis frame, resampled once instead of after the 640x896
+      // crop and its JPEG. Prefer it; the crop's strip stays the fallback.
+      const nativeStrip = cameraX && dual ? normalizeStrip(image.nativeStrip) : null
+      if (cameraX && image.nativeTiming) timing.method = [timing.method, image.nativeTiming].filter(Boolean).join(' ')
+      const { ok, strip: cropStrip, title } = await visionClient.loadWarped(image, cameraX ? cropCorners(image) : corners, dual, !!previousRead)
       titleCrop = title
       timing.warp += performance.now() - (cameraX ? warpStart : tw)
       // Run text recognition concurrently with the match worker. No
       // photo or text is kept between attempts or put into the scan log.
+      const strip = nativeStrip ?? cropStrip
       if (strip) {
         collectorCrop = strip
         collectorTask = readStrip(strip)
+        stripSource = nativeStrip ? 'native-strip ' : cameraX ? 'crop-strip ' : ''
       }
       if (ok) { cardLoaded = true; await runLadder('corners') }
     }
@@ -1947,7 +1954,7 @@ export default function CardScanner({ onMatch, onClose }) {
         !databaseService.isFullyLoaded ? 'pack-loading' :
         !found ? 'unknown' : key.set + '/' + key.number + ' visual=' + found.score.toFixed(3)
       const attempt = retryMs === null ? '' : 'focus+' + retryMs + 'ms '
-      timing.ocr = (reader ? 'local ' : 'native ') + attempt + status + '@' + (ocr?.ms ?? 0) + 'ms'
+      timing.ocr = (reader ? 'local ' : 'native ') + stripSource + attempt + status + '@' + (ocr?.ms ?? 0) + 'ms'
       // A reading that did not parse or resolve: log its masked layout only.
       if ((!key && ocr?.status === 'read') || (key && databaseService.isFullyLoaded && !found)) {
         timing.ocr += ' shape="' + textShape(ocr.text) + '"'
@@ -2032,7 +2039,14 @@ export default function CardScanner({ onMatch, onClose }) {
         anyCardLoaded ||= !!result.cardLoaded
         if (result.timing) frameTimings.push(result.timing)
         if (result.primaryHashes) fusionFrames.push(result.primaryHashes)
-        frameSummaries.push(result.best ? `${i+1}:${result.best.distance}/${result.gap??'?'}` : `${i+1}:${result.stage}`)
+        // Experimental engines also log each frame's crop rounds, time and
+        // winning crop source, so a log shows whether a fresh frame did
+        // better than spending more crops and rotations on the previous one.
+        const t = result.timing
+        const spent = experimental && t
+          ? `(r${t.rounds},${Math.round(t.capture + t.detect + t.warp + t.hash + t.match)}ms${result.source ? ',' + result.source : ''})`
+          : ''
+        frameSummaries.push((result.best ? `${i+1}:${result.best.distance}/${result.gap??'?'}` : `${i+1}:${result.stage}`) + spent)
         if (result.best && (!bestObserved || result.best.distance < bestObserved.distance)) {
           bestObserved = result.best
           // The DIFFERENT-NAME gap the pipeline already computed, not the raw

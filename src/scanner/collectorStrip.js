@@ -16,7 +16,13 @@ function project(frame, corners, left, top, right, bottom, height) {
 // 500x700 artwork warp discards small text. Width/height match the APK.
 export function collectorStrip(frame, corners) {
   const gray = project(frame, corners, .012, .903, .344, .998, 192)
-  if (!gray) return null
+  return gray && normalizeStrip(gray)
+}
+
+// Also used for the strip CameraX cuts natively from the full analysis frame.
+// Returns null for a featureless strip. Rewrites `gray` in place.
+export function normalizeStrip(gray) {
+  if (gray?.length !== 480 * 192) return null
   // Stretch the black border and small pale lettering to dark-on-light
   // text for ML Kit. Leave light-background strips in normal polarity.
   const hist = new Uint32Array(256)

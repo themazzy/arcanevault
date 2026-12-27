@@ -2,6 +2,7 @@ package com.arcanevault.app;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
@@ -26,6 +27,16 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
     private static final float[] TARGET = {0,0, WIDTH,0, WIDTH,HEIGHT, 0,HEIGHT};
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Bitmap[] cards = new Bitmap[4];
+    // The collector line, cut from the full analysis frame rather than from
+    // the 640x896 crop after JPEG, so its small text is resampled only once.
+    // Same card fractions and size as collectorStrip.js and the reader bridge.
+    static final int STRIP_W = 480, STRIP_H = 192;
+    private static final float[] STRIP_AREA = {.012f,.903f, .344f,.903f, .344f,.998f, .012f,.998f};
+    private static final float[] STRIP_TARGET = {0,0, STRIP_W,0, STRIP_W,STRIP_H, 0,STRIP_H};
+    private final Bitmap[] strips = new Bitmap[cards.length];
+    private final Matrix inverse = new Matrix(), stripWarp = new Matrix();
+    private final float[] stripSource = new float[8];
+    private final int[] stripPixels = new int[STRIP_W * STRIP_H];
     private final int[] ids = new int[cards.length];
     private final long[] times = new long[cards.length];
     private Bitmap source;
@@ -44,6 +55,7 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
         stopped = true;
         latest = null;
         java.util.Arrays.fill(cards, null);
+        java.util.Arrays.fill(strips, null);
     }
 
     synchronized JSObject probe() {
@@ -56,15 +68,44 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
     synchronized JSObject card(int id) {
         for (int i = 0; i < cards.length; i++) {
             if (cards[i] == null || id != ids[i] || SystemClock.elapsedRealtime() - times[i] > 420) continue;
+            long encodeStart = SystemClock.elapsedRealtime();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             if (!cards[i].compress(Bitmap.CompressFormat.JPEG, 95, out)) break;
             JSObject result = new JSObject();
             result.put("id", id);
             result.put("value", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+            if (strips[i] != null) result.put("strip", Base64.encodeToString(stripGray(strips[i]), Base64.NO_WRAP));
+            result.put("encode", SystemClock.elapsedRealtime() - encodeStart);
             result.put("age", SystemClock.elapsedRealtime() - times[i]);
             return result;
         }
         return null;
+    }
+
+    // Same luma weights as visionCore.rgbaToGrayU8.
+    private byte[] stripGray(Bitmap strip) {
+        strip.getPixels(stripPixels, 0, STRIP_W, 0, 0, STRIP_W, STRIP_H);
+        byte[] gray = new byte[stripPixels.length];
+        for (int i = 0; i < gray.length; i++) {
+            int c = stripPixels[i];
+            gray[i] = (byte)((((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114 + 500) / 1000);
+        }
+        return gray;
+    }
+
+    // Map the strip's card fractions back through the card warp into source
+    // pixels, then rectify that area alone at the reader's size.
+    private void drawStrip(int index, Matrix warp) {
+        if (!warp.invert(inverse)) { strips[index] = null; return; }
+        for (int i = 0; i < 8; i += 2) {
+            stripSource[i] = STRIP_AREA[i] * WIDTH;
+            stripSource[i + 1] = STRIP_AREA[i + 1] * HEIGHT;
+        }
+        inverse.mapPoints(stripSource);
+        if (!stripWarp.setPolyToPoly(stripSource, 0, STRIP_TARGET, 0, 4)) { strips[index] = null; return; }
+        if (strips[index] == null) strips[index] = Bitmap.createBitmap(STRIP_W, STRIP_H, Bitmap.Config.ARGB_8888);
+        strips[index].eraseColor(Color.WHITE);
+        new Canvas(strips[index]).drawBitmap(source, stripWarp, paint);
     }
 
     @Override public void analyze(ImageProxy image) {
@@ -147,6 +188,7 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
             if (source == null || source.getWidth() != paddedWidth || source.getHeight() != rows) {
                 source = Bitmap.createBitmap(paddedWidth, rows, Bitmap.Config.ARGB_8888);
             }
+            long copyStart = SystemClock.elapsedRealtime();
             bytes.rewind();
             if (bytes.remaining() < row * rows) {
                 if (padded == null || padded.capacity() != row * rows) padded = ByteBuffer.allocate(row * rows);
@@ -155,14 +197,19 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
                 bytes = padded;
             }
             source.copyPixelsFromBuffer(bytes);
+            long copied = SystemClock.elapsedRealtime();
             synchronized (this) {
                 if (stopped) return;
                 int index = slot++ % cards.length;
                 if (cards[index] == null) cards[index] = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
                 new Canvas(cards[index]).drawBitmap(source, warp, paint);
+                drawStrip(index, warp);
                 ids[index] = id;
                 times[index] = start;
             }
+            // Per-frame cost of keeping a crop ready, for the admin log.
+            meta.put("copy", copied - copyStart);
+            meta.put("warp", SystemClock.elapsedRealtime() - copied);
             meta.put("corners", corners);
             meta.put("thumb", thumb);
             meta.put("quality", hit.quality);

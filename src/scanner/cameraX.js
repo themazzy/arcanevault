@@ -85,7 +85,8 @@ export function createCameraX(invoke = call, decode = decodeCard) {
       if (info.id > lastId) {
         const { id, width, height, corners, thumb, support, quality, clipped, sensor, fps, detect, total } = info
         lastId = id
-        const detail = `cameraX ${sensor} ${fps}fps native=${total}ms det=${detect}ms` + (info.layered ? ' multi-rim' : '')
+        const detail = `cameraX ${sensor} ${fps}fps native=${total}ms det=${detect}ms` +
+          (info.copy != null ? ` copy=${info.copy}ms warp=${info.warp}ms` : '') + (info.layered ? ' multi-rim' : '')
         return {
           frameId: id, sw: width, sh: height, w: 640, h: 896,
           detection: { corners: corners ?? null, method: detail, thumb, support, quality, clipped },
@@ -94,7 +95,11 @@ export function createCameraX(invoke = call, decode = decodeCard) {
             try {
               const crop = await invoke('card', { id })
               if (closed || crop.id !== id) return null
-              return await decode(crop.value)
+              const image = await decode(crop.value)
+              // APK 899+: the collector strip cut from the full analysis frame.
+              if (typeof crop.strip === 'string') image.nativeStrip = Uint8Array.from(atob(crop.strip), c => c.charCodeAt(0))
+              image.nativeTiming = `card encode=${crop.encode ?? '?'}ms age=${crop.age ?? '?'}ms`
+              return image
             } catch (e) {
               if (e.code === 'STALE' || closed) return null
               throw e

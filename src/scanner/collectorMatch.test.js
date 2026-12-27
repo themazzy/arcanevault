@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { parseCollector, lookupCollector, decideDual, textShape, titleMatches } from './collectorMatch.js'
 import { createLocalReader, readCollector } from './collectorReader.js'
-import { collectorStrip, focusCollector } from './collectorStrip.js'
+import { collectorStrip, focusCollector, normalizeStrip } from './collectorStrip.js'
 import { visionClient } from './visionClient.js'
 import { encodeHashPack, HashPackStore } from './hashPack.js'
 import { activeMode } from './scannerModes.js'
@@ -126,6 +126,17 @@ describe('Dual AI', () => {
     expect(strip[80]).toBe(255)
     expect(strip[64 * 480 + 80]).toBe(0)
     expect((await visionClient.loadWarped(frame, quad)).strip).toBeNull()
+  })
+
+  it('normalizes a native strip like a projected one and rejects flat or missized strips', () => {
+    expect(normalizeStrip(new Uint8Array(480 * 192).fill(128))).toBeNull()
+    expect(normalizeStrip(new Uint8Array(10))).toBeNull()
+    expect(normalizeStrip(undefined)).toBeNull()
+    const gray = new Uint8Array(480 * 192).fill(200)
+    gray.fill(40, 0, 480 * 20)
+    const out = normalizeStrip(gray)
+    expect(out[0]).toBe(0)
+    expect(out[480 * 100]).toBe(255)
   })
 
   it('drops a timed out local result and blocks overlapping jobs', async () => {
