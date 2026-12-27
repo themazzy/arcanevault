@@ -25,8 +25,9 @@
  * unlocks after the first chunk).
  *
  * Usage:
- *   node scripts/generate-card-hashes.js [--reseed | --weekly] [--concurrency N]
+ *   node scripts/generate-card-hashes.js [--reseed | --weekly | --audit] [--concurrency N]
  *
+ *   --audit    compare all physical faces with the pack without modifying it
  *   --weekly   validate inputs, newly generated chunks and preservation of old rows
  *   --reseed   discard the existing pack and rebuild everything (required
  *              when the hash algorithm changes)
@@ -35,11 +36,12 @@
  */
 
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fetch from 'node-fetch'
 import sharp from 'sharp'
+import { planScannerUpdate, scannerCoverage } from './lib/scanner-coverage.mjs'
 import { checkScannerPack } from './lib/check-scanner-pack.mjs'
 import { resolveBulkDownload, streamBulkCardsFromUrl } from './lib/scryfall-bulk.mjs'
 import { CARD_W, CARD_H, TILE_GRID } from '../src/scanner/constants.js'
@@ -55,6 +57,7 @@ const PACK_FORMAT = 2
 const CHUNK_SIZE = 24000        // rows per chunk after consolidation
 const CHECKPOINT_ROWS = 8000    // flush a delta chunk every N hashed rows
 const CONSOLIDATE_ABOVE = 8     // repack when the pack fragments past this many chunks
+const AUDIT = process.argv.includes('--audit')
 const WEEKLY = process.argv.includes('--weekly')
 const FORCE_RESEED = process.argv.includes('--reseed')
 const UA = { 'User-Agent': 'DeckLoomHashSeeder/2.0', Accept: '*/*' }
@@ -121,13 +124,14 @@ function pruneUnreferencedChunks(manifest) {
 
 // ── Scryfall ─────────────────────────────────────────────────────────────────
 
-async function fetchBulkCards(type) {
-  const bulk = await resolveBulkDownload(type, { userAgent: UA['User-Agent'] })
-  const items = []
-  for await (const card of streamBulkCardsFromUrl(bulk.url, bulk.format, { userAgent: UA['User-Agent'] })) {
-    items.push(card)
+function reportCoverage(plan, index) {
+  const { missing, report } = scannerCoverage(plan, index)
+  console.log(report)
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + '\n')
   }
-  return items
+  if (missing && WEEKLY) console.warn(`::warning::${missing} eligible faces still missing. See the scanner coverage report.`)
+  if (missing && AUDIT) process.exitCode = 1
 }
 
 async function fetchSetReleaseDates() {
@@ -137,28 +141,6 @@ async function fetchSetReleaseDates() {
   const dates = new Map()
   for (const s of json?.data ?? []) dates.set(s.code, s.released_at ?? '0000-00-00')
   return dates
-}
-
-/** One task per face that has its own image. */
-function cardFaceTasks(card) {
-  if (card.digital || !/^[0-9a-f-]{36}$/.test(card.id ?? '')) return []
-  if (card.image_status === 'missing' || card.image_status === 'placeholder') return []
-  const tasks = []
-  const frontUri = card.image_uris?.normal ?? card.card_faces?.[0]?.image_uris?.normal ?? null
-  if (frontUri) {
-    tasks.push({
-      card, face: 0, imageUri: frontUri,
-      flavorName: card.flavor_name ?? card.card_faces?.[0]?.flavor_name ?? '',
-    })
-  }
-  const backUri = card.card_faces?.[1]?.image_uris?.normal ?? null
-  if (backUri) {
-    tasks.push({
-      card, face: 1, imageUri: backUri,
-      flavorName: card.flavor_name ?? card.card_faces?.[1]?.flavor_name ?? '',
-    })
-  }
-  return tasks
 }
 
 async function hashTask(task) {
@@ -252,9 +234,10 @@ async function main() {
   console.log(`Hash pack seeder — pipeline v${HASH_PIPELINE_VERSION}${FORCE_RESEED ? ' (forced reseed)' : ''}`)
   mkdirSync(OUT_DIR, { recursive: true })
 
-  const previous = WEEKLY ? checkScannerPack(OUT_DIR) : null
+  if (AUDIT && (WEEKLY || FORCE_RESEED)) throw new Error('Use --audit on its own')
+  const previous = (WEEKLY || AUDIT) ? checkScannerPack(OUT_DIR) : null
   const state = FORCE_RESEED ? null : loadPackState()
-  if (WEEKLY && !state) throw new Error('Weekly updates require a readable current pack')
+  if ((WEEKLY || AUDIT) && !state) throw new Error('A readable current pack is required')
   const have = new Set()
   if (state) {
     for (const { id, face } of state.store.entries()) have.add(`${id}|${face}`)
@@ -264,19 +247,22 @@ async function main() {
   }
 
   console.log('Downloading Scryfall bulk data…')
-  const cards = await fetchBulkCards('default_cards')
-  const releaseDates = await fetchSetReleaseDates()
-  console.log(`${cards.length} cards in bulk data.`)
-
-  const tasks = cards
-    .flatMap(cardFaceTasks)
-    .filter(t => !have.has(`${t.card.id}|${t.face}`))
+  const options = { userAgent: UA['User-Agent'] }
+  const bulk = await resolveBulkDownload('default_cards', options)
+  const plan = await planScannerUpdate(streamBulkCardsFromUrl(bulk.url, bulk.format, options), have)
+  const { tasks } = plan
+  if (AUDIT) {
+    reportCoverage(plan, have)
+    return
+  }
   console.log(`${tasks.length} faces to hash (concurrency ${CONCURRENCY}). Estimated download ~${(tasks.length * 0.13 / 1024).toFixed(1)} GB.`)
 
   if (state && !tasks.length) {
+    reportCoverage(plan, have)
     console.log('Pack is current.')
     return
   }
+  const releaseDates = await fetchSetReleaseDates()
   let chunkMetas = state ? [...state.manifest.chunks] : []
   let pending = []
   let done = 0, errors = 0, lastLog = 0
@@ -307,7 +293,10 @@ async function main() {
   })
   flushCheckpoint()
 
-  if (WEEKLY && !done) throw new Error('Could not generate any of the new fingerprints')
+  if (WEEKLY && !done) {
+    reportCoverage(plan, have)
+    throw new Error('Could not generate any of the new fingerprints')
+  }
   if (!chunkMetas.length) {
     console.log('Nothing hashed and no existing pack — aborting without a manifest.')
     process.exit(1)
@@ -339,7 +328,10 @@ async function main() {
       manifest = repackAll(storeToRows(all.store), releaseDates)
     }
   }
-  if (WEEKLY) checkScannerPack(OUT_DIR, previous, done)
+  if (WEEKLY) {
+    const validated = checkScannerPack(OUT_DIR, previous, done)
+    reportCoverage(plan, validated)
+  }
   pruneUnreferencedChunks(manifest)
 
   const mb = manifest.chunks.reduce((s, c) => s + c.bytes, 0) / 1024 / 1024
