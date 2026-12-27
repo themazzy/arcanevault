@@ -75,7 +75,44 @@ export function cropCorners({ width, height }) {
 }
 
 export function createCameraX(invoke = call, decode = decodeCard) {
-  let closed = false, lastId = 0
+  let closed = false, lastId = 0, canHold = true
+  // One identified crop from native: a live slot by frame id, or, with
+  // corners, the held frame cut at those corners (its small copy's pixels).
+  async function crop(id, corners) {
+    if (closed) return null
+    try {
+      const reply = await invoke('card', corners ? { id, corners: corners.flatMap(p => [p.x, p.y]) } : { id })
+      if (closed || reply.id !== id) return null
+      const image = await decode(reply.value)
+      // APK 900+: the collector strip cut from the full analysis frame.
+      if (typeof reply.strip === 'string') image.nativeStrip = Uint8Array.from(atob(reply.strip), c => c.charCodeAt(0))
+      image.nativeTiming = `card encode=${reply.encode ?? '?'}ms age=${reply.age ?? '?'}ms`
+      return image
+    } catch (e) {
+      if (e.code === 'STALE' || closed) return null
+      throw e
+    }
+  }
+  // When native finds no card: keep the next frame at full resolution and
+  // return a small upright copy for the JS edge finder. Null when native
+  // found a card in that frame after all, or the APK predates `hold`.
+  async function hold() {
+    if (closed || !canHold) return null
+    let reply
+    try {
+      reply = await invoke('hold', {}, 1500)
+    } catch (e) {
+      if (e?.code === 'UNIMPLEMENTED' || /not implemented|not a function/i.test(e?.message)) canHold = false
+      if (!canHold || e?.code === 'STALE' || closed) return null
+      throw e
+    }
+    if (closed || reply?.found || typeof reply?.value !== 'string') return null
+    const image = await decode(reply.value)
+    return {
+      frameId: reply.id, image, width: reply.width, height: reply.height, copy: reply.copy,
+      getFullImageData: corners => crop(reply.id, corners),
+    }
+  }
   async function next(timeout = 800) {
     const until = performance.now() + timeout
     do {
@@ -90,21 +127,8 @@ export function createCameraX(invoke = call, decode = decodeCard) {
         return {
           frameId: id, sw: width, sh: height, w: 640, h: 896,
           detection: { corners: corners ?? null, method: detail, thumb, support, quality, clipped },
-          async getFullImageData() {
-            if (closed || !corners) return null
-            try {
-              const crop = await invoke('card', { id })
-              if (closed || crop.id !== id) return null
-              const image = await decode(crop.value)
-              // APK 900+: the collector strip cut from the full analysis frame.
-              if (typeof crop.strip === 'string') image.nativeStrip = Uint8Array.from(atob(crop.strip), c => c.charCodeAt(0))
-              image.nativeTiming = `card encode=${crop.encode ?? '?'}ms age=${crop.age ?? '?'}ms`
-              return image
-            } catch (e) {
-              if (e.code === 'STALE' || closed) return null
-              throw e
-            }
-          },
+          getFullImageData: () => corners ? crop(id) : null,
+          hold: corners ? null : hold,
         }
       }
       await wait(18)

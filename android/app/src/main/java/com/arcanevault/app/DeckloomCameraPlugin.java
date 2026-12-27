@@ -16,6 +16,7 @@ import androidx.camera.core.ViewPort;
 import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.camera.view.PreviewView;
 import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -44,6 +45,8 @@ public final class DeckloomCameraPlugin extends Plugin {
     @PluginMethod public void capabilities(PluginCall call) {
         JSObject result = new JSObject();
         result.put("version", 1);
+        // hold + card(corners): the JS edge finder can retry a frame with no card.
+        result.put("hold", true);
         call.resolve(result);
     }
 
@@ -139,13 +142,35 @@ public final class DeckloomCameraPlugin extends Plugin {
         CardAnalyzer current = frames;
         int id = call.getInt("id", -1);
         if (current == null || worker.isShutdown()) { call.reject("CameraX inactive"); return; }
+        float[] corners = cornersOf(call);
         worker.execute(() -> {
             try {
-                JSObject result = current.card(id);
+                JSObject result = corners != null ? current.heldCard(id, corners) : current.card(id);
                 if (result == null || current != frames) call.reject("Frame expired", "STALE");
                 else call.resolve(result);
             } catch (RuntimeException e) { call.reject("CameraX crop failed"); }
         });
+    }
+
+    // The next analysed frame, kept at full resolution if no card was found
+    // in it, so the JS edge finder can try (CameraX's fallback).
+    @PluginMethod public void hold(PluginCall call) {
+        CardAnalyzer current = frames;
+        if (current == null) { call.reject("CameraX inactive"); return; }
+        current.hold(call);
+    }
+
+    // Optional corners for card(): four x,y pairs in the held frame's small copy.
+    private static float[] cornersOf(PluginCall call) {
+        JSArray list = call.getArray("corners");
+        if (list == null || list.length() != 8) return null;
+        try {
+            float[] out = new float[8];
+            for (int i = 0; i < 8; i++) out[i] = (float) list.getDouble(i);
+            return out;
+        } catch (org.json.JSONException e) {
+            return null;
+        }
     }
 
     @PluginMethod public void torch(PluginCall call) {

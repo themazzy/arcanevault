@@ -12,6 +12,7 @@ import androidx.camera.core.ImageAnalysis;
 import androidx.camera.core.ImageProxy;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PluginCall;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
@@ -50,12 +51,103 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
     private JSObject latest;
     private long published;
     private volatile boolean failed;
+    // A frame CardEdges saw no card in, kept on request so the JS edge
+    // finder can look at a small copy and then ask for the full-resolution
+    // crop at the corners it found (CameraX's fallback on dark mats).
+    static final int HELD_SHORT = 360;
+    private PluginCall holdCall;
+    private Bitmap held, heldSmall, heldCard, heldStrip;
+    private final Rect heldRect = new Rect();
+    private int heldId, heldDegrees, heldRw, heldRh;
+    private long heldTime;
 
     synchronized void close() {
         stopped = true;
         latest = null;
         java.util.Arrays.fill(cards, null);
         java.util.Arrays.fill(strips, null);
+        held = heldSmall = heldCard = heldStrip = null;
+        if (holdCall != null) holdCall.reject("CameraX stopped", "STALE");
+        holdCall = null;
+    }
+
+    /** Answers with the next analysed frame: a small upright JPEG of it when
+     * CardEdges found no card, or {found: true} when it did. */
+    synchronized void hold(PluginCall call) {
+        if (stopped) { call.reject("CameraX stopped", "STALE"); return; }
+        if (holdCall != null) holdCall.reject("Superseded", "STALE");
+        holdCall = call;
+        activeUntil = SystemClock.elapsedRealtime() + 800;
+    }
+
+    /** The full-resolution crop of the held frame at corners given in its
+     * small copy's pixels, in the same form as card(). */
+    synchronized JSObject heldCard(int id, float[] corners) {
+        if (held == null || id != heldId || SystemClock.elapsedRealtime() - heldTime > 1500) return null;
+        float scale = heldRw / (float) HELD_SHORT;
+        float[] src = new float[8];
+        for (int i = 0; i < 8; i += 2) {
+            toSource(corners[i] * scale, corners[i+1] * scale, heldRect, heldDegrees, heldRw, heldRh, src, i);
+        }
+        Matrix warp = new Matrix();
+        if (!warp.setPolyToPoly(src, 0, TARGET, 0, 4)) return null;
+        if (heldCard == null) heldCard = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
+        heldCard.eraseColor(Color.BLACK);
+        new Canvas(heldCard).drawBitmap(held, warp, paint);
+        heldStrip = drawStrip(held, warp, heldStrip);
+        return encode(id, heldCard, heldStrip, heldTime);
+    }
+
+    private void answerHold(PluginCall call, boolean found, ImageProxy image, ByteBuffer bytes, int row,
+                            Rect rect, int degrees, int rw, int rh, int id, long start) {
+        JSObject result = new JSObject();
+        result.put("id", id);
+        if (found) {
+            result.put("found", true);
+            call.resolve(result);
+            return;
+        }
+        long copyStart = SystemClock.elapsedRealtime();
+        Bitmap frame = copyFrame(image, bytes, row, held);
+        int sw = HELD_SHORT, sh = Math.round(rh * (float) HELD_SHORT / rw);
+        float[] src = new float[8];
+        toSource(0, 0, rect, degrees, rw, rh, src, 0);
+        toSource(rw, 0, rect, degrees, rw, rh, src, 2);
+        toSource(rw, rh, rect, degrees, rw, rh, src, 4);
+        toSource(0, rh, rect, degrees, rw, rh, src, 6);
+        Matrix upright = new Matrix();
+        if (!upright.setPolyToPoly(src, 0, new float[]{0,0, sw,0, sw,sh, 0,sh}, 0, 4)) {
+            call.reject("Frame transform failed");
+            return;
+        }
+        synchronized (this) {
+            if (stopped) { call.reject("CameraX stopped", "STALE"); return; }
+            held = frame;
+            if (heldSmall == null || heldSmall.getWidth() != sw || heldSmall.getHeight() != sh) {
+                heldSmall = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
+            }
+            heldSmall.eraseColor(Color.BLACK);
+            new Canvas(heldSmall).drawBitmap(held, upright, paint);
+            heldId = id;
+            heldTime = start;
+            heldRect.set(rect);
+            heldDegrees = degrees;
+            heldRw = rw;
+            heldRh = rh;
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (!heldSmall.compress(Bitmap.CompressFormat.JPEG, 92, out)) { call.reject("Encode failed"); return; }
+            result.put("value", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+        }
+        result.put("width", sw);
+        result.put("height", sh);
+        result.put("copy", SystemClock.elapsedRealtime() - copyStart);
+        call.resolve(result);
+    }
+
+    // Upright analysis coordinates to the sensor buffer's own pixels.
+    private static void toSource(float x, float y, Rect rect, int degrees, int rw, int rh, float[] out, int i) {
+        out[i] = rect.left + (degrees == 90 ? y : degrees == 180 ? rw-x : degrees == 270 ? rh-y : x);
+        out[i+1] = rect.top + (degrees == 90 ? rw-x : degrees == 180 ? rh-y : degrees == 270 ? x : y);
     }
 
     synchronized JSObject probe() {
@@ -68,18 +160,27 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
     synchronized JSObject card(int id) {
         for (int i = 0; i < cards.length; i++) {
             if (cards[i] == null || id != ids[i] || SystemClock.elapsedRealtime() - times[i] > 420) continue;
-            long encodeStart = SystemClock.elapsedRealtime();
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            if (!cards[i].compress(Bitmap.CompressFormat.JPEG, 95, out)) break;
-            JSObject result = new JSObject();
-            result.put("id", id);
-            result.put("value", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
-            if (strips[i] != null) result.put("strip", Base64.encodeToString(stripGray(strips[i]), Base64.NO_WRAP));
-            result.put("encode", SystemClock.elapsedRealtime() - encodeStart);
-            result.put("age", SystemClock.elapsedRealtime() - times[i]);
-            return result;
+            return encode(id, cards[i], strips[i], times[i]);
         }
         return null;
+    }
+
+    private JSObject encode(int id, Bitmap crop, Bitmap strip, long time) {
+        long encodeStart = SystemClock.elapsedRealtime();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        if (!crop.compress(Bitmap.CompressFormat.JPEG, 95, out)) return null;
+        JSObject result = new JSObject();
+        result.put("id", id);
+        result.put("value", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+        if (strip != null) result.put("strip", Base64.encodeToString(stripGray(strip), Base64.NO_WRAP));
+        result.put("encode", SystemClock.elapsedRealtime() - encodeStart);
+        result.put("age", SystemClock.elapsedRealtime() - time);
+        return result;
+    }
+
+    // CardEdges' luminance, (3R+6G+B)/10, of one RGBA source pixel.
+    private static int luma(ByteBuffer bytes, int p) {
+        return (3*(bytes.get(p)&255) + 6*(bytes.get(p+1)&255) + (bytes.get(p+2)&255)) / 10;
     }
 
     // Same luma weights as visionCore.rgbaToGrayU8.
@@ -95,17 +196,37 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
 
     // Map the strip's card fractions back through the card warp into source
     // pixels, then rectify that area alone at the reader's size.
-    private void drawStrip(int index, Matrix warp) {
-        if (!warp.invert(inverse)) { strips[index] = null; return; }
+    private Bitmap drawStrip(Bitmap from, Matrix warp, Bitmap into) {
+        if (!warp.invert(inverse)) return null;
         for (int i = 0; i < 8; i += 2) {
             stripSource[i] = STRIP_AREA[i] * WIDTH;
             stripSource[i + 1] = STRIP_AREA[i + 1] * HEIGHT;
         }
         inverse.mapPoints(stripSource);
-        if (!stripWarp.setPolyToPoly(stripSource, 0, STRIP_TARGET, 0, 4)) { strips[index] = null; return; }
-        if (strips[index] == null) strips[index] = Bitmap.createBitmap(STRIP_W, STRIP_H, Bitmap.Config.ARGB_8888);
-        strips[index].eraseColor(Color.WHITE);
-        new Canvas(strips[index]).drawBitmap(source, stripWarp, paint);
+        if (!stripWarp.setPolyToPoly(stripSource, 0, STRIP_TARGET, 0, 4)) return null;
+        if (into == null) into = Bitmap.createBitmap(STRIP_W, STRIP_H, Bitmap.Config.ARGB_8888);
+        into.eraseColor(Color.WHITE);
+        new Canvas(into).drawBitmap(from, stripWarp, paint);
+        return into;
+    }
+
+    // Copy the RGBA plane into a bitmap of the buffer's padded width.
+    // The last row may not expose its padding in ImageProxy's buffer limit.
+    private Bitmap copyFrame(ImageProxy image, ByteBuffer bytes, int row, Bitmap into) {
+        int paddedWidth = row / 4;
+        int rows = image.getHeight();
+        if (into == null || into.getWidth() != paddedWidth || into.getHeight() != rows) {
+            into = Bitmap.createBitmap(paddedWidth, rows, Bitmap.Config.ARGB_8888);
+        }
+        bytes.rewind();
+        if (bytes.remaining() < row * rows) {
+            if (padded == null || padded.capacity() != row * rows) padded = ByteBuffer.allocate(row * rows);
+            padded.clear();
+            padded.put(bytes).rewind();
+            bytes = padded;
+        }
+        into.copyPixelsFromBuffer(bytes);
+        return into;
     }
 
     @Override public void analyze(ImageProxy image) {
@@ -151,11 +272,19 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
         if (degrees == 90) { dx = -row; dy = pixel; }
         if (degrees == 180) { dx = -pixel; dy = -row; }
         if (degrees == 270) { dx = row; dy = -pixel; }
+        // Average a 2x2 grid of source pixels per output pixel instead of
+        // taking one: on a dim, dark table the single pixel's sensor noise
+        // was as large as the step at the card's black border. The edge
+        // model was trained on this exact sampling.
+        int hx = Math.max(1, rw / w / 2), hy = Math.max(1, rh / h / 2);
         for (int y = 0; y < h; y++) {
-            int base = origin + (y * rh / h) * dy;
+            int sy = y * rh / h;
+            int base = origin + sy * dy, below = origin + Math.min(rh - 1, sy + hy) * dy;
             for (int x = 0; x < w; x++) {
-                int p = base + (x * rw / w) * dx;
-                gray[y*w+x] = (3*(bytes.get(p)&255) + 6*(bytes.get(p+1)&255) + (bytes.get(p+2)&255)) / 10;
+                int sx = x * rw / w;
+                int a = sx * dx, b = Math.min(rw - 1, sx + hx) * dx;
+                gray[y*w+x] = (luma(bytes, base + a) + luma(bytes, base + b)
+                    + luma(bytes, below + a) + luma(bytes, below + b)) / 4;
             }
         }
         CardEdges.Result hit = detector.detect();
@@ -170,9 +299,7 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
             float[] src = new float[8];
             JSArray corners = new JSArray(), thumb = new JSArray();
             for (int i = 0; i < 8; i += 2) {
-                float x = hit.corners[i] * rw / w, y = hit.corners[i+1] * rh / h;
-                src[i] = rect.left + (degrees == 90 ? y : degrees == 180 ? rw-x : degrees == 270 ? rh-y : x);
-                src[i+1] = rect.top + (degrees == 90 ? rw-x : degrees == 180 ? rh-y : degrees == 270 ? x : y);
+                toSource(hit.corners[i] * rw / w, hit.corners[i+1] * rh / h, rect, degrees, rw, rh, src, i);
                 JSObject point = new JSObject();
                 point.put("x", (double)hit.corners[i]);
                 point.put("y", (double)hit.corners[i+1]);
@@ -181,29 +308,16 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
             for (int k : hit.thumb) thumb.put(k);
             Matrix warp = new Matrix();
             if (!warp.setPolyToPoly(src, 0, TARGET, 0, 4)) return;
-            // Keep stride padding out of the warp. The last row may not
-            // expose its padding in ImageProxy's buffer limit.
-            int paddedWidth = row / 4;
-            int rows = image.getHeight();
-            if (source == null || source.getWidth() != paddedWidth || source.getHeight() != rows) {
-                source = Bitmap.createBitmap(paddedWidth, rows, Bitmap.Config.ARGB_8888);
-            }
+            // Keep stride padding out of the warp.
             long copyStart = SystemClock.elapsedRealtime();
-            bytes.rewind();
-            if (bytes.remaining() < row * rows) {
-                if (padded == null || padded.capacity() != row * rows) padded = ByteBuffer.allocate(row * rows);
-                padded.clear();
-                padded.put(bytes).rewind();
-                bytes = padded;
-            }
-            source.copyPixelsFromBuffer(bytes);
+            source = copyFrame(image, bytes, row, source);
             long copied = SystemClock.elapsedRealtime();
             synchronized (this) {
                 if (stopped) return;
                 int index = slot++ % cards.length;
                 if (cards[index] == null) cards[index] = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
                 new Canvas(cards[index]).drawBitmap(source, warp, paint);
-                drawStrip(index, warp);
+                strips[index] = drawStrip(source, warp, strips[index]);
                 ids[index] = id;
                 times[index] = start;
             }
@@ -217,6 +331,12 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
             meta.put("support", hit.support);
             meta.put("layered", hit.layered);
         }
+        PluginCall wanted;
+        synchronized (this) {
+            wanted = holdCall;
+            holdCall = null;
+        }
+        if (wanted != null) answerHold(wanted, hit != null, image, bytes, row, rect, degrees, rw, rh, id, start);
         samples++;
         if (start - epoch >= 1000) {
             fps = Math.round(samples * 1000f / (start - epoch));

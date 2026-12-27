@@ -11,6 +11,18 @@ final class CardEdges {
         Result(float[] corners) { this.corners = corners; }
     }
 
+    // Shape limits, tuned with the trained rim model on simulated photos
+    // (scripts/camerax-edges): a card tilted up to 45 degrees narrows its
+    // far edge, so the sides can differ in slope and the outline can come
+    // out squarer than 63:88. Scores are lower with learned votes too.
+    private static final float SLOPE_GAP = .6f;
+    private static final double MIN_SCORE = 2.8;
+    private static final float MIN_SUPPORT = .35f;
+    private static final double MAX_RATIO = 1.0;
+    private static final float MAX_WIDTH = 1.2f;
+    private static final double RATIO_PENALTY = 7, SLOPE_PENALTY = .6;
+    // A flat stretch can't be a rim; skip it before running the model.
+    private static final int MIN_STEP = 4;
     private static final int ROWS = 21;
     private static final class Line {
         float intercept, slope, score, support;
@@ -64,29 +76,11 @@ final class CardEdges {
             int row = (vertical ? cy : cx) + Math.round((i - 10) * radius / 10f);
             if (row < 0 || row >= (vertical ? h : w)) continue;
             int base = vertical ? row * w : row;
-            for (int v = 5; v < limit - 5; v++) {
+            for (int v = 9; v < limit - 9; v++) {
                 int p = base + v * stride;
-                int outside = pixels[p - 2 * step], inside = pixels[p + 2 * step];
-                if (inside >= 240 || (outside >= 245 && pixels[p - 5 * step] < 235)) continue;
-                int contrast = outside - inside;
-                // On dark mats the outer step may be only a few levels.
-                // Require a quiet dark band followed by a lighter inner
-                // frame, so ordinary background noise gets no extra vote.
-                if (outside < 50 && inside < 60) {
-                    contrast = Math.abs(contrast);
-                    int inner = pixels[p + 4 * step];
-                    int far = v - 10 * sign;
-                    int outerMean = (outside + pixels[p - 3*step] + pixels[p - 4*step]) / 3;
-                    if (Math.abs(outerMean - inside) >= 2 && Math.abs(inner - inside) < 7 &&
-                        far >= 0 && far < limit && Math.max(pixels[p + 7*step],
-                            Math.max(pixels[p + 8*step], pixels[p + 10*step])) - inside > 30) {
-                        votes[i * limit + v] = .94f;
-                        continue;
-                    }
-                }
-                if (contrast < 5) continue;
-                float rim = inside < 85 ? 1f : .68f;
-                votes[i * limit + v] = rim * Math.min(1f, (contrast - 4) / 12f);
+                // Learned rim score over nine samples across the border.
+                if (Math.abs(pixels[p - 2 * step] - pixels[p + 2 * step]) < MIN_STEP) continue;
+                votes[i * limit + v] = rim(p, step);
             }
         }
         // A stack can have several strong parallel edges. Retain separated
@@ -111,7 +105,7 @@ final class CardEdges {
                 }
                 float support = total / ROWS;
                 float score = support + .12f * d / extent;
-                if (support >= .57f && score > best.score) {
+                if (support >= MIN_SUPPORT && score > best.score) {
                     best.intercept = sign * d;
                     best.slope = tilt / 50f;
                     best.support = support;
@@ -148,6 +142,33 @@ final class CardEdges {
         }
     }
 
+    private final float[] sample = new float[11];
+    private final float[] hidden = new float[EdgeModel.HIDDEN];
+
+    /** Probability that pixel p is the card's outer edge, with `step`
+     * pointing from outside to inside. EdgeModel was trained on 1.8 million
+     * labelled border profiles from simulated photos (glare, sleeves, dark
+     * mats, stacks, tilt), so a white border, a full-art edge or a
+     * glare-washed rim count as well as a dark rim on a light table. */
+    float rim(int p, int step) {
+        float mean = 0;
+        for (int k = 0; k < 9; k++) mean += sample[k] = pixels[p + (k - 4) * 2 * step];
+        mean /= 9;
+        float var = 0;
+        for (int k = 0; k < 9; k++) var += (sample[k] - mean) * (sample[k] - mean);
+        float sd = (float) Math.sqrt(var / 9);
+        for (int k = 0; k < 9; k++) sample[k] = (sample[k] - mean) / (sd + 8);
+        sample[9] = mean / 255;
+        sample[10] = sd / 64;
+        float logit = EdgeModel.B2;
+        for (int j = 0; j < EdgeModel.HIDDEN; j++) {
+            float v = EdgeModel.B1[j];
+            for (int k = 0; k < 11; k++) v += EdgeModel.W1[j * 11 + k] * sample[k];
+            if (v > 0) logit += v * EdgeModel.W2[j];
+        }
+        return 1 / (1 + (float) Math.exp(-logit));
+    }
+
     private static void cross(float[] q, int i, Line a, Line b, int cx, int cy) {
         float x = (a.intercept + a.slope * b.intercept) / (1 - a.slope * b.slope);
         q[i] = cx + x;
@@ -160,17 +181,13 @@ final class CardEdges {
 
     // Check near the ends too. An exposed strip of a lower card can
     // have full support across the middle but seldom meets both corners.
-    private float border(float[] q, int a, int b, int step, boolean layered) {
+    private float border(float[] q, int a, int b, int step) {
         float total = 0;
         for (int i = 1; i < 20; i++) {
             int x = Math.round(q[a] + (q[b] - q[a]) * i / 20);
             int y = Math.round(q[a+1] + (q[b+1] - q[a+1]) * i / 20);
-            if (x < 3 || y < 3 || x >= w-3 || y >= h-3) continue;
-            int pos = y*w+x;
-            int inside = pixels[pos+2*step], outside = pixels[pos-2*step];
-            if (inside < 90 && outside - inside > 12) total += 1;
-            else if (layered && outside - inside > 30 && inside < 235) total += .85f;
-            else if (inside < 60 && outside < 50) total += .55f;
+            if (x < 9 || y < 9 || x >= w-9 || y >= h-9) continue;
+            total += rim(y*w+x, step);
         }
         return total / 19;
     }
@@ -202,13 +219,13 @@ final class CardEdges {
         for (int i=0; i<lefts.count; i++) for (int j=0; j<rights.count; j++) {
             Line left = lefts.lines[i], right = rights.lines[j];
             float width = right.intercept - left.intercept;
-            if (width < Math.min(w, h / 1.4) * .32 || Math.abs(left.slope - right.slope) > .26f) continue;
+            if (width < Math.min(w, h / 1.4) * .32 || Math.abs(left.slope - right.slope) > SLOPE_GAP) continue;
             for (int k=0; k<tops.count; k++) for (int m=0; m<bottoms.count; m++) {
                 Line top = tops.lines[k], bottom = bottoms.lines[m];
                 float height = bottom.intercept - top.intercept;
                 float tilt = Math.abs(left.slope + right.slope + top.slope + bottom.slope);
-                if (tilt > .46f || Math.abs(top.slope-bottom.slope) > .26f ||
-                    width < .56f*height || width > .89f*height) continue;
+                if (tilt > .46f || Math.abs(top.slope-bottom.slope) > SLOPE_GAP ||
+                    width < .56f*height || width > MAX_WIDTH*height) continue;
                 cross(q, 0, left, top, cx, cy);
                 cross(q, 2, right, top, cx, cy);
                 cross(q, 4, right, bottom, cx, cy);
@@ -219,15 +236,15 @@ final class CardEdges {
                 }
                 if (!visible) continue;
                 double ratio = (distance(q,0,2)+distance(q,4,6))/(distance(q,0,6)+distance(q,2,4));
-                if (ratio < .62 || ratio > .81) continue;
+                if (ratio < .62 || ratio > MAX_RATIO) continue;
                 double score = Math.min(cap, left.support) + Math.min(cap, right.support)
                     + Math.min(cap, top.support) + Math.min(cap, bottom.support)
-                    - geometry * (7*Math.abs(ratio - .716) + tilt
-                        + 1.5*(Math.abs(left.slope-right.slope)+Math.abs(top.slope-bottom.slope)))
+                    - geometry * (RATIO_PENALTY*Math.abs(ratio - .716) + tilt
+                        + SLOPE_PENALTY*(Math.abs(left.slope-right.slope)+Math.abs(top.slope-bottom.slope)))
                     + .25*width/span;
                 if (score + 2 <= bestScore) continue;
-                score += .5 * (border(q, 0, 2, w, layered) + border(q, 2, 4, -1, layered)
-                    + border(q, 4, 6, -w, layered) + border(q, 6, 0, 1, layered));
+                score += .5 * (border(q, 0, 2, w) + border(q, 2, 4, -1)
+                    + border(q, 4, 6, -w) + border(q, 6, 0, 1));
                 if (score <= bestScore) continue;
                 bestScore = score;
                 System.arraycopy(q,0,best,0,8);
@@ -236,7 +253,7 @@ final class CardEdges {
         }
         // With up to six peaks per side, noise can satisfy the per-line
         // threshold by chance. Require a coherent whole-card score too.
-        if (bestScore < 3.8) return null;
+        if (bestScore < MIN_SCORE) return null;
         Result result = describe(best, support);
         result.layered = layered;
         return result;

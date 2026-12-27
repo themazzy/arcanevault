@@ -33,6 +33,7 @@ import { CheckIcon, CloseIcon } from '../icons'
 import CardPreview from '../components/CardPreview'
 import { Capacitor } from '@capacitor/core'
 import { createCameraX, cropCorners, checkCameraX, cameraXMessage, setCameraXTorch, queueCamera } from './cameraX'
+import { locateWithJs, shouldTryJsFallback } from './cameraXFallback'
 import { CameraPreview } from '@capacitor-community/camera-preview'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { databaseService } from './DatabaseService'
@@ -1765,6 +1766,15 @@ export default function CardScanner({ onMatch, onClose }) {
       if (cameraX) {
         cornersSmall = frame.detection.corners
         timing.method = frame.detection.method
+        if (!cornersSmall) {
+          const found = await locateWithJs(frame, image => visionClient.inspect(image, { mode: 'dual' }))
+          if (found?.detection) {
+            cornersSmall = found.detection.corners
+            getFullImageData = found.getFullImageData
+            frameId = found.frameId
+            timing.method = found.detection.method
+          } else if (found) timing.method += ` js-fallback miss js=${found.ms}ms`
+        }
       } else if (experimental && !contourRetry) {
         const detection = await visionClient.inspect(frame.smallImageData, { mode })
         cornersSmall = detection.corners
@@ -2310,6 +2320,9 @@ export default function CardScanner({ onMatch, onClose }) {
     let probeThumb = null
     let lastVideoTime = -1
     let lastDetection = null
+    // CameraX's JS fallback (cameraXFallback.js): native misses in a row,
+    // JS misses in a row, and whether the JS finder holds the card now.
+    const js = { nativeMisses: 0, jsMisses: 0, jsActive: false }
     // When the current run of quad-less probes began (0 = a quad is showing).
     let quadLostSince = 0
 
@@ -2374,7 +2387,7 @@ export default function CardScanner({ onMatch, onClose }) {
           const probeT0 = performance.now()
           // Subsequent Dual probes already wait between captures. Keep the
           // settle delay for startup, manual scans and burst retries.
-          const frame = await captureFrame({ quality: NATIVE_PROBE_QUALITY, warmProbe: mode === 'dual' && !!lastDetection })
+          let frame = await captureFrame({ quality: NATIVE_PROBE_QUALITY, warmProbe: mode === 'dual' && !!lastDetection })
           const probeCapMs = performance.now() - probeT0
           // Quick probe = detection pass 1 only. Once it has missed a few
           // times in a row, periodically escalate to the full multi-pass
@@ -2387,9 +2400,25 @@ export default function CardScanner({ onMatch, onClose }) {
                           missStreak % AUTOSCAN_ESCALATE_EVERY === 0)
           const detT0 = performance.now()
           if (cancelled) return
-          const detection = cameraX ? frame?.detection : experimental && frame
+          let detection = cameraX ? frame?.detection : experimental && frame
             ? await visionClient.inspect(frame.smallImageData, { mode, quick, previous: tracked })
             : null
+          if (cameraX && frame) {
+            if (detection.corners) Object.assign(js, { nativeMisses: 0, jsMisses: 0, jsActive: false })
+            else js.nativeMisses++
+            if (!detection.corners && shouldTryJsFallback(js)) {
+              const found = await locateWithJs(frame, image => visionClient.inspect(image, { mode: 'dual' }))
+              if (cancelled) return
+              const ps = probeStatsRef.current
+              if (found) ps.js = (ps.js ?? 0) + 1
+              if (found?.detection) {
+                ps.jsHits = (ps.jsHits ?? 0) + 1
+                Object.assign(js, { jsMisses: 0, jsActive: true })
+                detection = found.detection
+                frame = { ...frame, frameId: found.frameId, getFullImageData: found.getFullImageData }
+              } else if (found) Object.assign(js, { jsMisses: js.jsMisses + 1, jsActive: false })
+            }
+          }
           const corners = detection ? detection.corners :
             frame ? await visionClient.detect(frame.smallImageData, { quick }) : null
           if (cancelled) return
@@ -2510,6 +2539,7 @@ export default function CardScanner({ onMatch, onClose }) {
             ` | drift ${r(ps.maxDcx)}px (limit ${AUTOSCAN_PROBE_EPS_PX})` +
             ` darea ${r(ps.maxDarea * 100)}% (limit ${r(AUTOSCAN_PROBE_AREA_TOL * 100)})` +
             (ps.deferred ? ` | deferred ${ps.deferred}` : '') +
+            (ps.js ? ` | js-fallback ${ps.jsHits ?? 0}/${ps.js}` : '') +
             (lastDetection ? ` | detector ${lastDetection}` : '') +
             ` | cap ${r(ps.capMs)} det ${r(ps.detMs)}`,
           )

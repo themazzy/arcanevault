@@ -1,0 +1,1418 @@
+[
+{
+"id": "63c0e240-07b0-45fb-90af-f4fce18c604e",
+"name": "Gauntlet of Might",
+"set": "leb",
+"cn": "245",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/6/3/63c0e240-07b0-45fb-90af-f4fce18c604e.png?1783948605"
+},
+{
+"id": "4b120cbe-f0af-46c5-863f-03ecadf0435c",
+"name": "Case of the Stashed Skeleton",
+"set": "mkm",
+"cn": "80",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/4/b/4b120cbe-f0af-46c5-863f-03ecadf0435c.png?1783912902"
+},
+{
+"id": "538ffe1e-c312-4797-99dd-9bf5f896bdc3",
+"name": "Shifty Doppelganger",
+"set": "ody",
+"cn": "101",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/5/3/538ffe1e-c312-4797-99dd-9bf5f896bdc3.png?1783945256"
+},
+{
+"id": "f5a39379-7313-463a-9a02-e5157b9557f4",
+"name": "Angrath's Rampage",
+"set": "war",
+"cn": "185",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/f/5/f5a39379-7313-463a-9a02-e5157b9557f4.png?1783933403"
+},
+{
+"id": "96fff22c-282b-4849-82ce-890013b53262",
+"name": "Lie in Wait",
+"set": "tdm",
+"cn": "203",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/9/6/96fff22c-282b-4849-82ce-890013b53262.png?1783907310"
+},
+{
+"id": "ccbe2539-7a7c-468b-a270-7ca1bdcccb1e",
+"name": "Tsabo Tavoc",
+"set": "inv",
+"cn": "281",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/c/c/ccbe2539-7a7c-468b-a270-7ca1bdcccb1e.png?1783945654"
+},
+{
+"id": "c9de6380-6203-41ae-b134-8633eb5df076",
+"name": "Unstoppable Ash",
+"set": "mor",
+"cn": "137",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/c/9/c9de6380-6203-41ae-b134-8633eb5df076.png?1783942777"
+},
+{
+"id": "63795680-5310-4c99-92c1-70e453391de9",
+"name": "Restless Dreams",
+"set": "tor",
+"cn": "79",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/6/3/63795680-5310-4c99-92c1-70e453391de9.png?1783945153"
+},
+{
+"id": "36d22296-8eb6-4367-bb21-47b20ad700d9",
+"name": "Sage of Fables",
+"set": "lcc",
+"cn": "169",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/3/6/36d22296-8eb6-4367-bb21-47b20ad700d9.png?1783913883"
+},
+{
+"id": "eee24300-fff8-4405-9629-9f62b4a839ef",
+"name": "Cinderslash Ravager",
+"set": "one",
+"cn": "200",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/e/e/eee24300-fff8-4405-9629-9f62b4a839ef.png?1783918003"
+},
+{
+"id": "2c3c992a-70b5-4d3c-9a96-93c3365691ac",
+"name": "Belle of the Brawl",
+"set": "eld",
+"cn": "78",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/2/c/2c3c992a-70b5-4d3c-9a96-93c3365691ac.png?1783932644"
+},
+{
+"id": "54d5e60d-559d-49e0-a65e-80db721b142a",
+"name": "Wurm",
+"set": "tdsc",
+"cn": "19",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/5/4/54d5e60d-559d-49e0-a65e-80db721b142a.png?1783909271"
+},
+{
+"id": "fd1f95bf-48ea-455a-8a6c-0249b11c8900",
+"name": "Giant Growth",
+"set": "msh",
+"cn": "167",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/f/d/fd1f95bf-48ea-455a-8a6c-0249b11c8900.png?1783902918"
+},
+{
+"id": "2b5fbcb8-9023-4a1c-b082-db44be8d8325",
+"name": "Silkguard",
+"set": "soc",
+"cn": "286",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/2/b/2b5fbcb8-9023-4a1c-b082-db44be8d8325.png?1783903761"
+},
+{
+"id": "890e97b5-6750-4fae-8481-1244e311da7e",
+"name": "Shifting Woodland",
+"set": "mh3",
+"cn": "357",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/8/9/890e97b5-6750-4fae-8481-1244e311da7e.png?1783911190"
+},
+{
+"id": "d0e53c71-6a58-4ea1-a550-f3cbd749eafd",
+"name": "Smuggler's Copter",
+"set": "fca",
+"cn": "62",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/d/0/d0e53c71-6a58-4ea1-a550-f3cbd749eafd.png?1783906375"
+},
+{
+"id": "c2dd1b8b-49bd-483c-8374-a74c242d06fa",
+"name": "Revel in Riches",
+"set": "sld",
+"cn": "2927",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/c/2/c2dd1b8b-49bd-483c-8374-a74c242d06fa.png?1796042303"
+},
+{
+"id": "0db4cf09-8cf0-4aa7-8bfe-fe600352032d",
+"name": "Myr Battlesphere",
+"set": "sld",
+"cn": "2097",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/0/d/0db4cf09-8cf0-4aa7-8bfe-fe600352032d.png?1783906084"
+},
+{
+"id": "42543a13-c83f-4f94-b3f2-73c948c2b3ac",
+"name": "Prosperity",
+"set": "tle",
+"cn": "17",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/4/2/42543a13-c83f-4f94-b3f2-73c948c2b3ac.png?1783904858"
+},
+{
+"id": "7a89533f-1236-49bf-9a25-1b7f7789eb2a",
+"name": "Great Divide Guide",
+"set": "tla",
+"cn": "345",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/7/a/7a89533f-1236-49bf-9a25-1b7f7789eb2a.png?1783904881"
+},
+{
+"id": "50d0af6d-8560-4783-90ae-162b2bf11541",
+"name": "Risen Reef",
+"set": "spg",
+"cn": "143",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/5/0/50d0af6d-8560-4783-90ae-162b2bf11541.png?1783904336"
+},
+{
+"id": "aace6d83-d30f-4481-9c6f-c5b3e3794dea",
+"name": "Gideon the Oathless",
+"set": "fra",
+"cn": "304",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/a/a/aace6d83-d30f-4481-9c6f-c5b3e3794dea.png?1790135626"
+},
+{
+"id": "7c31c48f-6275-4430-8dc9-05d70c332b7a",
+"name": "Eiganjo, Seat of the Empire",
+"set": "neo",
+"cn": "413",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/7/c/7c31c48f-6275-4430-8dc9-05d70c332b7a.png?1783923761"
+},
+{
+"id": "a62e9d0c-a802-4a14-9627-d784d6694375",
+"name": "Sphinx of False Conclusions",
+"set": "fra",
+"cn": "338",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/a/6/a62e9d0c-a802-4a14-9627-d784d6694375.png?1790135978"
+},
+{
+"id": "7ac21208-eeab-49db-bd55-d2f2fad40c2a",
+"name": "Psychic Corrosion",
+"set": "sld",
+"cn": "1669",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/7/a/7ac21208-eeab-49db-bd55-d2f2fad40c2a.png?1783909220"
+},
+{
+"id": "62a351c1-4541-4b67-a441-8c0db213652e",
+"name": "Throat Slitter",
+"set": "sld",
+"cn": "2356",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/6/2/62a351c1-4541-4b67-a441-8c0db213652e.png?1783904220"
+},
+{
+"id": "cbce9297-f601-4478-8865-6848700c4a42",
+"name": "April, Reporter of the Weird",
+"set": "tmt",
+"cn": "206",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/c/b/cbce9297-f601-4478-8865-6848700c4a42.png?1783904056"
+},
+{
+"id": "f4542e4f-2fb7-4036-aefc-291f5c010ca8",
+"name": "The Swarmweaver",
+"set": "dsk",
+"cn": "363",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/f/4/f4542e4f-2fb7-4036-aefc-291f5c010ca8.png?1783909396"
+},
+{
+"id": "c8390737-edfe-459e-9f1e-bdec2d95057a",
+"name": "Extraplanar Lens",
+"set": "cmm",
+"cn": "656",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/c/8/c8390737-edfe-459e-9f1e-bdec2d95057a.png?1783915507"
+},
+{
+"id": "454bb7c2-cb7b-4601-9f50-2d24e3ffe1c1",
+"name": "Humiliate",
+"set": "otp",
+"cn": "47",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/4/5/454bb7c2-cb7b-4601-9f50-2d24e3ffe1c1.png?1783911715"
+},
+{
+"id": "fbbc184e-e74f-4f9d-87d2-b19973d84fbb",
+"name": "Manamorphose",
+"set": "spg",
+"cn": "142",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/f/b/fbbc184e-e74f-4f9d-87d2-b19973d84fbb.png?1783904334"
+},
+{
+"id": "c41bf79b-563e-4254-86e9-0917c8fb9586",
+"name": "Through the Breach",
+"set": "inr",
+"cn": "487",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/c/4/c41bf79b-563e-4254-86e9-0917c8fb9586.png?1783907973"
+},
+{
+"id": "98178c9d-e113-4f0e-9a7b-3ebfaafe2503",
+"name": "Brushland",
+"set": "bro",
+"cn": "298",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/9/8/98178c9d-e113-4f0e-9a7b-3ebfaafe2503.png?1783919992"
+},
+{
+"id": "72678d58-888e-4d3c-bc2c-78f5b7862e03",
+"name": "Jidoor, Aristocratic Capital // Overture",
+"set": "fin",
+"cn": "311",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/7/2/72678d58-888e-4d3c-bc2c-78f5b7862e03.png?1783906538"
+},
+{
+"id": "ed1b6be2-b0bf-4fc7-b0ab-1e49c4bec87f",
+"name": "Vexing Devil",
+"set": "inr",
+"cn": "313",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/e/d/ed1b6be2-b0bf-4fc7-b0ab-1e49c4bec87f.png?1783908041"
+},
+{
+"id": "7ecc1962-f4ad-4d76-a00a-f363e102018e",
+"name": "Chainer's Edict",
+"set": "dmr",
+"cn": "425",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/7/e/7ecc1962-f4ad-4d76-a00a-f363e102018e.png?1783918330"
+},
+{
+"id": "7769bc61-cde4-4033-9bbe-e01bc9574261",
+"name": "Sigurd, Jarl of Ravensthorpe",
+"set": "acr",
+"cn": "154",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/7/7/7769bc61-cde4-4033-9bbe-e01bc9574261.png?1783910938"
+},
+{
+"id": "70cf8d2b-5220-4fe9-b39d-6700f0b27cca",
+"name": "Donal, Herald of Wings",
+"set": "voc",
+"cn": "3",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/7/0/70cf8d2b-5220-4fe9-b39d-6700f0b27cca.png?1783925009"
+},
+{
+"id": "b2222cae-2b12-4163-ab1b-7d315877ee8d",
+"name": "Formless Genesis",
+"set": "eoc",
+"cn": "96",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/b/2/b2222cae-2b12-4163-ab1b-7d315877ee8d.png?1783906034"
+},
+{
+"id": "3f135dd7-2a4f-4c83-9a90-76bcab3cc33d",
+"name": "Gloom Pangolin",
+"set": "iko",
+"cn": "89",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/3/f/3f135dd7-2a4f-4c83-9a90-76bcab3cc33d.png?1783931061"
+},
+{
+"id": "dc00fdee-3d24-4360-a4d2-ffd3c08a462d",
+"name": "Carrion Cruiser",
+"set": "dft",
+"cn": "78",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/d/c/dc00fdee-3d24-4360-a4d2-ffd3c08a462d.png?1783907898"
+},
+{
+"id": "4d890a17-ffd4-4bda-bef3-2c116f7bf66f",
+"name": "Vraska's Conquistador",
+"set": "rix",
+"cn": "199",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/4/d/4d890a17-ffd4-4bda-bef3-2c116f7bf66f.png?1783935259"
+},
+{
+"id": "b0a45d4d-d16a-43c6-843c-916d4629aae1",
+"name": "Cut Short",
+"set": "mom",
+"cn": "10",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/b/0/b0a45d4d-d16a-43c6-843c-916d4629aae1.png?1783917065"
+},
+{
+"id": "52942a5c-0552-4a9b-9c0f-7a9ffd04d0af",
+"name": "Ticket Bucket-Bot",
+"set": "tunf",
+"cn": "14",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/5/2/52942a5c-0552-4a9b-9c0f-7a9ffd04d0af.png?1783920619"
+},
+{
+"id": "d429233e-1cf9-4f87-b191-894a73e7a876",
+"name": "Urza's Guilt",
+"set": "pls",
+"cn": "130",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/d/4/d429233e-1cf9-4f87-b191-894a73e7a876.png?1783945602"
+},
+{
+"id": "695c05ab-e46e-46c7-bd2e-ef0b2307e449",
+"name": "Dunland Crebain",
+"set": "ltr",
+"cn": "82",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/6/9/695c05ab-e46e-46c7-bd2e-ef0b2307e449.png?1783916311"
+},
+{
+"id": "50e1ec29-9de3-4f1b-b818-057e030d475b",
+"name": "Vaan, Street Thief",
+"set": "fin",
+"cn": "168",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/5/0/50e1ec29-9de3-4f1b-b818-057e030d475b.png?1783906593"
+},
+{
+"id": "0dc71f6f-f831-409e-aafd-3fa82a318e72",
+"name": "Epic Struggle",
+"set": "jud",
+"cn": "112",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/0/d/0dc71f6f-f831-409e-aafd-3fa82a318e72.png?1783945112"
+},
+{
+"id": "013ea398-f056-45b7-a3c2-76ac1a992571",
+"name": "Team Acceleration",
+"set": "unk",
+"cn": "20250227",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/0/1/013ea398-f056-45b7-a3c2-76ac1a992571.png?1783907526"
+},
+{
+"id": "d3ec14bc-95e9-47ce-b51e-d5eac9b345fe",
+"name": "Demonic Torment",
+"set": "leg",
+"cn": "95",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/d/3/d3ec14bc-95e9-47ce-b51e-d5eac9b345fe.png?1783948067"
+},
+{
+"id": "89abf5d4-d462-4f6c-aa47-3df67a5e1a6f",
+"name": "Marvel Boy, Noh-Varr",
+"set": "msc",
+"cn": "743",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/8/9/89abf5d4-d462-4f6c-aa47-3df67a5e1a6f.png?1783903031"
+},
+{
+"id": "c94dcaed-55da-41f4-a61f-2a79ef6c1459",
+"name": "Consume the Meek",
+"set": "ddp",
+"cn": "49",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/c/9/c94dcaed-55da-41f4-a61f-2a79ef6c1459.png?1783938256"
+},
+{
+"id": "d38c9891-36d1-4565-9c4a-1cd9dbf8c048",
+"name": "Biomancer's Familiar",
+"set": "rna",
+"cn": "158",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/d/3/d38c9891-36d1-4565-9c4a-1cd9dbf8c048.png?1783933657"
+},
+{
+"id": "0f79a7fc-36b1-4397-8e67-6638379d3a38",
+"name": "Ember Island Production",
+"set": "tla",
+"cn": "48",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/0/f/0f79a7fc-36b1-4397-8e67-6638379d3a38.png?1783904989"
+},
+{
+"id": "4d5edf4f-5695-42fc-9e57-c4faef60fbc3",
+"name": "Firesong and Sunspeaker",
+"set": "2x2",
+"cn": "215",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/4/d/4d5edf4f-5695-42fc-9e57-c4faef60fbc3.png?1783921832"
+},
+{
+"id": "7029fac9-ef8a-499f-aa42-c145b6b528ae",
+"name": "Armed Response",
+"set": "5dn",
+"cn": "2",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/7/0/7029fac9-ef8a-499f-aa42-c145b6b528ae.png?1783944411"
+},
+{
+"id": "b04e58e8-cb01-49b0-89b7-26536eb44e97",
+"name": "Controlled Instincts",
+"set": "con",
+"cn": "23",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/b/0/b04e58e8-cb01-49b0-89b7-26536eb44e97.png?1783942489"
+},
+{
+"id": "6c33871f-0e6a-4616-b484-e79b1945255f",
+"name": "Viridescent Wisps",
+"set": "shm",
+"cn": "132",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/6/c/6c33871f-0e6a-4616-b484-e79b1945255f.png?1783942739"
+},
+{
+"id": "f83d8765-f654-4837-9b06-739610188415",
+"name": "Goliath Beetle",
+"set": "uds",
+"cn": "107",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/f/8/f83d8765-f654-4837-9b06-739610188415.png?1783946063"
+},
+{
+"id": "ce7753e0-2838-49c2-acd0-80b534f43bad",
+"name": "Skola Grovedancer",
+"set": "dsc",
+"cn": "199",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/c/e/ce7753e0-2838-49c2-acd0-80b534f43bad.png?1783909601"
+},
+{
+"id": "1aa3f1d6-92e5-4da2-a0e3-2c4df5619e1d",
+"name": "Chief Magistrate of Mercadia",
+"set": "mbc",
+"cn": "35",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/1/a/1aa3f1d6-92e5-4da2-a0e3-2c4df5619e1d.png?1796744231"
+},
+{
+"id": "c26714f9-d42f-4bac-b185-8943d1621444",
+"name": "Lady of Laughter",
+"set": "woe",
+"cn": "309",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/c/2/c26714f9-d42f-4bac-b185-8943d1621444.png?1783915041"
+},
+{
+"id": "2c597b1d-d8b5-4922-a3f2-1f173a73ea2a",
+"name": "Bant Battlemage",
+"set": "ala",
+"cn": "5",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/2/c/2c597b1d-d8b5-4922-a3f2-1f173a73ea2a.png?1783942583"
+},
+{
+"id": "d06d9d83-d1e6-4499-a1ac-6f865159f6b6",
+"name": "Stirring Bard",
+"set": "clb",
+"cn": "195",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/d/0/d06d9d83-d1e6-4499-a1ac-6f865159f6b6.png?1783922729"
+},
+{
+"id": "41000308-144d-4d3b-afec-e3928d20edfc",
+"name": "Ajani Unyielding",
+"set": "ncc",
+"cn": "324",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/4/1/41000308-144d-4d3b-afec-e3928d20edfc.png?1783923234"
+},
+{
+"id": "82a2e1d9-6763-4024-a18b-982d96395553",
+"name": "Ampryn Tactician",
+"set": "ori",
+"cn": "2",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/8/2/82a2e1d9-6763-4024-a18b-982d96395553.png?1783938365"
+},
+{
+"id": "4edfbed0-0c0d-4aa5-bfe0-5268aff0f958",
+"name": "Leyline Invocation",
+"set": "stx",
+"cn": "136",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/4/e/4edfbed0-0c0d-4aa5-bfe0-5268aff0f958.png?1783927341"
+},
+{
+"id": "2e01c926-bd9a-4d2f-b9fc-452584d056d9",
+"name": "Stir the Pride",
+"set": "mma",
+"cn": "30",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/2/e/2e01c926-bd9a-4d2f-b9fc-452584d056d9.png?1783940002"
+},
+{
+"id": "fc1dfbfc-90e0-48fa-98f1-39929f823619",
+"name": "Envoy of the Ancestors",
+"set": "mh3",
+"cn": "23",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/f/c/fc1dfbfc-90e0-48fa-98f1-39929f823619.png?1783911304"
+},
+{
+"id": "6a90f9e6-9251-4203-9599-cc4032a5e6e1",
+"name": "Archway of Innovation",
+"set": "mh3",
+"cn": "214",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/6/a/6a90f9e6-9251-4203-9599-cc4032a5e6e1.png?1783911242"
+},
+{
+"id": "0dbea02f-9124-4e1a-8693-d988a0a3adae",
+"name": "Spiritual Guardian",
+"set": "por",
+"cn": "27",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/0/d/0dbea02f-9124-4e1a-8693-d988a0a3adae.png?1783946847"
+},
+{
+"id": "adb08549-8ff8-410f-b817-0255abaf8b1e",
+"name": "Remove",
+"set": "p02",
+"cn": "43",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/a/d/adb08549-8ff8-410f-b817-0255abaf8b1e.png?1783946484"
+},
+{
+"id": "8f0abdb4-4898-4818-b7e2-24a90f15e49d",
+"name": "Scion of Stygia",
+"set": "afr",
+"cn": "70",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/8/f/8f0abdb4-4898-4818-b7e2-24a90f15e49d.png?1783926509"
+},
+{
+"id": "bf736399-af74-4f52-9159-67ea67d0cf83",
+"name": "Avengers Assemble!",
+"set": "msh",
+"cn": "6",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/b/f/bf736399-af74-4f52-9159-67ea67d0cf83.png?1783902981"
+},
+{
+"id": "f1c99617-6e38-4af7-a064-6db9a5e2cc6a",
+"name": "Bountiful Landscape",
+"set": "tdc",
+"cn": "342",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/f/1/f1c99617-6e38-4af7-a064-6db9a5e2cc6a.png?1783906999"
+},
+{
+"id": "cecdc7e9-4d96-4f9c-b9d7-8c6b9dde5dd3",
+"name": "Windstorm Drake",
+"set": "j25",
+"cn": "392",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/c/e/cecdc7e9-4d96-4f9c-b9d7-8c6b9dde5dd3.png?1783908743"
+},
+{
+"id": "e315c1c2-436e-48ff-9214-938697178393",
+"name": "Ancient Runes",
+"set": "tmp",
+"cn": "161",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/e/3/e315c1c2-436e-48ff-9214-938697178393.png?1783946633"
+},
+{
+"id": "558edff1-c156-4c0e-9991-ae5c8b5062ae",
+"name": "Neurok Invisimancer",
+"set": "ddi",
+"cn": "8",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/5/5/558edff1-c156-4c0e-9991-ae5c8b5062ae.png?1783940783"
+},
+{
+"id": "98a943d6-e79d-4956-82f1-8dfbe5abd643",
+"name": "Treasury Thrull",
+"set": "c15",
+"cn": "235",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/9/8/98a943d6-e79d-4956-82f1-8dfbe5abd643.png?1783938055"
+},
+{
+"id": "b82f5174-f339-4d25-92c9-d2b99a1418ca",
+"name": "Common Curve Filler",
+"set": "unk",
+"cn": "20230551",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/b/8/b82f5174-f339-4d25-92c9-d2b99a1418ca.png?1783916613"
+},
+{
+"id": "1927d645-ca43-4b8e-9932-7e70acca7aa6",
+"name": "Fire-Lit Thicket",
+"set": "2xm",
+"cn": "317",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/1/9/1927d645-ca43-4b8e-9932-7e70acca7aa6.png?1783930083"
+},
+{
+"id": "9847b22f-6660-4654-91a9-e0adb8606bab",
+"name": "Croaking Counterpart",
+"set": "mid",
+"cn": "215",
+"role": "black",
+"png": "https://cards.scryfall.io/png/front/9/8/9847b22f-6660-4654-91a9-e0adb8606bab.png?1783925565"
+},
+{
+"id": "abf6e6c0-ddea-4d15-ab1a-5c7d9fa69d51",
+"name": "Hammer of Bogardan",
+"set": "8ed",
+"cn": "193",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/a/b/abf6e6c0-ddea-4d15-ab1a-5c7d9fa69d51.png?1783944721"
+},
+{
+"id": "3cf001dd-52b8-48d8-a13d-cd0dc16003d8",
+"name": "Denzilore Fatehold",
+"set": "fra",
+"cn": "418",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/3/c/3cf001dd-52b8-48d8-a13d-cd0dc16003d8.png?1790137242"
+},
+{
+"id": "f94c7a9a-4b7e-438e-9f8f-b22a9e757f4f",
+"name": "Enchantment Alteration",
+"set": "chr",
+"cn": "19",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/f/9/f94c7a9a-4b7e-438e-9f8f-b22a9e757f4f.png?1783947372"
+},
+{
+"id": "153d7669-9063-4fc2-b53b-480b0e741f3f",
+"name": "Greater Good",
+"set": "9ed",
+"cn": "245",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/1/5/153d7669-9063-4fc2-b53b-480b0e741f3f.png?1783943932"
+},
+{
+"id": "c9d5f1c2-9f9c-416e-a0a2-6534b243e799",
+"name": "Verduran Enchantress",
+"set": "9ed",
+"cn": "279",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/c/9/c9d5f1c2-9f9c-416e-a0a2-6534b243e799.png?1783943910"
+},
+{
+"id": "662dc886-ce6b-4db1-a806-cc0d4fc504f6",
+"name": "Balduvian Bears",
+"set": "dkm",
+"cn": "22",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/6/6/662dc886-ce6b-4db1-a806-cc0d4fc504f6.png?1783945186"
+},
+{
+"id": "8de16ba1-c1c5-4388-ad3b-a8dbb39af300",
+"name": "Skullsnatcher",
+"set": "phuk",
+"cn": "4",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/8/d/8de16ba1-c1c5-4388-ad3b-a8dbb39af300.png?1783943566"
+},
+{
+"id": "481e8dac-8292-4e8f-89a1-b396ce98d3ab",
+"name": "Contaminated Bond",
+"set": "9ed",
+"cn": "120",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/4/8/481e8dac-8292-4e8f-89a1-b396ce98d3ab.png?1783944012"
+},
+{
+"id": "5a24af58-5d75-4b41-a226-60abc415ff71",
+"name": "Wyluli Wolf",
+"set": "6ed",
+"cn": "270",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/5/a/5a24af58-5d75-4b41-a226-60abc415ff71.png?1783946151"
+},
+{
+"id": "29d852c4-bd53-4a3b-b1e2-896917cbc27f",
+"name": "Pestilence",
+"set": "6ed",
+"cn": "149",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/2/9/29d852c4-bd53-4a3b-b1e2-896917cbc27f.png?1783946180"
+},
+{
+"id": "8c78d392-9f2f-4241-9a10-6ac9b1e86154",
+"name": "Ardent Militia",
+"set": "8ed",
+"cn": "3",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/8/c/8c78d392-9f2f-4241-9a10-6ac9b1e86154.png?1783944858"
+},
+{
+"id": "ab4211d0-deef-4113-84e0-47ce0df7a5c6",
+"name": "Zodiac Rabbit",
+"set": "ptk",
+"cn": "162",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/a/b/ab4211d0-deef-4113-84e0-47ce0df7a5c6.png?1783946093"
+},
+{
+"id": "78f3103a-24e9-4462-bf52-8fa5e6214d6d",
+"name": "Force of Nature",
+"set": "9ed",
+"cn": "242",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/7/8/78f3103a-24e9-4462-bf52-8fa5e6214d6d.png?1783943933"
+},
+{
+"id": "b3dd66b9-f292-4b10-b753-2df112f6f714",
+"name": "Explosive Getaway",
+"set": "dft",
+"cn": "413",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/b/3/b3dd66b9-f292-4b10-b753-2df112f6f714.png?1783907792"
+},
+{
+"id": "2fedf1b4-a3ee-410e-8b2b-ff848a8f60c4",
+"name": "Howl from Beyond",
+"set": "7ed",
+"cn": "142",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/2/f/2fedf1b4-a3ee-410e-8b2b-ff848a8f60c4.png?1783945498"
+},
+{
+"id": "7052825f-d9fc-4820-b8c4-dbc204730b7c",
+"name": "Seeker",
+"set": "4ed",
+"cn": "49",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/7/0/7052825f-d9fc-4820-b8c4-dbc204730b7c.png?1783947865"
+},
+{
+"id": "7b4c1316-d6df-4bc4-9bfe-0458ff7c2908",
+"name": "Updraft",
+"set": "5ed",
+"cn": "133",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/7/b/7b4c1316-d6df-4bc4-9bfe-0458ff7c2908.png?1783946938"
+},
+{
+"id": "02750f36-d9d3-4c50-adbf-dadab46e92fd",
+"name": "Bird Maiden",
+"set": "5ed",
+"cn": "211",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/0/2/02750f36-d9d3-4c50-adbf-dadab46e92fd.png?1783946918"
+},
+{
+"id": "919bc14b-603d-42fa-91fe-58c4d4b3b27f",
+"name": "Ornithopter",
+"set": "9ed",
+"cn": "305",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/9/1/919bc14b-603d-42fa-91fe-58c4d4b3b27f.png?1783943894"
+},
+{
+"id": "b02422f7-728b-481b-9eb1-34d17c696ce6",
+"name": "Ivory Mask",
+"set": "9ed",
+"cn": "23",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/b/0/b02422f7-728b-481b-9eb1-34d17c696ce6.png?1783944102"
+},
+{
+"id": "e8780a20-8504-406e-aea1-722f146be5f7",
+"name": "Wall of Brambles",
+"set": "5ed",
+"cn": "338",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/e/8/e8780a20-8504-406e-aea1-722f146be5f7.png?1783946887"
+},
+{
+"id": "77a8b376-eda5-4bf9-9093-9518c09e50e8",
+"name": "Lu Meng, Wu General",
+"set": "ptk",
+"cn": "46",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/7/7/77a8b376-eda5-4bf9-9093-9518c09e50e8.png?1783946122"
+},
+{
+"id": "31072355-0b20-4830-9d46-ca71783af84b",
+"name": "Veteran Cavalier",
+"set": "9ed",
+"cn": "52",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/3/1/31072355-0b20-4830-9d46-ca71783af84b.png?1783944076"
+},
+{
+"id": "04ee74d6-bd06-48e5-89de-f926e0c9413f",
+"name": "Rally the Troops",
+"set": "ptk",
+"cn": "16",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/0/4/04ee74d6-bd06-48e5-89de-f926e0c9413f.png?1783946130"
+},
+{
+"id": "4a2e428c-dd25-484c-bbc8-2d6ce10ef42c",
+"name": "Black Lotus",
+"set": "2ed",
+"cn": "233",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/4/a/4a2e428c-dd25-484c-bbc8-2d6ce10ef42c.png?1783948539"
+},
+{
+"id": "24846eba-e085-4d1d-8c7a-d4faf11034a6",
+"name": "Chill",
+"set": "6ed",
+"cn": "60",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/2/4/24846eba-e085-4d1d-8c7a-d4faf11034a6.png?1783946202"
+},
+{
+"id": "f4a989b0-4305-418c-a326-f89958f0c306",
+"name": "Anarchist",
+"set": "9ed",
+"cn": "173",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/f/4/f4a989b0-4305-418c-a326-f89958f0c306.png?1783943977"
+},
+{
+"id": "0bb5bdd3-6ecd-49cd-bfa2-e7da1ee85d88",
+"name": "Storm Cauldron",
+"set": "7ed",
+"cn": "320",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/0/b/0bb5bdd3-6ecd-49cd-bfa2-e7da1ee85d88.png?1783945377"
+},
+{
+"id": "70a68d3f-fd2a-475f-8d17-6a62e773a312",
+"name": "Banshee",
+"set": "chr",
+"cn": "29",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/7/0/70a68d3f-fd2a-475f-8d17-6a62e773a312.png?1783947370"
+},
+{
+"id": "8cca5d97-c754-4d8a-8f59-b59a712a8fd0",
+"name": "Dark Leo & Shredder",
+"set": "tmt",
+"cn": "299",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/8/c/8cca5d97-c754-4d8a-8f59-b59a712a8fd0.png?1783904026"
+},
+{
+"id": "f0526077-79b6-40ae-8178-8b97c33a53fb",
+"name": "Hurricane",
+"set": "7ed",
+"cn": "252",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/f/0/f0526077-79b6-40ae-8178-8b97c33a53fb.png?1783945424"
+},
+{
+"id": "57315f88-6cc5-4b1c-b56e-c8cdbc04f1a1",
+"name": "Hymn to Tourach",
+"set": "ath",
+"cn": "23",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/5/7/57315f88-6cc5-4b1c-b56e-c8cdbc04f1a1.png?1783946283"
+},
+{
+"id": "fae9abc7-ecd3-4042-a5b0-5f2b24491fa6",
+"name": "Forest Bear",
+"set": "ptk",
+"cn": "135",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/f/a/fae9abc7-ecd3-4042-a5b0-5f2b24491fa6.png?1783946101"
+},
+{
+"id": "c73b31b1-c347-4f1c-af4f-8ffbf9e8bf8a",
+"name": "Jayemdae Tome",
+"set": "8ed",
+"cn": "306",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/c/7/c73b31b1-c347-4f1c-af4f-8ffbf9e8bf8a.png?1783944632"
+},
+{
+"id": "32cf3074-da3b-47e1-9a2c-88cfb1918a98",
+"name": "Coat of Arms",
+"set": "9ed",
+"cn": "291",
+"role": "white",
+"png": "https://cards.scryfall.io/png/front/3/2/32cf3074-da3b-47e1-9a2c-88cfb1918a98.png?1783943903"
+},
+{
+"id": "1469e9f9-0ac6-40d4-ab3d-ae9cb298aa1b",
+"name": "Mox Tantalite",
+"set": "slz",
+"cn": "107",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/1/4/1469e9f9-0ac6-40d4-ab3d-ae9cb298aa1b.png?1787745758"
+},
+{
+"id": "bc4d6368-03dc-488a-9a6b-07a549a87572",
+"name": "Cancel",
+"set": "p10",
+"cn": "2",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/b/c/bc4d6368-03dc-488a-9a6b-07a549a87572.png?1783942076"
+},
+{
+"id": "e9b42fb1-b526-409c-9838-7432ccc5e537",
+"name": "Spell Pierce",
+"set": "slz",
+"cn": "30",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/e/9/e9b42fb1-b526-409c-9838-7432ccc5e537.png?1787661581"
+},
+{
+"id": "f3ac66f8-4bb2-42bd-9a18-7da9c3839c8b",
+"name": "Insect",
+"set": "tvow",
+"cn": "13",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/f/3/f3ac66f8-4bb2-42bd-9a18-7da9c3839c8b.png?1783924696"
+},
+{
+"id": "5e59184e-3035-4858-93a2-facce6d76069",
+"name": "Colossal Dreadmaw",
+"set": "slz",
+"cn": "73",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/5/e/5e59184e-3035-4858-93a2-facce6d76069.png?1787832267"
+},
+{
+"id": "c443ee78-6bdc-4a74-9cad-93727b9fdbd6",
+"name": "Steely Resolve",
+"set": "mar",
+"cn": "83",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/c/4/c443ee78-6bdc-4a74-9cad-93727b9fdbd6.png?1783903312"
+},
+{
+"id": "da59fb40-b218-452f-b161-3bde15e30c74",
+"name": "Hellion",
+"set": "ddp",
+"cn": "79",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/d/a/da59fb40-b218-452f-b161-3bde15e30c74.png?1783938230"
+},
+{
+"id": "ef2efb63-2bc4-4808-9ded-ba93d89dedea",
+"name": "Aurelia, the Warleader",
+"set": "mar",
+"cn": "86",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/e/f/ef2efb63-2bc4-4808-9ded-ba93d89dedea.png?1783903309"
+},
+{
+"id": "ea8e1f76-bd26-4037-8556-e348d50bfd95",
+"name": "Azusa, Lost but Seeking",
+"set": "fca",
+"cn": "15",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/e/a/ea8e1f76-bd26-4037-8556-e348d50bfd95.png?1783906390"
+},
+{
+"id": "1e376a75-77ea-40f0-a61e-afcdea2c763a",
+"name": "Bruna, Light of Alabaster",
+"set": "sld",
+"cn": "1221",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/1/e/1e376a75-77ea-40f0-a61e-afcdea2c763a.png?1783917374"
+},
+{
+"id": "8c2d6fde-5c3b-48c3-828c-832f00570824",
+"name": "Doubling Season",
+"set": "pza",
+"cn": "11",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/8/c/8c2d6fde-5c3b-48c3-828c-832f00570824.png?1783904178"
+},
+{
+"id": "97de8c3b-410e-4fc6-abfb-7315010e05d5",
+"name": "Snow-Covered Swamp",
+"set": "sld",
+"cn": "1475",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/9/7/97de8c3b-410e-4fc6-abfb-7315010e05d5.png?1783913411"
+},
+{
+"id": "1ac285cc-6862-4cc3-86ca-5523882855f4",
+"name": "Burst Lightning",
+"set": "plst",
+"cn": "P10-8",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/1/a/1ac285cc-6862-4cc3-86ca-5523882855f4.png?1783929682"
+},
+{
+"id": "1c9fc622-bc1d-4be0-9f47-e753e18b4d78",
+"name": "Storm Counter",
+"set": "sld",
+"cn": "2422",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/1/c/1c9fc622-bc1d-4be0-9f47-e753e18b4d78.png?1783903424"
+},
+{
+"id": "5ec46b66-4253-4dfe-8e20-bffbe00a33c0",
+"name": "High Tide",
+"set": "slz",
+"cn": "18",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/5/e/5ec46b66-4253-4dfe-8e20-bffbe00a33c0.png?1787673825"
+},
+{
+"id": "a1009710-f953-46c9-88fe-d14e9ff1f4af",
+"name": "Darklight Phoenix",
+"set": "fra",
+"cn": "325",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/a/1/a1009710-f953-46c9-88fe-d14e9ff1f4af.png?1790135825"
+},
+{
+"id": "bcf0d751-5c47-4531-add4-acd07b82adf5",
+"name": "Strixhaven Stadium",
+"set": "fca",
+"cn": "63",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/b/c/bcf0d751-5c47-4531-add4-acd07b82adf5.png?1783906375"
+},
+{
+"id": "a30c266d-579e-4757-a4d6-6722fa343a6c",
+"name": "Deadly Rollick",
+"set": "cmm",
+"cn": "695",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/a/3/a30c266d-579e-4757-a4d6-6722fa343a6c.png?1783915494"
+},
+{
+"id": "2670653e-fcaa-46e3-b3bf-cb8e8b981a9c",
+"name": "Command Beacon",
+"set": "fca",
+"cn": "64",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/2/6/2670653e-fcaa-46e3-b3bf-cb8e8b981a9c.png?1783906374"
+},
+{
+"id": "17c0ae2b-1ae7-4e10-9e7b-6fdeda4355db",
+"name": "Goblin Rogue",
+"set": "tznc",
+"cn": "5",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/1/7/17c0ae2b-1ae7-4e10-9e7b-6fdeda4355db.png?1783929248"
+},
+{
+"id": "efbc5ec8-91ac-4a59-8f4d-577dc2d350c1",
+"name": "Ocelot Pride",
+"set": "sch",
+"cn": "47",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/e/f/efbc5ec8-91ac-4a59-8f4d-577dc2d350c1.png?1783904249"
+},
+{
+"id": "6466873b-c1a5-4614-9409-a448221e06f1",
+"name": "Searing Blood",
+"set": "tle",
+"cn": "35",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/6/4/6466873b-c1a5-4614-9409-a448221e06f1.png?1783904852"
+},
+{
+"id": "bc6be107-b3e3-4f71-880c-79755fafe98d",
+"name": "Rise of the Deathbringer",
+"set": "fra",
+"cn": "326",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/b/c/bc6be107-b3e3-4f71-880c-79755fafe98d.png?1790135830"
+},
+{
+"id": "5719035b-930e-4f00-9c33-1c4cd6ba645c",
+"name": "Scythecat Cub",
+"set": "slz",
+"cn": "85",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/5/7/5719035b-930e-4f00-9c33-1c4cd6ba645c.png?1793896082"
+},
+{
+"id": "31d3f007-67aa-47c1-81ae-a54c982dee83",
+"name": "Gandalf the White",
+"set": "ltr",
+"cn": "732",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/3/1/31d3f007-67aa-47c1-81ae-a54c982dee83.png?1783914008"
+},
+{
+"id": "b67f7944-ca6d-4fec-a488-5895a4b20751",
+"name": "Cathartic Reunion",
+"set": "slz",
+"cn": "55",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/b/6/b67f7944-ca6d-4fec-a488-5895a4b20751.png?1787745735"
+},
+{
+"id": "a616981e-57d1-40ca-ba51-6b1732c3a23d",
+"name": "Disintegrate",
+"set": "slz",
+"cn": "56",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/a/6/a616981e-57d1-40ca-ba51-6b1732c3a23d.png?1787745813"
+},
+{
+"id": "e231557f-00cd-4765-85cc-ea7fd41402f2",
+"name": "Gut Shot",
+"set": "slz",
+"cn": "59",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/e/2/e231557f-00cd-4765-85cc-ea7fd41402f2.png?1787674539"
+},
+{
+"id": "ee2d434d-5d9b-4475-b421-6d004c988997",
+"name": "Ape",
+"set": "t2xm",
+"cn": "12",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/e/e/ee2d434d-5d9b-4475-b421-6d004c988997.png?1783930231"
+},
+{
+"id": "5cc8bafb-ee70-4728-a712-0d6d244c39b6",
+"name": "Shadow of the Enemy",
+"set": "ltr",
+"cn": "735",
+"role": "full",
+"png": "https://cards.scryfall.io/png/front/5/c/5cc8bafb-ee70-4728-a712-0d6d244c39b6.png?1783914006"
+},
+{
+"id": "a6d2d79b-bef8-440f-a262-34349cf9fe5c",
+"name": "Skyshroud Claim",
+"set": "sld",
+"cn": "2279",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/a/6/a6d2d79b-bef8-440f-a262-34349cf9fe5c.png?1783904262"
+},
+{
+"id": "3942f813-6241-49f5-8df3-e60e2e332410",
+"name": "Krang, Master Mind",
+"set": "tmt",
+"cn": "230",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/3/9/3942f813-6241-49f5-8df3-e60e2e332410.png?1783904048"
+},
+{
+"id": "eee11606-5902-41d3-aec6-d6a3da01091b",
+"name": "Elsha, Threefold Master",
+"set": "tdc",
+"cn": "2",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/e/e/eee11606-5902-41d3-aec6-d6a3da01091b.png?1783907192"
+},
+{
+"id": "4644693e-ae7e-49ad-89be-ffe3dc8f2b6e",
+"name": "Worship",
+"set": "ltc",
+"cn": "522",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/4/6/4644693e-ae7e-49ad-89be-ffe3dc8f2b6e.png?1783914186"
+},
+{
+"id": "0ffe59ce-b4f3-44ff-9972-44c0549cb9eb",
+"name": "Kiora, Behemoth Beckoner",
+"set": "sld",
+"cn": "1700",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/0/f/0ffe59ce-b4f3-44ff-9972-44c0549cb9eb.png?1783910868"
+},
+{
+"id": "05e5dbfd-84cf-4fe1-850f-3d2965ed3120",
+"name": "Tezzeret's Gambit",
+"set": "sta",
+"cn": "21",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/0/5/05e5dbfd-84cf-4fe1-850f-3d2965ed3120.png?1783927437"
+},
+{
+"id": "d0269de7-f273-44ac-806b-a36a5cfc6812",
+"name": "Deafening Silence",
+"set": "spg",
+"cn": "120",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/d/0/d0269de7-f273-44ac-806b-a36a5cfc6812.png?1783905795"
+},
+{
+"id": "e2449983-c54c-49d8-8289-c591e465527e",
+"name": "Seize the Day",
+"set": "mar",
+"cn": "73",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/e/2/e2449983-c54c-49d8-8289-c591e465527e.png?1783903314"
+},
+{
+"id": "8778b33c-efab-4b65-b6e3-f0e3d1d8f937",
+"name": "Senator Peacock",
+"set": "clu",
+"cn": "2",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/8/7/8778b33c-efab-4b65-b6e3-f0e3d1d8f937.png?1783912585"
+},
+{
+"id": "0b9ef17a-02a4-44c6-b0b3-9eccf7f324fd",
+"name": "Azog, Moria's Ruin",
+"set": "hob",
+"cn": "222",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/0/b/0b9ef17a-02a4-44c6-b0b3-9eccf7f324fd.png?1784760187"
+},
+{
+"id": "19cb3e43-1bfe-46a1-bcbb-be653c2f327c",
+"name": "Starfield of Nyx",
+"set": "sld",
+"cn": "2822",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/1/9/19cb3e43-1bfe-46a1-bcbb-be653c2f327c.png?1788258358"
+},
+{
+"id": "936335d7-1c4a-4fcd-80ff-cd4d4fcab8c4",
+"name": "Urza's Power Plant",
+"set": "2xm",
+"cn": "371",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/9/3/936335d7-1c4a-4fcd-80ff-cd4d4fcab8c4.png?1783930065"
+},
+{
+"id": "c3a62fec-80eb-4945-80e9-37610e636bfa",
+"name": "Beseech the Queen",
+"set": "sld",
+"cn": "2484",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/c/3/c3a62fec-80eb-4945-80e9-37610e636bfa.png?1783904247"
+},
+{
+"id": "9f824b34-f783-48b3-b5d5-579935101148",
+"name": "Sculpting Steel",
+"set": "sld",
+"cn": "864",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/9/f/9f824b34-f783-48b3-b5d5-579935101148.png?1783909146"
+},
+{
+"id": "650221f7-d935-498b-a9a1-ec23c89fc5f8",
+"name": "Spellstutter Sprite",
+"set": "sld",
+"cn": "117",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/6/5/650221f7-d935-498b-a9a1-ec23c89fc5f8.png?1783931368"
+},
+{
+"id": "50f0c34d-2106-446e-96fe-a50d124fff5a",
+"name": "Seat of the Synod",
+"set": "sld",
+"cn": "2884",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/5/0/50f0c34d-2106-446e-96fe-a50d124fff5a.png?1790772775"
+},
+{
+"id": "c54c9dfe-685a-4400-aa7c-0a944c33577b",
+"name": "Collective Voyage",
+"set": "sld",
+"cn": "1009",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/c/5/c54c9dfe-685a-4400-aa7c-0a944c33577b.png?1783922911"
+},
+{
+"id": "637216e9-ff5f-4dd5-ac08-a26a334431fb",
+"name": "Immerwolf",
+"set": "sld",
+"cn": "809",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/6/3/637216e9-ff5f-4dd5-ac08-a26a334431fb.png?1783911047"
+},
+{
+"id": "050e8f17-7b51-40a4-b76c-2f3b1eb4b389",
+"name": "Zur the Enchanter",
+"set": "pcel",
+"cn": "8",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/0/5/050e8f17-7b51-40a4-b76c-2f3b1eb4b389.png?1783921562"
+},
+{
+"id": "ca525a33-af35-4b81-80c6-08fa81dd10ab",
+"name": "Luminous Broodmoth",
+"set": "blc",
+"cn": "74",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/c/a/ca525a33-af35-4b81-80c6-08fa81dd10ab.png?1783910714"
+},
+{
+"id": "f3653b53-1f68-4443-813f-58930f3c2715",
+"name": "The Scorpion God",
+"set": "mp2",
+"cn": "54",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/f/3/f3653b53-1f68-4443-813f-58930f3c2715.png?1783936419"
+},
+{
+"id": "b9d53794-3bde-4957-a48e-585c545296b5",
+"name": "Fracture",
+"set": "sld",
+"cn": "2753",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/b/9/b9d53794-3bde-4957-a48e-585c545296b5.png?1795007544"
+},
+{
+"id": "16fabbbf-e35b-468c-9aea-09aa6a388dee",
+"name": "Hop to It",
+"set": "soa",
+"cn": "6",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/1/6/16fabbbf-e35b-468c-9aea-09aa6a388dee.png?1783903934"
+},
+{
+"id": "488398b3-8b85-4017-87db-f7b683eef3d6",
+"name": "Oaken Power Suit",
+"set": "ust",
+"cn": "196",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/4/8/488398b3-8b85-4017-87db-f7b683eef3d6.png?1783935367"
+},
+{
+"id": "e4978ecd-3c2e-49e2-98e0-0172887e4319",
+"name": "Vindicate",
+"set": "mh2",
+"cn": "322",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/e/4/e4978ecd-3c2e-49e2-98e0-0172887e4319.png?1783926766"
+},
+{
+"id": "099ead92-1d35-495c-8ee8-14d73e9f1437",
+"name": "Oildeep Gearhulk",
+"set": "dft",
+"cn": "351",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/0/9/099ead92-1d35-495c-8ee8-14d73e9f1437.png?1783907811"
+},
+{
+"id": "b0ffd424-5942-4a46-8809-2f02ddfaba80",
+"name": "Peer into the Abyss",
+"set": "sld",
+"cn": "2002",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/b/0/b0ffd424-5942-4a46-8809-2f02ddfaba80.png?1783905569"
+},
+{
+"id": "3d268b09-acc7-474d-86be-537d6449755c",
+"name": "Retreat to Coralhelm",
+"set": "sld",
+"cn": "407",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/3/d/3d268b09-acc7-474d-86be-537d6449755c.png?1783922249"
+},
+{
+"id": "b16da038-5e35-4cd7-a157-624d4ed6bde3",
+"name": "Captain Kathryn Janeway",
+"set": "trk",
+"cn": "340",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/b/1/b16da038-5e35-4cd7-a157-624d4ed6bde3.png?1784078007"
+},
+{
+"id": "dd28c05c-9473-4df8-9bb3-70593f2c5a50",
+"name": "Carpet of Flowers",
+"set": "fca",
+"cn": "44",
+"role": "borderless",
+"png": "https://cards.scryfall.io/png/front/d/d/dd28c05c-9473-4df8-9bb3-70593f2c5a50.png?1783906382"
+}
+]
