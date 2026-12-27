@@ -8,9 +8,8 @@
  *                the old ~107 paginated PostgREST requests (~35 MB JSON)
  *   warm start   chunks load from IndexedDB as single ArrayBuffer blobs
  *                instead of 106k object records
- *   native       chunks are bundled in the APK (Capacitor serves public/),
- *                so first run is offline; newer chunks are fetched from
- *                deckloom.app when the manifest advertises them
+ *   native       the WebView uses the same manifest and cache as the web
+ *                app. The APK does not include scanner fingerprints.
  *   matching     the hash-match worker receives the raw buffers (memcpy
  *                clone, no object-graph serialization) and owns the LSH
  *                band index; the main thread keeps a lightweight fallback
@@ -85,11 +84,9 @@ class DatabaseService {
       return this
     }
     if (this._initialized) {
-      // Re-init when in-memory data is significantly incomplete (an earlier
-      // load lost chunks to network errors) — unless a load is still running.
-      const total = this._status.totalCount
-      const incomplete = total > 0 && this._store.count < Math.floor(total * 0.98)
-      if (!incomplete || this._packLoading) {
+      // Even a small missing update can hide an entire set and prevents
+      // exact collector lookup. Retry on reopen once the last load settles.
+      if (this._fullyLoaded || this._packLoading) {
         this._emitSnapshot()
         return this
       }

@@ -5,7 +5,7 @@ import model from './verifierModel.js'
 // Modern "R 0292 / DSK • EN" and earlier "087/280 U / M19 • EN".
 // Require a language marker. Never guess a similar set or substitute digits:
 // a single misread digit can give a perfectly valid but different printing.
-const SET = /(?:^|[^A-Z0-9])([A-Z0-9]{3,4})[ •·.\-:*]*(?:EN|DE|FR|IT|JA|ES|PT|RU|KO|ZHS|ZHT|CS|CT)(?![A-Z0-9])/g
+const SET = /(?:^|[^A-Z0-9])([A-Z0-9]{3,4})[ •·+«».\-:*]*(?:EN|DE|FR|IT|JA|ES|PT|RU|KO|ZHS|ZHT|CS|CT)(?![A-Z0-9])/g
 const NUMBER = /(?:^|[^A-Z0-9])(?:[CURMSPLTB] *)?(\d{3,5}[A-Z]?)(?: *\/ *\d{2,4})?(?![A-Z0-9])/g
 const normalize = number => number.toLowerCase().replace(/^0+(?=\d)/, '')
 

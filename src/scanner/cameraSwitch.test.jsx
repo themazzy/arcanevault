@@ -56,6 +56,7 @@ afterEach(async () => {
   Capacitor.getPlatform.mockReturnValue('android')
   Capacitor.isPluginAvailable.mockReturnValue(true)
   isCurrentUserAdmin.mockResolvedValue(true)
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
   vi.clearAllMocks()
 })
@@ -103,14 +104,38 @@ it('uses the Android reader for the trial and real reads even when its plugin he
   expect(Capacitor.nativePromise).toHaveBeenCalledTimes(2)
 })
 
-it('recovers from a missing reader and retries without restarting the camera', async () => {
+it('stays in Dual AI when Android is missing the plugin and releases the local worker on switch', async () => {
+  Capacitor.isPluginAvailable.mockReturnValue(false)
+  Capacitor.nativePromise.mockRejectedValueOnce(new Error('unable to find plugin : DeckloomCollector'))
+  const terminate = vi.fn()
+  vi.stubGlobal('Worker', class {
+    terminate = terminate
+    postMessage(gray) {
+      expect(gray).toHaveLength(480 * 192)
+      queueMicrotask(() => this.onmessage({ data: { text: '' } }))
+    }
+  })
+  render(<CardScanner />)
+  fireEvent.click(screen.getByLabelText('Scanner settings'))
+  const dual = await screen.findByLabelText('Dual AI')
+  fireEvent.click(dual)
+  await screen.findByText('Local reader ready')
+  expect(dual.checked).toBe(true)
+  expect(localStorage.getItem('scanner-mode:tester')).toBe('dual')
+  expect(getScanLog().some(e => e.line.includes('local test=ready'))).toBe(true)
+  fireEvent.click(screen.getByLabelText('Learned'))
+  expect(terminate).toHaveBeenCalledOnce()
+  expect(CameraPreview.start).toHaveBeenCalledOnce()
+})
+
+it('recovers when both readers fail and retries without restarting the camera', async () => {
   Capacitor.isPluginAvailable.mockReturnValue(false)
   Capacitor.nativePromise.mockRejectedValueOnce(new Error('unable to find plugin : DeckloomCollector'))
   render(<CardScanner />)
   fireEvent.click(screen.getByLabelText('Scanner settings'))
   const dual = await screen.findByLabelText('Dual AI')
   fireEvent.click(dual)
-  await screen.findByText(/could not find the collector reader/)
+  await screen.findByText(/local reader could not load/)
   expect(screen.getByLabelText('Original').checked).toBe(true)
   expect(getScanLog().some(e => e.line.includes('test=missing'))).toBe(true)
   expect(localStorage.getItem('scanner-mode:tester')).toBe('original')

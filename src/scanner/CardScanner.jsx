@@ -35,7 +35,7 @@ import { CameraPreview } from '@capacitor-community/camera-preview'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { databaseService } from './DatabaseService'
 import { visionClient } from './visionClient'
-import { canCheckReader, checkCollectorReader, readCollector } from './collectorReader'
+import { canCheckReader, checkCollectorReader, createLocalReader, readCollector } from './collectorReader'
 import { decideDual, parseCollector, titleMatches } from './collectorMatch'
 import { fuseFrameHashes } from './hashFusion'
 import { activeMode, scannerModes, quickProbe, sameArtwork, chooseCapture } from './scannerModes'
@@ -630,7 +630,8 @@ export default function CardScanner({ onMatch, onClose }) {
   const [selection, setSelection] = useState(null)
   const [readerStatus, setReaderStatus] = useState(null)
   const canCheck = isAdmin && canCheckReader()
-  const readerFailed = readerStatus !== null && readerStatus !== 'ready'
+  const readerReady = readerStatus === 'ready' || readerStatus === 'local'
+  const readerFailed = readerStatus === 'error' || readerStatus === 'timeout'
   const mode = activeMode(user?.id, adminId, selection, canCheck)
   const dual = mode === 'dual'
   const experimental = mode !== 'original'
@@ -660,25 +661,45 @@ export default function CardScanner({ onMatch, onClose }) {
     return () => { cancelled = true }
   }, [user?.id])
 
-  // Check only on an admin's first use of Dual AI. A failed trial restores
-  // Original, and tapping Dual AI again retries without restarting the camera.
-  const readerTrial = useRef(null)
+  // The installed APK and the live web bundle can have different capabilities.
+  // Keep the worker bound to this Dual session, including during cold startup.
+  const localReader = useRef(null)
   useEffect(() => {
-    if (!dual || readerStatus !== null) return undefined
+    if (!dual) return undefined
     let cancelled = false
-    readerTrial.current ??= checkCollectorReader().finally(() => { readerTrial.current = null })
-    readerTrial.current.then(({ status, log }) => {
+    setReaderStatus(null)
+    import('@capacitor/app').then(({ App }) => App.getInfo()).then(({ build }) => {
+      if (!cancelled) pushScanLog('[reader] APK ' + (build === '1' ? 'unversioned' : build))
+    }).catch(() => { /* An older app may not expose build metadata. */ })
+    checkCollectorReader().then(async ({ status, log }) => {
       if (cancelled) return
       pushScanLog(log)
-      setReaderStatus(status)
-      if (status !== 'ready') {
-        setSelection({ owner: adminId, mode: 'original' })
-        try { localStorage.setItem('scanner-mode:' + adminId, 'original') } catch { /* session only */ }
-        toast.error('Dual AI could not start the reader. Original is active.')
+      if (status === 'ready') {
+        setReaderStatus('ready')
+        return
       }
+      setReaderStatus('loading')
+      const reader = createLocalReader()
+      localReader.current = reader
+      const trial = await reader.readGray(new Uint8Array(480 * 192).fill(255), 30000)
+      if (cancelled) return
+      const ready = trial.status === 'empty' || trial.status === 'read'
+      pushScanLog(`[reader] local test=${ready ? 'ready' : trial.status} ${trial.ms}ms`)
+      if (ready) {
+        setReaderStatus('local')
+        return
+      }
+      setReaderStatus(trial.status === 'timeout' ? 'timeout' : 'error')
+      setSelection({ owner: adminId, mode: 'original' })
+      try { localStorage.setItem('scanner-mode:' + adminId, 'original') } catch { /* session only */ }
+      toast.error('Dual AI could not load either reader. Original is active.')
     })
-    return () => { cancelled = true }
-  }, [dual, readerStatus, adminId, toast])
+    return () => {
+      cancelled = true
+      localReader.current?.close()
+      localReader.current = null
+    }
+  }, [dual, adminId, toast])
 
   // Subscribe only while the panel can actually show the log — a scan pushes a
   // line on every attempt and re-rendering the scanner for each one during
@@ -756,7 +777,7 @@ export default function CardScanner({ onMatch, onClose }) {
   const [cameraStarted, setCameraStarted] = useState(false)
   const selectScanner = next => {
     if (!isAdmin || scanningRef.current || next === mode || (next === 'dual' && !canCheck)) return
-    if (readerFailed) setReaderStatus(null)
+    setReaderStatus(null)
     setSelection({ owner: user.id, mode: next })
     try { localStorage.setItem('scanner-mode:' + user.id, next) } catch { /* optional */ }
     duplicateHoldUntilRef.current = 0
@@ -766,7 +787,7 @@ export default function CardScanner({ onMatch, onClose }) {
 
   useEffect(() => {
     if (!isAdmin) return
-    pushScanLog('[engine] ' + engine + ' · v3' + (canCheck ? '' : ' reader unavailable'))
+    pushScanLog('[engine] ' + engine + ' · v4' + (canCheck ? '' : ' reader unavailable'))
     probeStatsRef.current = {
       count: 0, capMs: 0, detMs: 0, quads: 0, fulls: 0, maxStable: 0,
       maxDcx: 0, maxDarea: 0, lastEmit: performance.now(),
@@ -869,7 +890,7 @@ export default function CardScanner({ onMatch, onClose }) {
   const [setPickerLoading, setSetPickerLoading] = useState(false)
   const [setPickerSearch, setSetPickerSearch] = useState('')
 
-  const isReady = dbReady && cameraStarted && (!dual || readerStatus === 'ready')
+  const isReady = dbReady && cameraStarted && (!dual || readerReady)
   const availableFlashModes = flashModes.includes('torch')
     ? flashModes.filter(m => m === 'off' || m === 'torch')
     : flashModes
@@ -1776,6 +1797,8 @@ export default function CardScanner({ onMatch, onClose }) {
       }
     }
 
+    const reader = localReader.current
+    const readStrip = gray => reader ? reader.readGray(gray) : readCollector(gray)
     let collectorTask = null, titleCrop = null
     let cardLoaded = false
     if (corners) {
@@ -1783,9 +1806,9 @@ export default function CardScanner({ onMatch, onClose }) {
       const { ok, strip, title } = await visionClient.loadWarped(getFullImageData(), corners, dual, !!previousRead)
       titleCrop = title
       timing.warp += performance.now() - tw
-      // Run native text recognition concurrently with the match worker. No
+      // Run text recognition concurrently with the match worker. No
       // photo or text is kept between attempts or put into the scan log.
-      if (strip) collectorTask = readCollector(strip)
+      if (strip) collectorTask = readStrip(strip)
       if (ok) { cardLoaded = true; await runLadder('corners') }
     }
     // Never verify text with an unrelated reticle crop.
@@ -1808,13 +1831,13 @@ export default function CardScanner({ onMatch, onClose }) {
       const status = !key ? (ocr?.status === 'read' ? 'unparsed' : ocr?.status ?? 'no-strip') :
         !databaseService.isFullyLoaded ? 'pack-loading' :
         !found ? 'unknown' : key.set + '/' + key.number + ' visual=' + found.score.toFixed(3)
-      timing.ocr = status + '@' + (ocr?.ms ?? 0) + 'ms'
+      timing.ocr = (reader ? 'local ' : 'native ') + status + '@' + (ocr?.ms ?? 0) + 'ms'
       if (found) {
         reading = { ...found, frameId }
         if (titleCrop && previousRead?.card.id === found.card.id && previousRead.frameId !== frameId &&
             !(best?.id === found.card.id && isDecisiveCandidate(best, bestGap)) &&
             (previousRead.score < .90 || found.score < .90) && !previousRead.titleConfirmed) {
-          const title = await readCollector(titleCrop)
+          const title = await readStrip(titleCrop)
           reading.titleConfirmed = titleMatches(title.text, found.card)
           timing.ocr += ' title=' + (reading.titleConfirmed ? 'yes' : 'no') + '@' + title.ms + 'ms'
         }
@@ -3263,11 +3286,16 @@ export default function CardScanner({ onMatch, onClose }) {
                 </label>
               ))}
               {scanning && <span role="status">Finishing the current scan…</span>}
-              {!canCheck && <span role="status">Dual AI needs the Android app with the collector reader.</span>}
-              {dual && <span role="status">{readerStatus === 'ready' ? 'Collector reader ready' : 'Checking the collector reader…'}</span>}
+              {!canCheck && <span role="status">Dual AI needs the Android app.</span>}
+              {dual && <span role="status">
+                {readerStatus === 'local' ? 'Local reader ready' :
+                  readerStatus === 'ready' ? 'Collector reader ready' :
+                  readerStatus === 'loading' ? 'Loading the local reader (about 6 MB the first time)…' :
+                  'Checking the collector reader…'}
+              </span>}
               {readerFailed && <span role="alert">
-                {readerStatus === 'missing' ? 'Android could not find the collector reader.' : `Collector reader check failed (${readerStatus}).`}
-                {' '}Original is active. Tap Dual AI to retry.
+                The local reader could not load ({readerStatus}). Original is active.
+                {' '}Check your connection and tap Dual AI to retry.
               </span>}
               <span className={styles.settingsRowDesc}>
                 {dual ? 'Artwork + on-device set and collector number reader' : mode === 'original' ? 'Current scanner' : mode === 'hybrid' ? 'Independent edges + contours' : 'Trained border detector + contours'}

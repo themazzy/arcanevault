@@ -11,7 +11,7 @@ function directBridge() {
 }
 
 export function canCheckReader() {
-  return directBridge() || Capacitor.isPluginAvailable?.(name) === true
+  return Capacitor.getPlatform?.() === 'android' || Capacitor.isPluginAvailable?.(name) === true
 }
 
 const native = {
@@ -54,4 +54,43 @@ export async function readCollector(gray, reader = native, timeoutMs = 700) {
   } finally {
     clearTimeout(timer)
   }
+}
+
+// One reader per scanner session. Bound both startup and inference. A timed-out
+// request must never satisfy a subsequent frame, even when the worker is slow.
+export function createLocalReader() {
+  let worker, pending
+  function finish(result) {
+    clearTimeout(pending?.timer)
+    pending?.resolve(result)
+    pending = null
+  }
+  function close(status = 'closed') {
+    worker?.terminate()
+    worker = null
+    finish({ status })
+  }
+  function readGray(gray, timeoutMs = 1000) {
+    if (pending) return Promise.resolve({ status: 'busy', ms: 0 })
+    const start = performance.now()
+    return new Promise(resolve => {
+      pending = { resolve, timer: setTimeout(() => close('timeout'), timeoutMs) }
+      try {
+        if (!worker) {
+          const current = new Worker(new URL('./collectorWorker.js', import.meta.url))
+          worker = current
+          current.onerror = () => { if (worker === current) close('error') }
+          current.onmessage = ({ data }) => {
+            if (worker !== current) return
+            if (typeof data?.text !== 'string') close('error')
+            else finish({ status: data.text ? 'read' : 'empty', text: data.text })
+          }
+        }
+        worker.postMessage(gray)
+      } catch {
+        close('error')
+      }
+    }).then(result => ({ ...result, ms: Math.round(performance.now() - start) }))
+  }
+  return { readGray, close }
 }

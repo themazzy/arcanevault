@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { parseCollector, lookupCollector, decideDual, titleMatches } from './collectorMatch.js'
-import { readCollector } from './collectorReader.js'
+import { createLocalReader, readCollector } from './collectorReader.js'
 import { collectorStrip } from './collectorStrip.js'
 import { visionClient } from './visionClient.js'
 import { encodeHashPack, HashPackStore } from './hashPack.js'
@@ -20,6 +20,7 @@ describe('Dual AI', () => {
   })
 
   it('parses modern, fractional and suffixed collector numbers without substituting digits', () => {
+    expect(parseCollector('U 0132\nFRA + EN »% RoviNa Car')).toEqual({ set: 'fra', number: '132' })
     expect(parseCollector('R 0292\nDSK • EN')).toEqual({ set: 'dsk', number: '292' })
     expect(parseCollector('087/280 U\nM19 · DE')).toEqual({ set: 'm19', number: '87' })
     expect(parseCollector('MH3EN\nU 0010a')).toEqual({ set: 'mh3', number: '10a' })
@@ -100,6 +101,30 @@ describe('Dual AI', () => {
     expect(strip[80]).toBe(255)
     expect(strip[64 * 480 + 80]).toBe(0)
     expect((await visionClient.loadWarped(frame, quad)).strip).toBeNull()
+  })
+
+  it('drops a timed out local result and blocks overlapping jobs', async () => {
+    const workers = []
+    vi.stubGlobal('Worker', class {
+      constructor() { workers.push(this) }
+      postMessage() {}
+      terminate = vi.fn()
+    })
+    const reader = createLocalReader()
+    const gray = new Uint8Array(480 * 192)
+    try {
+      const first = reader.readGray(gray, 5)
+      expect((await reader.readGray(gray)).status).toBe('busy')
+      expect((await first).status).toBe('timeout')
+      expect(workers[0].terminate).toHaveBeenCalledOnce()
+      const second = reader.readGray(gray)
+      workers[0].onmessage({ data: { text: 'stale' } })
+      workers[1].onmessage({ data: { text: 'U 0132 FRA EN' } })
+      expect((await second).text).toBe('U 0132 FRA EN')
+    } finally {
+      reader.close()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('bounds native OCR latency and never turns a late result into another scan', async () => {

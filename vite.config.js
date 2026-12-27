@@ -69,13 +69,12 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
         // Big/rarely-used statics are runtime-cached instead of precached.
         // scanner/hashpack (~11 MB of binary chunks) is cached in IndexedDB by
-        // the scanner itself; ocr/** (~6 MB tesseract worker/core/traineddata)
-        // is runtime-cached below on first OCR use.
+        // the scanner itself. The OCR engine and model are cached on first use.
         // android-chrome-512x512.png (63 KB) is read only by the browser's
         // install prompt and by link crawlers (og:image), never by the app, so
         // a first visit has no reason to download it in the background.
         globIgnores: [
-          'rules/**', 'set-icons/**', 'scanner/**', '**/*.map', 'android-chrome-512x512.png',
+          'rules/**', 'set-icons/**', 'scanner/**', '**/*.map', '**/tesseract-core-*.js', 'android-chrome-512x512.png',
           // Keep the generated SEO pages on the server. Controlled navigations
           // already use index.html below and RouteHeadSync sets each page's metadata.
           ...PUBLIC_PAGES.filter(page => page.path !== '/').map(page => htmlFileFor(page.path)),
@@ -93,6 +92,16 @@ export default defineConfig({
         // regardless, so there was nothing to render offline anyway.
         navigateFallbackDenylist: [/^\/api\//, /^\/d\//],
         runtimeCaching: [
+          {
+            // Download the local OCR engine only if the Android reader fails.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/assets\/(tesseract-core-|eng\.traineddata-)/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'scanner-ocr',
+              expiration: { maxEntries: 4 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
           {
             urlPattern: ({ url }) => url.hostname === 'cards.scryfall.io' || url.hostname === 'c1.scryfall.com',
             handler: 'CacheFirst',
