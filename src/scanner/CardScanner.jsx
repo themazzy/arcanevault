@@ -1904,7 +1904,7 @@ export default function CardScanner({ onMatch, onClose }) {
       if (!image) return { status: 'notfound', stage: 'expired', timing }
       if (cameraX) timing.capture += performance.now() - tw
       const warpStart = performance.now()
-      // CameraX on APK 899+ also hands over the collector strip cut from the
+      // CameraX on APK 900+ also hands over the collector strip cut from the
       // full analysis frame, resampled once instead of after the 640x896
       // crop and its JPEG. Prefer it; the crop's strip stays the fallback.
       const nativeStrip = cameraX && dual ? normalizeStrip(image.nativeStrip) : null

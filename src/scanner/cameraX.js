@@ -96,7 +96,7 @@ export function createCameraX(invoke = call, decode = decodeCard) {
               const crop = await invoke('card', { id })
               if (closed || crop.id !== id) return null
               const image = await decode(crop.value)
-              // APK 899+: the collector strip cut from the full analysis frame.
+              // APK 900+: the collector strip cut from the full analysis frame.
               if (typeof crop.strip === 'string') image.nativeStrip = Uint8Array.from(atob(crop.strip), c => c.charCodeAt(0))
               image.nativeTiming = `card encode=${crop.encode ?? '?'}ms age=${crop.age ?? '?'}ms`
               return image
