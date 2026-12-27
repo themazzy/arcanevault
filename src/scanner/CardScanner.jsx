@@ -1,7 +1,8 @@
 /**
  * CardScanner — full-screen MTG card scanner
  *
- * Native: @capacitor-community/camera-preview renders behind the transparent WebView
+ * Native: snapshot preview or admin CameraX behind the transparent WebView.
+ * CameraX supplies a tracked quad and a lazy, already rectified card crop.
  * Web:    getUserMedia() feeds a <video> element
  *
  * Scanned cards accumulate in a pending basket. User can adjust foil,
@@ -13,7 +14,7 @@
  *                        transferred to the vision worker and neutered)
  *   smallImageData     — half-res (GPU-downscaled via drawImage), for detection
  *
- * All vision work (corner detection, warp, art crops, hashing) runs in
+ * For snapshot/video, vision work (corner detection, warp, art crops, hashing) runs in
  * visionWorker via visionClient; matching runs in hashMatchWorker via
  * databaseService. The main thread only captures frames and orchestrates.
  * visionClient.detect() returns coords in small-image space — scale by
@@ -31,6 +32,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { CheckIcon, CloseIcon } from '../icons'
 import CardPreview from '../components/CardPreview'
 import { Capacitor } from '@capacitor/core'
+import { createCameraX, cropCorners, supportsCameraX, setCameraXTorch, queueCamera } from './cameraX'
 import { CameraPreview } from '@capacitor-community/camera-preview'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { databaseService } from './DatabaseService'
@@ -613,7 +615,7 @@ export default function CardScanner({ onMatch, onClose }) {
   const { user } = useAuth()
   const { price_source, new_decks_public } = useSettings()
   const toast = useToast()
-  // Keep the same native preview, focus and flash across every detector.
+  // Keep all snapshot engines on the same native preview.
   // Choosing getUserMedia from a saved mode changed Android's low-light
   // image processing on the next launch, even with the same rear camera.
   const isNative = Capacitor.isNativePlatform()
@@ -633,11 +635,17 @@ export default function CardScanner({ onMatch, onClose }) {
   const canCheck = isAdmin && canCheckReader()
   const readerReady = readerStatus === 'ready' || readerStatus === 'local'
   const readerFailed = readerStatus === 'error' || readerStatus === 'timeout'
-  const mode = activeMode(user?.id, adminId, selection, canCheck)
-  const dual = mode === 'dual'
+  const [hasCameraX, setHasCameraX] = useState(false)
+  const [waitingForCameraX, setWaitingForCameraX] = useState(() => {
+    try { return isNative && !!user?.id && localStorage.getItem('scanner-mode:' + user.id) === 'camerax' }
+    catch { return false }
+  })
+  const liveCamera = useRef(null)
+  const mode = activeMode(user?.id, adminId, selection, canCheck, hasCameraX)
+  const cameraX = mode === 'camerax'
+  const dual = mode === 'dual' || cameraX
   const experimental = mode !== 'original'
-  const cameraQueue = useRef(Promise.resolve())
-  const engine = mode + (isNative ? '/snapshot' : '/video')
+  const engine = cameraX ? 'dual/camerax' : mode + (isNative ? '/snapshot' : '/video')
   // Copy: getScanLog() hands back the live ring buffer, which pushScanLog
   // mutates in place — holding that array as state means rendering whatever it
   // happens to contain, with no re-render to say so.
@@ -649,16 +657,24 @@ export default function CardScanner({ onMatch, onClose }) {
     setAdminId(null)
     setSelection(null)
     setReaderStatus(null)
-    if (!user?.id) return undefined
+    setHasCameraX(false)
+    if (!user?.id) {
+      setWaitingForCameraX(false)
+      return undefined
+    }
     isCurrentUserAdmin(user.id)
-      .then(ok => {
+      .then(async ok => {
         if (cancelled || !ok) return
+        const available = await supportsCameraX()
+        if (cancelled) return
+        setHasCameraX(available)
         setAdminId(user.id)
         try {
           setSelection({ owner: user.id, mode: localStorage.getItem('scanner-mode:' + user.id) })
         } catch { /* session-only selection */ }
       })
       .catch(() => { /* Keep Original when admin status is unavailable. */ })
+      .finally(() => { if (!cancelled) setWaitingForCameraX(false) })
     return () => { cancelled = true }
   }, [user?.id])
 
@@ -778,7 +794,8 @@ export default function CardScanner({ onMatch, onClose }) {
   const [cameraStarted, setCameraStarted] = useState(false)
   const selectScanner = next => {
     if (!isAdmin || scanningRef.current || next === mode || (next === 'dual' && !canCheck)) return
-    setReaderStatus(null)
+    if (next === 'camerax' && (!hasCameraX || !canCheck)) return
+    if (!dual || (next !== 'dual' && next !== 'camerax')) setReaderStatus(null)
     setSelection({ owner: user.id, mode: next })
     try { localStorage.setItem('scanner-mode:' + user.id, next) } catch { /* optional */ }
     duplicateHoldUntilRef.current = 0
@@ -788,7 +805,7 @@ export default function CardScanner({ onMatch, onClose }) {
 
   useEffect(() => {
     if (!isAdmin) return
-    pushScanLog('[engine] ' + engine + ' · v5' + (canCheck ? '' : ' reader unavailable'))
+    pushScanLog('[engine] ' + engine + ' · v6' + (canCheck ? '' : ' reader unavailable'))
     probeStatsRef.current = {
       count: 0, capMs: 0, detMs: 0, quads: 0, fulls: 0, maxStable: 0,
       maxDcx: 0, maxDarea: 0, lastEmit: performance.now(),
@@ -1057,25 +1074,58 @@ export default function CardScanner({ onMatch, onClose }) {
     clearTimeout(printingPickerTimerRef.current)
   }, [])
 
+  const fallbackCamera = useCallback(reason => {
+    pushScanLog('[cameraX] ' + reason + ' — restoring Original')
+    setSelection(previous => {
+      if (previous?.mode !== 'camerax') return previous
+      return { ...previous, mode: 'original' }
+    })
+    toast.error('CameraX unavailable. Restoring Original.')
+  }, [toast])
+
   // ── Camera start/stop ──────────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false
+    if (waitingForCameraX) return undefined
     let nativeStarted = false
+    let live = null
     let localStream = null
-    // Engine selection is deliberately independent of camera ownership.
+    // The four snapshot engines share one owner. Only CameraX swaps cameras.
     setCameraStarted(false)
     setFlashModes([])
-    cameraQueue.current = cameraQueue.current.then(async () => {
+    queueCamera(async () => {
       if (cancelled) return
       try {
         setErrorMsg(null)
-        if (isNative) {
-          await CameraPreview.start({
+        if (cameraX) {
+          live = createCameraX()
+          liveCamera.current = live
+          const { torch } = await live.start()
+          if (cancelled || !mountedRef.current) return
+          setFlashModes(torch ? ['off', 'torch'] : [])
+          setFlashMode('off')
+          setCameraStarted(true)
+          pushScanLog('[cameraX] analysis ready')
+        } else if (isNative) {
+          const openPreview = () => CameraPreview.start({
             position: 'rear', toBack: true,
             width: window.screen.width, height: window.screen.height,
             disableAudio: true, enableHighResolution: true,
             enableZoom: true, tapFocus: true,
           })
+          for (let attempt = 0; ; attempt++) {
+            try {
+              await openPreview()
+              break
+            } catch (e) {
+              if (e.code !== 'CAMERA_BUSY') throw e
+              await CameraPreview.stop().catch(() => {})
+              if (cancelled || attempt >= 1) throw e
+              pushScanLog('[camera] rear camera busy, retrying')
+              await sleep(350)
+              if (cancelled) return
+            }
+          }
           nativeStarted = true
           if (cancelled) return
           const startedState = await CameraPreview.isCameraStarted().catch(() => ({ value: true }))
@@ -1122,6 +1172,10 @@ export default function CardScanner({ onMatch, onClose }) {
         }
       } catch (e) {
         if (!mountedRef.current || cancelled) return
+        if (cameraX) {
+          fallbackCamera(e.message)
+          return
+        }
         setErrorMsg('Camera: ' + e.message)
         setCameraStarted(false)
       }
@@ -1129,7 +1183,11 @@ export default function CardScanner({ onMatch, onClose }) {
     return () => {
       cancelled = true
       if (isNative) {
-        cameraQueue.current = cameraQueue.current.then(async () => {
+        queueCamera(async () => {
+          if (live) {
+            liveCamera.current = null
+            await live.stop().catch(() => pushScanLog('[cameraX] stop failed'))
+          }
           if (nativeStarted) await CameraPreview.stop().catch(() => {})
         })
         return
@@ -1148,17 +1206,21 @@ export default function CardScanner({ onMatch, onClose }) {
         video.srcObject = null
       }
     }
-  }, [isNative])
+  }, [isNative, cameraX, waitingForCameraX, fallbackCamera])
 
   useEffect(() => {
     if (!cameraStarted) return
+    if (cameraX) {
+      if (flashModes.includes(flashMode)) setCameraXTorch(flashMode === 'torch').catch(() => {})
+      return
+    }
     if (isNative) {
       if (flashModes.includes(flashMode)) CameraPreview.setFlashMode({ flashMode }).catch(() => {})
       return
     }
     const track = videoRef.current?.srcObject?.getVideoTracks?.()?.[0]
     if (track) track.applyConstraints({ advanced: [{ torch: flashMode === 'torch' || flashMode === 'on' }] }).catch(() => {})
-  }, [cameraStarted, flashMode, flashModes, isNative])
+  }, [cameraStarted, flashMode, flashModes, isNative, cameraX])
 
   // Fetch icons for set codes we don't have yet. Skips codes already in
   // flight, and codes Scryfall has already answered without an icon — only a
@@ -1591,6 +1653,7 @@ export default function CardScanner({ onMatch, onClose }) {
   }, [])
 
   const captureFrame = useCallback(async ({ quality = NATIVE_CAPTURE_QUALITY, warmProbe = false } = {}) => {
+    if (cameraX) return liveCamera.current?.next()
     if (isNative) {
       if (!warmProbe) await sleep(NATIVE_CAPTURE_SETTLE_MS)
       const { value } = await CameraPreview.captureSample({ quality })
@@ -1643,7 +1706,7 @@ export default function CardScanner({ onMatch, onClose }) {
       const getFullImageData = () => ctx2d.getImageData(0, 0, w, h)
       return { getFullImageData, w, h, smallImageData, sw, sh, frameId }
     }
-  }, [isNative, experimental, nextCanvas])
+  }, [isNative, experimental, nextCanvas, cameraX])
 
   const scanSingleFrame = useCallback(async ({ cornersOnly = false, allowedSets = null, prefetched = null, broadBudget = null, contourRetry = false, previousRead = null } = {}) => {
     // The auto-scan probe hands over its frame + detected corners so the
@@ -1669,7 +1732,10 @@ export default function CardScanner({ onMatch, onClose }) {
       // Corner detection runs in the vision worker on the pre-downscaled
       // (sw×sh) frame. Scale corners back to full-res coords for the warp.
       t0 = performance.now()
-      if (experimental && !contourRetry) {
+      if (cameraX) {
+        cornersSmall = frame.detection.corners
+        timing.method = frame.detection.method
+      } else if (experimental && !contourRetry) {
         const detection = await visionClient.inspect(frame.smallImageData, { mode })
         cornersSmall = detection.corners
         timing.method = detection.method + (detection.corners ? ` q=${detection.quality} clipped=${detection.clipped}% ${w}x${h}` : '')
@@ -1804,9 +1870,13 @@ export default function CardScanner({ onMatch, onClose }) {
     let cardLoaded = false
     if (corners) {
       const tw = performance.now()
-      const { ok, strip, title } = await visionClient.loadWarped(getFullImageData(), corners, dual, !!previousRead)
+      const image = await getFullImageData()
+      if (!image) return { status: 'notfound', stage: 'expired', timing }
+      if (cameraX) timing.capture += performance.now() - tw
+      const warpStart = performance.now()
+      const { ok, strip, title } = await visionClient.loadWarped(image, cameraX ? cropCorners(image) : corners, dual, !!previousRead)
       titleCrop = title
-      timing.warp += performance.now() - tw
+      timing.warp += performance.now() - (cameraX ? warpStart : tw)
       // Run text recognition concurrently with the match worker. No
       // photo or text is kept between attempts or put into the scan log.
       if (strip) {
@@ -1820,7 +1890,7 @@ export default function CardScanner({ onMatch, onClose }) {
     // Reticle fallback: blind-crop the center of the frame. Useful for manual scan
     // when edge detection misses the card, but disabled in auto-scan (cornersOnly) to
     // prevent false positives from incidental objects in the reticle zone.
-    if (!cornersOnly && shouldExpand()) {
+    if (!cameraX && !cornersOnly && shouldExpand()) {
       const tw = performance.now()
       const loaded = await visionClient.loadReticle(getFullImageData(), window.innerWidth, window.innerHeight)
       timing.warp += performance.now() - tw
@@ -1873,7 +1943,7 @@ export default function CardScanner({ onMatch, onClose }) {
       candidateCount: bestStats.candidateCount, totalCount: bestStats.totalCount,
       variant: bestVariant, source: bestSource, cardLoaded, primaryHashes, timing,
     }
-  }, [captureFrame, experimental, mode, dual])
+  }, [captureFrame, experimental, mode, dual, cameraX])
 
 
   // `options.prefetched` comes from the auto-scan probe (frame + corners for
@@ -2096,6 +2166,7 @@ export default function CardScanner({ onMatch, onClose }) {
           `[scan] ${engine} ${elapsed}ms ${match
             ? `hit "${match.name}"${isDuplicate ? ' (dup)' : ''}`
             : `miss (${decision?.reason ?? acceptance.reason})${bestObserved ? ` rejected "${bestObserved.name}"` : ''}`}` +
+          (prefetched?.firstSeen ? ` | first probe to decision ${r(performance.now() - prefetched.firstSeen)}ms` : '') +
           ` | frames ${frameSummaries.join(' ')}` +
           (experimental ? ` | detector ${[prefetched?.detail, ...frameTimings.map(t => t.method)].filter(Boolean).join(',')}` : '') +
           ` | cap ${r(stage.capture)} det ${r(stage.detect)} warp ${r(stage.warp)} hash ${r(stage.hash)} match ${r(stage.match)}` +
@@ -2237,7 +2308,7 @@ export default function CardScanner({ onMatch, onClose }) {
 
     const loop = async () => {
       if (cancelled) return
-      let delay = experimental && !isNative ? 16 : AUTOSCAN_PROBE_INTERVAL_MS
+      let delay = cameraX || (experimental && !isNative) ? 16 : AUTOSCAN_PROBE_INTERVAL_MS
       if (scanningRef.current) pending = null
       if (!scanningRef.current) {
         try {
@@ -2261,12 +2332,12 @@ export default function CardScanner({ onMatch, onClose }) {
           // (costs ~one old-style full detection every ~270 ms while idle).
           // Full detection while we have plausibly just lost a card; back to
           // the cheap pass once the streak says the frame is simply empty.
-          const quick = experimental ? quickProbe(missStreak) : !(missStreak >= AUTOSCAN_ESCALATE_AFTER &&
+          const quick = experimental ? cameraX || quickProbe(missStreak) : !(missStreak >= AUTOSCAN_ESCALATE_AFTER &&
                           missStreak <= AUTOSCAN_ESCALATE_MAX_MISSES &&
                           missStreak % AUTOSCAN_ESCALATE_EVERY === 0)
           const detT0 = performance.now()
           if (cancelled) return
-          const detection = experimental && frame
+          const detection = cameraX ? frame?.detection : experimental && frame
             ? await visionClient.inspect(frame.smallImageData, { mode, quick, previous: tracked })
             : null
           const corners = detection ? detection.corners :
@@ -2312,7 +2383,7 @@ export default function CardScanner({ onMatch, onClose }) {
             stableCount = defer ? 0 : stable ? stableCount + 1 : 1
             probeStatsRef.current.maxStable = Math.max(probeStatsRef.current.maxStable, stableCount)
             const changed = experimental && !sameArtwork(lastThumb, detection.thumb)
-            if (changed || (!stable && mode !== 'dual')) duplicateHoldUntilRef.current = 0
+            if (changed || (!stable && !dual)) duplicateHoldUntilRef.current = 0
             lastSig = sig
             if (stableCount >= AUTOSCAN_PROBE_STABLE) {
               if (Date.now() < duplicateHoldUntilRef.current) {
@@ -2328,12 +2399,13 @@ export default function CardScanner({ onMatch, onClose }) {
                 // Compare two consecutive views of the same card. A new
                 // position or artwork invalidates the earlier capture.
                 if (!pending) firstSeen = probeT0
-                const chosen = experimental && !isNative
+                const chosen = cameraX || (experimental && !isNative)
                   ? chooseCapture(pending, candidate, stable, firstSeen)
                   : candidate
                 if (!chosen) {
                   pending = candidate
                 } else {
+                  if (cameraX) chosen.firstSeen = firstSeen
                   if (experimental) chosen.detail += ' acquisition=' + Math.round(performance.now() - firstSeen) + 'ms'
                   pending = null
                   stableCount = 0
@@ -2366,6 +2438,10 @@ export default function CardScanner({ onMatch, onClose }) {
           }
         } catch (e) {
           pending = null
+          if (cameraX && !cancelled) {
+            fallbackCamera(e.message)
+            return
+          }
           pushScanLog('[probe] ' + engine + ' error ' + e.name)
         }
 
@@ -2406,7 +2482,7 @@ export default function CardScanner({ onMatch, onClose }) {
       displayQuadRef.current = null
       setTrackLocked(false)
     }
-  }, [autoScan, autoScanPaused, isReady, addFlowOpen, basketExpanded, manualSearchOpen, settingsOpen, setPickerOpen, printingPickerFor, handleScan, captureFrame, experimental, mode, engine, isNative])
+  }, [autoScan, autoScanPaused, isReady, addFlowOpen, basketExpanded, manualSearchOpen, settingsOpen, setPickerOpen, printingPickerFor, handleScan, captureFrame, experimental, mode, engine, isNative, cameraX, dual, fallbackCamera])
 
   // ── Derived ────────────────────────────────────────────────────────────────
 
@@ -3311,13 +3387,14 @@ export default function CardScanner({ onMatch, onClose }) {
               {Object.entries(scannerModes).map(([key, label]) => (
                 <label key={key}>
                   <input type="radio" name="scanner-engine" value={key}
-                    disabled={key === 'dual' && !canCheck}
+                    disabled={(key === 'dual' && !canCheck) || (key === 'camerax' && (!canCheck || !hasCameraX))}
                     checked={mode === key} onChange={() => selectScanner(key)} />
                   {label}
                 </label>
               ))}
               {scanning && <span role="status">Finishing the current scan…</span>}
               {!canCheck && <span role="status">Dual AI needs the Android app.</span>}
+              {canCheck && !hasCameraX && <span>CameraX needs a compatible Android APK.</span>}
               {dual && <span role="status">
                 {readerStatus === 'local' ? 'Local reader ready' :
                   readerStatus === 'ready' ? 'Collector reader ready' :
@@ -3329,8 +3406,8 @@ export default function CardScanner({ onMatch, onClose }) {
                 {' '}Check your connection and tap Dual AI to retry.
               </span>}
               <span className={styles.settingsRowDesc}>
-                {dual ? 'Artwork + on-device set and collector number reader' : mode === 'original' ? 'Current scanner' : mode === 'hybrid' ? 'Independent edges + contours' : 'Trained border detector + contours'}
-                {' · '}{isNative ? 'Native camera preview' : 'Browser video'}. Switching keeps this camera and the log. Session stats reset.
+                {cameraX ? 'Live Android card detection + artwork and collector number' : dual ? 'Artwork + on-device set and collector number reader' : mode === 'original' ? 'Current scanner' : mode === 'hybrid' ? 'Independent edges + contours' : 'Trained border detector + contours'}
+                {' · '}{isNative ? 'Native camera preview' : 'Browser video'}. Switching keeps the log and resets stats. CameraX restarts the camera.
               </span>
             </fieldset>
           )}

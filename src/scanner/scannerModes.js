@@ -1,7 +1,8 @@
-export const scannerModes = { original: 'Original', hybrid: 'Hybrid', learned: 'Learned', dual: 'Dual AI' }
+export const scannerModes = { original: 'Original', hybrid: 'Hybrid', learned: 'Learned', dual: 'Dual AI', camerax: 'CameraX + Dual AI' }
 
-export function activeMode(userId, adminId, selection, canRead = false) {
+export function activeMode(userId, adminId, selection, canRead = false, cameraX = false) {
   if (!userId || userId !== adminId || selection?.owner !== userId) return 'original'
+  if (selection.mode === 'camerax' && (!canRead || !cameraX)) return 'original'
   if (selection.mode === 'dual' && !canRead) return 'original'
   return Object.hasOwn(scannerModes, selection.mode) ? selection.mode : 'original'
 }

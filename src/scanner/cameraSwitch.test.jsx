@@ -6,6 +6,7 @@ import { isCurrentUserAdmin } from '../lib/admin'
 import { CameraPreview } from '@capacitor-community/camera-preview'
 import CardScanner from './CardScanner'
 import { readCollector } from './collectorReader'
+import { visionClient } from './visionClient'
 import { clearScanLog, getScanLog } from './scanLog'
 
 vi.mock('@capacitor/core', async importOriginal => ({
@@ -48,10 +49,11 @@ afterEach(async () => {
   cleanup()
   // Native teardown waits for the pending start before stopping the camera.
   if (CameraPreview.start.mock.calls.length) {
-    await waitFor(() => expect(CameraPreview.stop).toHaveBeenCalledOnce())
+    await waitFor(() => expect(CameraPreview.stop).toHaveBeenCalledTimes(CameraPreview.start.mock.calls.length))
   }
   localStorage.clear()
   clearScanLog()
+  Capacitor.nativePromise.mockReset()
   Capacitor.isNativePlatform.mockReturnValue(true)
   Capacitor.getPlatform.mockReturnValue('android')
   Capacitor.isPluginAvailable.mockReturnValue(true)
@@ -93,7 +95,7 @@ it('uses the Android reader for the trial and real reads even when its plugin he
   fireEvent.click(dual)
   await screen.findByText('Collector reader ready')
   expect(dual.checked).toBe(true)
-  const [name, method, strip] = Capacitor.nativePromise.mock.calls[0]
+  const [name, method, strip] = Capacitor.nativePromise.mock.calls.find(([id]) => id === 'DeckloomCollector')
   expect([name, method]).toEqual(['DeckloomCollector', 'read'])
   expect(strip.gray).toHaveLength(122880)
   expect(/^\/+$/.test(strip.gray)).toBe(true)
@@ -101,12 +103,12 @@ it('uses the Android reader for the trial and real reads even when its plugin he
   Capacitor.nativePromise.mockResolvedValueOnce({ text: 'R 0292 DSK EN' })
   const result = await readCollector(new Uint8Array(480 * 192))
   expect(result.text).toBe('R 0292 DSK EN')
-  expect(Capacitor.nativePromise).toHaveBeenCalledTimes(2)
+  expect(Capacitor.nativePromise.mock.calls.filter(([id]) => id === 'DeckloomCollector')).toHaveLength(2)
 })
 
 it('stays in Dual AI when Android is missing the plugin and releases the local worker on switch', async () => {
   Capacitor.isPluginAvailable.mockReturnValue(false)
-  Capacitor.nativePromise.mockRejectedValueOnce(new Error('unable to find plugin : DeckloomCollector'))
+  Capacitor.nativePromise.mockResolvedValueOnce({ version: 0 }).mockRejectedValueOnce(new Error('unable to find plugin : DeckloomCollector'))
   const terminate = vi.fn()
   vi.stubGlobal('Worker', class {
     terminate = terminate
@@ -130,7 +132,7 @@ it('stays in Dual AI when Android is missing the plugin and releases the local w
 
 it('recovers when both readers fail and retries without restarting the camera', async () => {
   Capacitor.isPluginAvailable.mockReturnValue(false)
-  Capacitor.nativePromise.mockRejectedValueOnce(new Error('unable to find plugin : DeckloomCollector'))
+  Capacitor.nativePromise.mockResolvedValueOnce({ version: 0 }).mockRejectedValueOnce(new Error('unable to find plugin : DeckloomCollector'))
   render(<CardScanner />)
   fireEvent.click(screen.getByLabelText('Scanner settings'))
   const dual = await screen.findByLabelText('Dual AI')
@@ -169,4 +171,101 @@ it('hides the engine picker and ignores a saved Dual AI preference without admin
   expect(screen.queryByLabelText('Dual AI')).toBeNull()
   expect(screen.queryByText('Scanner engine (admin)')).toBeNull()
   expect(Capacitor.nativePromise).not.toHaveBeenCalled()
+})
+
+it('opens saved CameraX directly, keeps Dual OCR ready, and waits for release before Original', async () => {
+  localStorage.setItem('scanner-mode:tester', 'camerax')
+  let release
+  const closing = new Promise(resolve => { release = resolve })
+  Capacitor.nativePromise.mockImplementation(async (id, method) => {
+    if (id === 'DeckloomCollector') return { text: '' }
+    if (method === 'capabilities') return { version: 1 }
+    if (method === 'probe') return { id: 1, width: 256, height: 554 }
+    if (method === 'stop') return closing
+    return {}
+  })
+  render(<CardScanner />)
+  fireEvent.click(screen.getByLabelText('Scanner settings'))
+  await screen.findByText('Collector reader ready')
+  expect(screen.getByLabelText('CameraX + Dual AI').checked).toBe(true)
+  await waitFor(() => expect(getScanLog().some(e => e.line.includes('analysis ready'))).toBe(true))
+  expect(CameraPreview.start).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByLabelText('Dual AI'))
+  await waitFor(() => expect(Capacitor.nativePromise).toHaveBeenCalledWith('DeckloomCamera', 'stop', {}))
+  expect(CameraPreview.start).not.toHaveBeenCalled()
+  release()
+  await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledOnce())
+  expect(screen.getByText('Collector reader ready')).toBeTruthy()
+  fireEvent.click(screen.getByLabelText('Original'))
+  expect(CameraPreview.start).toHaveBeenCalledOnce()
+})
+
+it('restores Original if CameraX binding fails and never runs two previews', async () => {
+  Capacitor.nativePromise.mockImplementation(async (id, method) => {
+    if (id === 'DeckloomCollector') return { text: '' }
+    if (method === 'capabilities') return { version: 1 }
+    if (method === 'start') {
+      expect(CameraPreview.stop).toHaveBeenCalledOnce()
+      throw new Error('bind failed')
+    }
+    return {}
+  })
+  render(<CardScanner />)
+  fireEvent.click(screen.getByLabelText('Scanner settings'))
+  fireEvent.click(await screen.findByLabelText('CameraX + Dual AI'))
+  await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledTimes(2))
+  expect(screen.getByLabelText('Original').checked).toBe(true)
+  expect(getScanLog().some(e => e.line.includes('bind failed'))).toBe(true)
+})
+
+it('keeps old Android APKs on Original even with a persisted CameraX selection', async () => {
+  localStorage.setItem('scanner-mode:tester', 'camerax')
+  render(<CardScanner />)
+  fireEvent.click(screen.getByLabelText('Scanner settings'))
+  expect((await screen.findByLabelText('CameraX + Dual AI')).disabled).toBe(true)
+  expect(screen.getByLabelText('Original').checked).toBe(true)
+  await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledOnce())
+})
+
+it('routes the clearer CameraX crop into the existing artwork and text pipeline', async () => {
+  localStorage.setItem('arcanevault_scanner_autoscan', '1')
+  localStorage.setItem('scanner-mode:tester', 'camerax')
+  let id = 0
+  const corners = [{ x: 50, y: 170 }, { x: 200, y: 170 }, { x: 200, y: 380 }, { x: 50, y: 380 }]
+  Capacitor.nativePromise.mockImplementation(async (name, method, params) => {
+    if (name === 'DeckloomCollector') return { text: '' }
+    if (method === 'capabilities') return { version: 1 }
+    if (method === 'probe') {
+      id++
+      const hit = id === 2 || id === 3
+      return { id, width: 256, height: 554, corners: hit ? corners : null,
+        thumb: [80, 110], quality: id === 2 ? 26 : 8, support: 89, clipped: 0 }
+    }
+    if (method === 'card') return { id: params.id, value: 'QQ==' }
+    return {}
+  })
+  const image = { width: 640, height: 896 }
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ ...image, close: vi.fn() })))
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: vi.fn(), getImageData: () => image,
+  })
+  const warp = vi.spyOn(visionClient, 'loadWarped').mockResolvedValue({
+    ok: false, strip: new Uint8Array(480 * 192),
+  })
+  render(<CardScanner />)
+  await waitFor(() => expect(warp).toHaveBeenCalledOnce())
+  expect(Capacitor.nativePromise).toHaveBeenCalledWith('DeckloomCamera', 'card', { id: 2 })
+  expect(warp).toHaveBeenCalledWith(image, [
+    { x: 0, y: 0 }, { x: 640, y: 0 }, { x: 640, y: 896 }, { x: 0, y: 896 },
+  ], true, false)
+  expect(Capacitor.nativePromise.mock.calls.filter(([name]) => name === 'DeckloomCollector')).toHaveLength(2)
+  expect(CameraPreview.start).not.toHaveBeenCalled()
+})
+
+it('releases the failed legacy fragment and retries once when the lens is busy', async () => {
+  CameraPreview.start.mockRejectedValueOnce({ code: 'CAMERA_BUSY' })
+  render(<CardScanner />)
+  await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledTimes(2))
+  expect(CameraPreview.stop).toHaveBeenCalledOnce()
+  expect(getScanLog().some(e => e.line.includes('rear camera busy'))).toBe(true)
 })

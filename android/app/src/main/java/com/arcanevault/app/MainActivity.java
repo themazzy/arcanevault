@@ -22,6 +22,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         configureEdgeToEdgeWindow();
         registerPlugin(DeckloomCollectorPlugin.class);
+        registerPlugin(DeckloomCameraPlugin.class);
         super.onCreate(savedInstanceState);
         // Transparent WebView background so CameraPreview shows behind the React UI
         this.bridge.getWebView().setBackgroundColor(Color.TRANSPARENT);

@@ -1,0 +1,100 @@
+import { Capacitor, registerPlugin } from '@capacitor/core'
+
+const name = 'DeckloomCamera'
+const plugin = registerPlugin(name)
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+async function call(method, params = {}, timeout = 2000) {
+  let timer
+  try {
+    const native = typeof Capacitor.nativePromise === 'function'
+      ? Capacitor.nativePromise(name, method, params)
+      : plugin[method](params)
+    return await Promise.race([native, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('CameraX ' + method + ' timeout')), timeout)
+    })])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export async function supportsCameraX() {
+  if (Capacitor.getPlatform?.() !== 'android') return false
+  try { return (await call('capabilities')).version === 1 } catch { return false }
+}
+
+export const setCameraXTorch = on => call('torch', { on })
+
+// Serialize ownership even if the scanner unmounts and immediately reopens.
+let cameraQueue = Promise.resolve()
+export function queueCamera(task) {
+  cameraQueue = cameraQueue.catch(() => {}).then(task)
+  return cameraQueue
+}
+
+async function decodeCard(jpeg) {
+  const bytes = Uint8Array.from(atob(jpeg), c => c.charCodeAt(0))
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(bitmap, 0, 0)
+    return ctx.getImageData(0, 0, bitmap.width, bitmap.height)
+  } finally {
+    bitmap.close()
+  }
+}
+
+// The preview quad is used for tracking only. Native has already projected
+// its exact frame into an upright card, so recognition uses the whole crop.
+export function cropCorners({ width, height }) {
+  return [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }]
+}
+
+export function createCameraX(invoke = call, decode = decodeCard) {
+  let closed = false, lastId = 0
+  async function next(timeout = 800) {
+    const until = performance.now() + timeout
+    do {
+      if (closed) return null
+      const info = await invoke('probe')
+      if (closed) return null
+      if (info.id > lastId) {
+        const { id, width, height, corners, thumb, support, quality, clipped, sensor, fps, detect, total } = info
+        lastId = id
+        const detail = `cameraX ${sensor} ${fps}fps native=${total}ms det=${detect}ms`
+        return {
+          frameId: id, sw: width, sh: height, w: 640, h: 896,
+          detection: { corners: corners ?? null, method: detail, thumb, support, quality, clipped },
+          async getFullImageData() {
+            if (closed || !corners) return null
+            try {
+              const crop = await invoke('card', { id })
+              if (closed || crop.id !== id) return null
+              return await decode(crop.value)
+            } catch (e) {
+              if (e.code === 'STALE' || closed) return null
+              throw e
+            }
+          },
+        }
+      }
+      await wait(18)
+    } while (performance.now() < until)
+    return null
+  }
+  return {
+    next,
+    async start() {
+      const result = await invoke('start', {}, 15000)
+      if (!await next(4500)) throw new Error('No CameraX frames')
+      return result
+    },
+    async stop() {
+      closed = true
+      await invoke('stop', {}, 3500)
+    },
+  }
+}
