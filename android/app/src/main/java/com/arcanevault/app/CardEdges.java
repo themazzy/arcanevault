@@ -17,7 +17,7 @@ final class CardEdges {
     // out squarer than 63:88. Scores are lower with learned votes too.
     private static final float SLOPE_GAP = .6f;
     private static final double MIN_SCORE = 2.8;
-    private static final float MIN_SUPPORT = .35f;
+    static final float MIN_SUPPORT = .35f;
     private static final double MAX_RATIO = 1.0;
     private static final float MAX_WIDTH = 1.2f;
     private static final double RATIO_PENALTY = 7, SLOPE_PENALTY = .6;

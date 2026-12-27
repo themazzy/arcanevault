@@ -24,7 +24,7 @@ public class CardEdgesTest {
         assertArrayEquals(new float[]{53+shift,172, 202+shift,172, 202+shift,381, 53+shift,381},
                           r.corners, 5f);
         assertEquals(80, r.thumb.length);
-        assertTrue(r.support >= 57);
+        assertTrue(r.support >= Math.round(100 * CardEdges.MIN_SUPPORT));
     }
 
     @Test public void tracksGlareThenReleasesAnEmptyTable() {
