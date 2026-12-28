@@ -1979,8 +1979,14 @@ export default function CardScanner({ onMatch, onClose }) {
           return
         }
         collectorCrop = strip
-        collectorTask = readStrip(strip)
-        stripSource = nativeStrip ? 'native-strip ' : cameraX ? 'crop-strip ' : ''
+        // APK 905+: Android started reading this strip when it cut the crop,
+        // so the answer is usually ready by now. A failed early read falls
+        // back to sending the strip as before.
+        const early = nativeStrip && !reader ? image.earlyRead : null
+        collectorTask = early
+          ? early().then(r => r.status === 'read' || r.status === 'empty' ? r : readStrip(strip))
+          : readStrip(strip)
+        stripSource = early ? 'native-early ' : nativeStrip ? 'native-strip ' : cameraX ? 'crop-strip ' : ''
       }
       if (ok) { cardLoaded = true; await runLadder('corners', dual ? startRead : null) }
       if (dual) startRead()
@@ -2017,7 +2023,8 @@ export default function CardScanner({ onMatch, onClose }) {
         !databaseService.isFullyLoaded ? 'pack-loading' :
         !found ? 'unknown' : key.set + '/' + key.number + ' visual=' + found.score.toFixed(3)
       const attempt = retryMs === null ? '' : 'focus+' + retryMs + 'ms '
-      timing.ocr = (reader ? 'local ' : 'native ') + stripSource + attempt + status + '@' + (ocr?.ms ?? 0) + 'ms'
+      timing.ocr = (reader ? 'local ' : 'native ') + stripSource + attempt + status + '@' + (ocr?.ms ?? 0) + 'ms' +
+        (ocr?.ml != null ? ' ml=' + ocr.ml + 'ms' : '')
       // A reading that did not parse or resolve: log its masked layout only.
       if ((!key && ocr?.status === 'read') || (key && databaseService.isFullyLoaded && !found)) {
         timing.ocr += ' shape="' + textShape(ocr.text) + '"'

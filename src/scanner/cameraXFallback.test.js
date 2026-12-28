@@ -23,7 +23,7 @@ it('maps JS corners to the preview for tracking and cuts the crop at the held fr
   expect(found.detection.corners[1]).toEqual({ x: 324 * 256 / 360, y: 72 * 256 / 360 })
   expect(found.detection.method).toContain('js-fallback learned 360x780')
   const image = await found.getFullImageData()
-  expect(invoke).toHaveBeenLastCalledWith('card', { id: 7, corners: [36, 72, 324, 72, 324, 720, 36, 720] })
+  expect(invoke).toHaveBeenLastCalledWith('card', { id: 7, corners: [36, 72, 324, 72, 324, 720, 36, 720], read: true })
   expect(image.value).toBe('crop')
 })
 

@@ -1,9 +1,11 @@
 package com.arcanevault.app;
 
 import android.Manifest;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Size;
 import android.view.ViewGroup;
 import androidx.camera.core.Camera;
@@ -25,6 +27,12 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -42,11 +50,31 @@ public final class DeckloomCameraPlugin extends Plugin {
     private PluginCall starting;
     private volatile CardAnalyzer frames;
 
+    // Early collector read: card() with read=true starts ML Kit on that
+    // frame's strip at once, while the crop is still crossing to the
+    // WebView, and collector() collects the answer. Only the latest frame's
+    // read is kept, and a new one does not start while one is running.
+    private static final class Read {
+        final int id;
+        final long start = SystemClock.elapsedRealtime();
+        final List<PluginCall> waiters = new ArrayList<>();
+        boolean done;
+        String text;
+        long ms;
+        Read(int id) { this.id = id; }
+    }
+    private final Object reads = new Object();
+    private Read read;
+    private TextRecognizer recognizer;
+    private boolean readerClosed;
+
     @PluginMethod public void capabilities(PluginCall call) {
         JSObject result = new JSObject();
         result.put("version", 1);
         // hold + card(corners): the JS edge finder can retry a frame with no card.
         result.put("hold", true);
+        // card(read) + collector(): the collector number is read in Android.
+        result.put("read", true);
         call.resolve(result);
     }
 
@@ -147,7 +175,10 @@ public final class DeckloomCameraPlugin extends Plugin {
             try {
                 JSObject result = corners != null ? current.heldCard(id, corners) : current.card(id);
                 if (result == null || current != frames) call.reject("Frame expired", "STALE");
-                else call.resolve(result);
+                else {
+                    if (call.getBoolean("read", false)) result.put("reading", startRead(id, current.stripGray(id)));
+                    call.resolve(result);
+                }
             } catch (RuntimeException e) { call.reject("CameraX crop failed"); }
         });
     }
@@ -171,6 +202,75 @@ public final class DeckloomCameraPlugin extends Plugin {
         } catch (org.json.JSONException e) {
             return null;
         }
+    }
+
+    private boolean startRead(int id, byte[] gray) {
+        byte[] text = CollectorText.normalize(gray);
+        if (text == null) return false;
+        final Read next = new Read(id);
+        synchronized (reads) {
+            if (readerClosed || (read != null && !read.done)) return false;
+            read = next;
+        }
+        try {
+            int[] pixels = new int[text.length];
+            for (int i = 0; i < pixels.length; i++) pixels[i] = 0xff000000 | ((text[i] & 255) * 0x010101);
+            Bitmap bitmap = Bitmap.createBitmap(pixels, CollectorText.WIDTH, CollectorText.HEIGHT, Bitmap.Config.ARGB_8888);
+            TextRecognizer reader;
+            synchronized (reads) {
+                if (recognizer == null) recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                reader = recognizer;
+            }
+            reader.process(InputImage.fromBitmap(bitmap, 0)).addOnCompleteListener(task ->
+                finishRead(next, task.isSuccessful() ? task.getResult().getText() : null));
+            return true;
+        } catch (RuntimeException e) {
+            finishRead(next, null);
+            return false;
+        }
+    }
+
+    private void finishRead(Read done, String text) {
+        List<PluginCall> waiting;
+        synchronized (reads) {
+            done.done = true;
+            done.text = text;
+            done.ms = SystemClock.elapsedRealtime() - done.start;
+            waiting = new ArrayList<>(done.waiters);
+            done.waiters.clear();
+        }
+        for (PluginCall call : waiting) answerRead(call, done);
+    }
+
+    private static void answerRead(PluginCall call, Read done) {
+        if (done.text == null) { call.reject("Collector recognition failed"); return; }
+        JSObject result = new JSObject();
+        result.put("text", done.text);
+        result.put("ms", done.ms);
+        call.resolve(result);
+    }
+
+    // The answer of the early read for frame id, waiting for it if needed.
+    @PluginMethod public void collector(PluginCall call) {
+        int id = call.getInt("id", -1);
+        Read current;
+        synchronized (reads) {
+            current = read;
+            if (current == null || current.id != id) { call.reject("No read for this frame", "STALE"); return; }
+            if (!current.done) { current.waiters.add(call); return; }
+        }
+        answerRead(call, current);
+    }
+
+    private void closeReader() {
+        List<PluginCall> waiting = new ArrayList<>();
+        synchronized (reads) {
+            readerClosed = true;
+            if (read != null) { waiting.addAll(read.waiters); read.waiters.clear(); }
+            if (recognizer != null) recognizer.close();
+            recognizer = null;
+        }
+        for (PluginCall call : waiting) call.reject("CameraX destroyed");
     }
 
     @PluginMethod public void torch(PluginCall call) {
@@ -221,6 +321,7 @@ public final class DeckloomCameraPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             fail("CameraX destroyed");
             worker.shutdown();
+            closeReader();
         });
     }
 }

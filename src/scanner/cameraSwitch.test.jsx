@@ -260,7 +260,7 @@ it('routes the clearer CameraX crop into the existing artwork and text pipeline'
   })
   render(<CardScanner />)
   await waitFor(() => expect(warp).toHaveBeenCalledOnce())
-  expect(Capacitor.nativePromise).toHaveBeenCalledWith('DeckloomCamera', 'card', { id: 2 })
+  expect(Capacitor.nativePromise).toHaveBeenCalledWith('DeckloomCamera', 'card', { id: 2, read: true })
   expect(warp).toHaveBeenCalledWith(image, [
     { x: 0, y: 0 }, { x: 640, y: 0 }, { x: 640, y: 896 }, { x: 0, y: 896 },
   ], true, false)

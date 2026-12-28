@@ -98,7 +98,9 @@ export function createCameraX(invoke = call, decode = decodeCard) {
     if (closed) return null
     try {
       const start = performance.now()
-      const reply = await invoke('card', corners ? { id, corners: corners.flatMap(p => [p.x, p.y]) } : { id })
+      // read: APK 905+ starts ML Kit on this frame's collector strip right
+      // away (`reading` in the reply). Older APKs ignore the flag.
+      const reply = await invoke('card', corners ? { id, corners: corners.flatMap(p => [p.x, p.y]), read: true } : { id, read: true })
       if (closed || reply.id !== id) return null
       // The call's time beyond native's own encode is the bridge; decode is
       // base64 to pixels in the WebView.
@@ -107,12 +109,27 @@ export function createCameraX(invoke = call, decode = decodeCard) {
       // APK 900+: the collector strip cut from the full analysis frame.
       if (typeof reply.strip === 'string') image.nativeStrip = fromBase64(reply.strip)
       const call = Math.round(answered - start), decoded = Math.round(performance.now() - answered)
+      if (reply.reading === true) image.earlyRead = () => collector(id)
       image.nativeTiming = `card encode=${reply.encode ?? '?'}ms age=${reply.age ?? '?'}ms call=${call}ms decode=${decoded}ms` +
         ` kb=${Math.round(((reply.value?.length ?? 0) + (reply.strip?.length ?? 0)) / 1024)}`
       return image
     } catch (e) {
       if (e.code === 'STALE' || closed) return null
       throw e
+    }
+  }
+  // The early read's answer, in readCollector's shape. `ms` is how long the
+  // scan waited for it, `ml` how long ML Kit took from the moment the crop
+  // was cut. Never throws: a failed read falls back to the web-side reader.
+  async function collector(id) {
+    const start = performance.now()
+    try {
+      const reply = await invoke('collector', { id }, 1000)
+      const text = typeof reply?.text === 'string' ? reply.text.trim() : null
+      return { status: text === null ? 'error' : text ? 'read' : 'empty', text: text ?? '',
+        ms: Math.round(performance.now() - start), ml: reply?.ms }
+    } catch (e) {
+      return { status: /timeout/i.test(e?.message) ? 'timeout' : 'error', ms: Math.round(performance.now() - start) }
     }
   }
   // When native finds no card: keep the next frame at full resolution and

@@ -22,7 +22,7 @@ it('transfers pixels only for a requested card and skips repeated native frame I
   expect(invoke).toHaveBeenCalledTimes(3)
   expect(frame.detection.corners).toEqual(corners)
   const image = await frame.getFullImageData()
-  expect(invoke).toHaveBeenLastCalledWith('card', { id: 2 })
+  expect(invoke).toHaveBeenLastCalledWith('card', { id: 2, read: true })
   expect(cropCorners(image)[2]).toEqual({ x: 640, y: 896 })
   await camera.stop()
   expect(await frame.getFullImageData()).toBeNull()
@@ -59,4 +59,27 @@ it('passes on the native collector strip and its timings, and stays compatible w
 it('decodes base64 bytes exactly', () => {
   const bytes = Uint8Array.from({ length: 1000 }, (_, i) => (i * 37) & 255)
   expect([...fromBase64(Buffer.from(bytes).toString('base64'))]).toEqual([...bytes])
+})
+
+it('collects the early Android read of the same frame and degrades on an older APK', async () => {
+  const base = { width: 256, height: 554, fps: 15, detect: 5, total: 14, sensor: '900x1948' }
+  const corners = cropCorners(base)
+  const invoke = vi.fn(async (method, opts) => {
+    if (method === 'probe') return { ...base, id: 3, corners }
+    if (method === 'card') return { id: opts.id, value: 'jpeg', reading: true }
+    if (method === 'collector') return { text: ' R 0044\nFRC • EN ', ms: 120 }
+  })
+  const camera = createCameraX(invoke, async () => ({ width: 640, height: 896 }))
+  const image = await (await camera.next()).getFullImageData()
+  const read = await image.earlyRead()
+  expect(invoke).toHaveBeenLastCalledWith('collector', { id: 3 }, 1000)
+  expect(read).toMatchObject({ status: 'read', text: 'R 0044\nFRC • EN', ml: 120 })
+
+  invoke.mockImplementation(async (method, opts) => method === 'probe' ? { ...base, id: 4, corners } :
+    method === 'card' ? { id: opts.id, value: 'jpeg' } : Promise.reject({ code: 'STALE' }))
+  expect((await (await camera.next()).getFullImageData()).earlyRead).toBeUndefined()
+  invoke.mockImplementation(async (method, opts) => method === 'probe' ? { ...base, id: 5, corners } :
+    method === 'card' ? { id: opts.id, value: 'jpeg', reading: true } : Promise.reject({ code: 'STALE' }))
+  const stale = await (await camera.next()).getFullImageData()
+  expect((await stale.earlyRead()).status).toBe('error')
 })
