@@ -34,6 +34,14 @@ android {
         }
     }
     buildTypes {
+        // CI ships the debug build. Debuggable code runs on ART nearly
+        // interpreted: APK 902 spent 95-146 ms a frame in CardEdges (9 fps)
+        // against 3 ms with a JIT and 83 ms interpreted on the same input in
+        // the simulator. Not debuggable, the analyzer and the bridge get full
+        // ART compilation; the shared debug key still signs it.
+        debug {
+            debuggable false
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

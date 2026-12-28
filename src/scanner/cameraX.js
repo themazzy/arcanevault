@@ -90,12 +90,18 @@ export function createCameraX(invoke = call, decode = decodeCard) {
   async function crop(id, corners) {
     if (closed) return null
     try {
+      const start = performance.now()
       const reply = await invoke('card', corners ? { id, corners: corners.flatMap(p => [p.x, p.y]) } : { id })
       if (closed || reply.id !== id) return null
+      // The call's time beyond native's own encode is the bridge; decode is
+      // base64 to pixels in the WebView.
+      const answered = performance.now()
       const image = await decode(reply.value)
       // APK 900+: the collector strip cut from the full analysis frame.
       if (typeof reply.strip === 'string') image.nativeStrip = fromBase64(reply.strip)
-      image.nativeTiming = `card encode=${reply.encode ?? '?'}ms age=${reply.age ?? '?'}ms`
+      const call = Math.round(answered - start), decoded = Math.round(performance.now() - answered)
+      image.nativeTiming = `card encode=${reply.encode ?? '?'}ms age=${reply.age ?? '?'}ms call=${call}ms decode=${decoded}ms` +
+        ` kb=${Math.round(((reply.value?.length ?? 0) + (reply.strip?.length ?? 0)) / 1024)}`
       return image
     } catch (e) {
       if (e.code === 'STALE' || closed) return null

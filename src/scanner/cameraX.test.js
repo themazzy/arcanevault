@@ -51,7 +51,7 @@ it('passes on the native collector strip and its timings, and stays compatible w
   expect(frame.detection.method).toContain('copy=3ms warp=4ms')
   const image = await frame.getFullImageData()
   expect([...image.nativeStrip]).toEqual([7, 7, 7])
-  expect(image.nativeTiming).toBe('card encode=21ms age=30ms')
+  expect(image.nativeTiming).toMatch(/^card encode=21ms age=30ms call=\d+ms decode=\d+ms kb=0$/)
   const older = await (await camera.next()).getFullImageData()
   expect(older.nativeStrip).toBeUndefined()
 })
