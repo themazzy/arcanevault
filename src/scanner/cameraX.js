@@ -53,8 +53,17 @@ export function queueCamera(task) {
   return cameraQueue
 }
 
+// A plain loop: Uint8Array.from with a mapping function calls it once per
+// byte, ~7x slower on the ~250 KB of base64 each card crop arrives as.
+export function fromBase64(text) {
+  const binary = atob(text)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
 async function decodeCard(jpeg) {
-  const bytes = Uint8Array.from(atob(jpeg), c => c.charCodeAt(0))
+  const bytes = fromBase64(jpeg)
   const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))
   try {
     const canvas = document.createElement('canvas')
@@ -85,7 +94,7 @@ export function createCameraX(invoke = call, decode = decodeCard) {
       if (closed || reply.id !== id) return null
       const image = await decode(reply.value)
       // APK 900+: the collector strip cut from the full analysis frame.
-      if (typeof reply.strip === 'string') image.nativeStrip = Uint8Array.from(atob(reply.strip), c => c.charCodeAt(0))
+      if (typeof reply.strip === 'string') image.nativeStrip = fromBase64(reply.strip)
       image.nativeTiming = `card encode=${reply.encode ?? '?'}ms age=${reply.age ?? '?'}ms`
       return image
     } catch (e) {

@@ -395,6 +395,13 @@ class DatabaseService {
     return this._fullyLoaded && this._newest ? this._newest(this._store, art, allowedSets) : art
   }
 
+  // Whether another printing shares this card's illustration. True until the
+  // whole pack and its reprint index have loaded: then a reading may still
+  // have a printing to choose.
+  hasReprints(art) {
+    return !(this._fullyLoaded && this._newest) || this._newest.hasReprints(this._store, art)
+  }
+
   lookupCollector(key, hashes) {
     // Don't resolve against a partial catalog that may hide padded collisions.
     return this._fullyLoaded ? lookupCollector(this._store, key, hashes) : null

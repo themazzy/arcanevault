@@ -1856,6 +1856,9 @@ export default function CardScanner({ onMatch, onClose }) {
         rot180, tileGrid: packTileGrid, sleeve: experimental && variants === FAST_PRIMARY_VARIANTS,
       })
       timing.hash += performance.now() - t0
+      // The closest candidate this batch saw: the orientation choice below
+      // compares one crop each way.
+      let closest = Infinity
       for (let i = 0; i < variants.length && i < hashSets.length; i++) {
         const hs = hashSets[i]
         if (!hs?.hash) continue
@@ -1884,15 +1887,40 @@ export default function CardScanner({ onMatch, onClose }) {
           await databaseService.findBestTwoWithStatsAsyncAll(queries, hs.colorHash ?? null, fullHash, opts)
         timing.match += performance.now() - t0
         timing.rounds++
+        if (c) closest = Math.min(closest, c.distance)
         const label = bestLabel && bestLabel !== 'standard' ? `${sourceLabel}+${bestLabel}` : sourceLabel
-        if (updateBest(c, r, diffGap, candidateCount, totalCount, variants[i], label, fallback)) return
+        if (updateBest(c, r, diffGap, candidateCount, totalCount, variants[i], label, fallback)) return closest
       }
+      return closest
     }
 
     // Run the standard variant-expansion ladder against the worker's current
     // card (set by loadWarped / loadReticle below).
-    const runLadder = async (sourceLabel) => {
-      await tryMatch(false, sourceLabel, FAST_PRIMARY_VARIANTS)
+    const runLadder = async (sourceLabel, afterFirst) => {
+      const upright = await tryMatch(false, sourceLabel, FAST_PRIMARY_VARIANTS)
+      afterFirst?.()
+      // Experimental engines: one crop each way up, then the main crops of
+      // the closer orientation, then of the other, and the six marginal crops
+      // only for whichever came closer. A miss used to spend all ten crops
+      // upright and all ten again upside down (60 rounds over three frames,
+      // ~2 s on APK 897); this spends at most fourteen a frame. Both main
+      // sets stay: with a dark mat or a steep tilt the right orientation's
+      // first crop is not always the closer one.
+      if (experimental) {
+        if (!shouldExpand()) return
+        const flipped = await tryMatch(true, `${sourceLabel}+rot180`, FAST_PRIMARY_VARIANTS)
+        if (!shouldExpand()) return
+        const label = rot180 => rot180 ? `${sourceLabel}+rot180` : sourceLabel
+        const first = flipped < upright
+        const near = await tryMatch(first, label(first), PRIMARY_CROP_VARIANTS.slice(1))
+        if (!shouldExpand()) return
+        const far = await tryMatch(!first, label(!first), PRIMARY_CROP_VARIANTS.slice(1))
+        const uprightBest = Math.min(upright, first ? far : near)
+        const flippedBest = Math.min(flipped, first ? near : far)
+        const closer = flippedBest < uprightBest
+        if (shouldTryMarginalVariants()) await tryMatch(closer, label(closer), MARGINAL_CROP_VARIANTS)
+        return
+      }
       if (shouldExpand()) await tryMatch(false, sourceLabel, PRIMARY_CROP_VARIANTS.slice(1))
       if (shouldTryMarginalVariants()) await tryMatch(false, sourceLabel, MARGINAL_CROP_VARIANTS)
       // 180° rotation fallback — cards held upside-down on a table are common.
@@ -1924,13 +1952,22 @@ export default function CardScanner({ onMatch, onClose }) {
       timing.warp += performance.now() - (cameraX ? warpStart : tw)
       // Run text recognition concurrently with the match worker. No
       // photo or text is kept between attempts or put into the scan log.
+      // It starts after the first crop: when that crop already decides the
+      // card and no other printing shares its illustration, the collector
+      // number has no printing left to choose, so it is not read at all.
       const strip = nativeStrip ?? cropStrip
-      if (strip) {
+      const startRead = () => {
+        if (!strip || collectorTask) return
+        if (isDecisiveCandidate(best, bestGap) && !databaseService.hasReprints(best)) {
+          collectorTask = Promise.resolve({ status: 'skipped', ms: 0 })
+          return
+        }
         collectorCrop = strip
         collectorTask = readStrip(strip)
         stripSource = nativeStrip ? 'native-strip ' : cameraX ? 'crop-strip ' : ''
       }
-      if (ok) { cardLoaded = true; await runLadder('corners') }
+      if (ok) { cardLoaded = true; await runLadder('corners', dual ? startRead : null) }
+      if (dual) startRead()
     }
     // Never verify text with an unrelated reticle crop.
     const warpHashes = primaryHashes

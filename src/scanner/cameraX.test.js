@@ -1,5 +1,5 @@
 import { it, expect, vi } from 'vitest'
-import { createCameraX, cropCorners } from './cameraX'
+import { createCameraX, cropCorners, fromBase64 } from './cameraX'
 import { activeMode } from './scannerModes'
 
 it('requires both the active admin and a compatible Android camera', () => {
@@ -54,4 +54,9 @@ it('passes on the native collector strip and its timings, and stays compatible w
   expect(image.nativeTiming).toBe('card encode=21ms age=30ms')
   const older = await (await camera.next()).getFullImageData()
   expect(older.nativeStrip).toBeUndefined()
+})
+
+it('decodes base64 bytes exactly', () => {
+  const bytes = Uint8Array.from({ length: 1000 }, (_, i) => (i * 37) & 255)
+  expect([...fromBase64(Buffer.from(bytes).toString('base64'))]).toEqual([...bytes])
 })

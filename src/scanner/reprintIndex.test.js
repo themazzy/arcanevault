@@ -24,6 +24,11 @@ it('respects set locks, release dates, ties, different illustrations and missing
   expect(select(4).id).toBe('e')
   expect(select(5).id).toBe('f')
   expect(() => createReprintIndex(new Uint32Array([0x80000007, 1]).buffer, 6)).toThrow()
+  // Rows a-d share one illustration; e and f have none to share.
+  expect([0, 1, 2, 3, 4, 5].map(i => newest.hasReprints(store, cards[i]))).toEqual([true, true, true, true, false, false])
+  // Not a row of this pack, or another card in that row: unknown, so a reading still runs.
+  expect(newest.hasReprints(store, { ...cards[4], packRow: undefined })).toBe(true)
+  expect(newest.hasReprints(store, { ...cards[4], id: 'zz' })).toBe(true)
 })
 
 it('uses the exact FRC illustrations for art-only hits and keeps confirmed older printings', () => {

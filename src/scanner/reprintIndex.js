@@ -16,7 +16,7 @@ export function createReprintIndex(buffer, count) {
     starts[row] = group
   }
 
-  return function newest(store, art, allowedSets, today = Math.floor(Date.now() / 86400000)) {
+  function newest(store, art, allowedSets, today = Math.floor(Date.now() / 86400000)) {
     const start = starts[art.packRow] - 1
     if (!(start >= 0) || store.getCardPublic(art.packRow, null)?.id !== art.id) return art
     let best = art, newestDay = -1
@@ -32,4 +32,10 @@ export function createReprintIndex(buffer, count) {
     }
     return best
   }
+  // Whether another printing shares this exact illustration. Unknown (an
+  // unchecked row or another manifest's index) answers true, the safe side:
+  // the caller then still reads the collector number.
+  newest.hasReprints = (store, art) => !(art?.packRow >= 0 && art.packRow < count) ||
+    starts[art.packRow] > 0 || store.getCardPublic(art.packRow, null)?.id !== art.id
+  return newest
 }
