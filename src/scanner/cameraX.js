@@ -98,7 +98,7 @@ export function createCameraX(invoke = call, decode = decodeCard) {
     if (closed) return null
     try {
       const start = performance.now()
-      // read: APK 905+ starts ML Kit on this frame's collector strip right
+      // read: APK 906+ starts ML Kit on this frame's collector strip right
       // away (`reading` in the reply). Older APKs ignore the flag.
       const reply = await invoke('card', corners ? { id, corners: corners.flatMap(p => [p.x, p.y]), read: true } : { id, read: true })
       if (closed || reply.id !== id) return null

@@ -1979,7 +1979,7 @@ export default function CardScanner({ onMatch, onClose }) {
           return
         }
         collectorCrop = strip
-        // APK 905+: Android started reading this strip when it cut the crop,
+        // APK 906+: Android started reading this strip when it cut the crop,
         // so the answer is usually ready by now. A failed early read falls
         // back to sending the strip as before.
         const early = nativeStrip && !reader ? image.earlyRead : null
