@@ -62,14 +62,21 @@ export function fromBase64(text) {
   return bytes
 }
 
+// One reused canvas, kept on the CPU: a default 2D canvas is GPU-backed in
+// the Android WebView, so every getImageData was a GPU readback (APK 904:
+// decode= 30-66 ms per crop, as long as the bridge call itself).
+let decodeCanvas = null, decodeCtx = null
 async function decodeCard(jpeg) {
   const bytes = fromBase64(jpeg)
   const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))
   try {
-    const canvas = document.createElement('canvas')
-    canvas.width = bitmap.width
-    canvas.height = bitmap.height
-    const ctx = canvas.getContext('2d')
+    if (!decodeCtx) {
+      decodeCanvas = document.createElement('canvas')
+      decodeCtx = decodeCanvas.getContext('2d', { willReadFrequently: true })
+    }
+    if (decodeCanvas.width !== bitmap.width) decodeCanvas.width = bitmap.width
+    if (decodeCanvas.height !== bitmap.height) decodeCanvas.height = bitmap.height
+    const ctx = decodeCtx
     ctx.drawImage(bitmap, 0, 0)
     return ctx.getImageData(0, 0, bitmap.width, bitmap.height)
   } finally {

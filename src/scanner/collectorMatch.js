@@ -5,8 +5,13 @@ import model from './verifierModel.js'
 // Modern "R 0292 / DSK • EN" and earlier "087/280 U / M19 • EN".
 // Require a language marker. Never guess a similar set or substitute digits:
 // a single misread digit can give a perfectly valid but different printing.
+// The one exception is a padded number's leading zero read as the letter O
+// ("R O044", "UO132"): ML Kit did that on 3 of 4 unparsed strips in the APK
+// 904 log, and a leading zero is dropped by normalize() anyway, so turning
+// that O back into 0 can never produce a different number.
 const SET = /(?:^|[^A-Z0-9])([A-Z0-9]{3,4})[ •·+«».\-:*]*(?:EN|DE|FR|IT|JA|ES|PT|RU|KO|ZHS|ZHT|CS|CT)(?![A-Z0-9])/g
 const NUMBER = /(?:^|[^A-Z0-9])(?:[CURMSPLTB] *)?(\d{3,5}[A-Z]?)(?: *\/ *\d{2,4})?(?![A-Z0-9])/g
+const LEADING_O = /(?<=(?:^|[^A-Z0-9])(?:[CURMSPLTB] *)?)O(?=\d{2,3}[A-Z]?(?![A-Z0-9]))/g
 const normalize = number => number.toLowerCase().replace(/^0+(?=\d)/, '')
 
 export function parseCollector(text) {
@@ -15,7 +20,7 @@ export function parseCollector(text) {
   const sets = new Set([...lines.matchAll(SET)].map(m => m[1].toLowerCase()))
   if (sets.size !== 1) return null
   const [set] = sets
-  const numbers = new Set([...lines.replace(SET, ' ').matchAll(NUMBER)].map(m => normalize(m[1])))
+  const numbers = new Set([...lines.replace(SET, ' ').replace(LEADING_O, '0').matchAll(NUMBER)].map(m => normalize(m[1])))
   if (!/[a-z]/.test(set) || numbers.size !== 1) return null
   return { set, number: [...numbers][0] }
 }

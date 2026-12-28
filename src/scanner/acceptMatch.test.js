@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { shouldAcceptMatch } from './CardScanner.jsx'
+import { shouldAcceptMatch, isCollectorConfirmed } from './CardScanner.jsx'
 
 const card = (distance, name = 'Test Card') => ({ distance, name, id: `id-${name}-${distance}` })
 
@@ -114,5 +114,24 @@ describe('shouldAcceptMatch — ceiling', () => {
         best: card(72), gap: 0, stableCount: 2, sameNameCluster: true,
       }).accepted).toBe(true)
     })
+  })
+})
+
+describe('collector-confirmed frames (Dual AI)', () => {
+  const read = (name, score) => ({ card: { id: 'p1', name }, score, frameId: 1 })
+
+  it('accepts a small gap when the frame read names the same card and the verifier backs it', () => {
+    // APK 904: Prairie Stream at 40/7, frc/79 read at visual 1.000.
+    const best = card(40, 'Prairie Stream')
+    expect(isCollectorConfirmed(best, read('Prairie Stream', 1))).toBe(true)
+    expect(shouldAcceptMatch({ best, gap: 7, stableCount: 1, collectorConfirmed: true }).reason)
+      .toBe('collector-confirmed frame')
+  })
+
+  it('never confirms another name, a weak verifier score or a distance over the ceiling', () => {
+    expect(isCollectorConfirmed(card(40, 'Prairie Stream'), read('Sunken Hollow', 1))).toBe(false)
+    expect(isCollectorConfirmed(card(40, 'Prairie Stream'), read('Prairie Stream', 0.5))).toBe(false)
+    expect(isCollectorConfirmed(card(96, 'Prairie Stream'), read('Prairie Stream', 1))).toBe(false)
+    expect(shouldAcceptMatch({ best: card(96), gap: 0, stableCount: 3, collectorConfirmed: true }).accepted).toBe(false)
   })
 })

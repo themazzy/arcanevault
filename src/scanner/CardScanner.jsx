@@ -119,6 +119,13 @@ const MATCH_STRONG_SINGLE    = 108
 // show is needed. Misses now log the rejected candidate's name, so the next
 // session can attribute a ceiling rejection instead of guessing at it.
 const MATCH_ACCEPT_CEILING   = 93
+// Dual AI: a collector reading that contradicts the artwork is dropped as a
+// misread only when the art match is this clear and the verifier scores the
+// photo against the read card below the floor. Simulator art-wrong conflicts
+// all sat at 87-92 with gaps of 9-16, far from these limits.
+const CONFLICT_ART_DISTANCE  = 75
+const CONFLICT_ART_GAP       = 25
+const CONFLICT_VISUAL_FLOOR  = 0.5
 // Full-pool re-ranks allowed per scan attempt. `broadFallbackOnWeak` re-ranks
 // all ~111k rows when the LSH-indexed candidates look weak, and it was running
 // per hash query × per crop variant × per frame — about 90 full scans, which
@@ -506,13 +513,15 @@ async function batchSaveCards({ userId, cards, folderId, folderType }) {
 const normalizeName = (value = '') =>
   value.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
 
-export function shouldAcceptMatch({ best, gap, stableCount, sameNameCluster = false }) {
+export function shouldAcceptMatch({ best, gap, stableCount, sameNameCluster = false, collectorConfirmed = false }) {
   if (!best) return { accepted: false, reason: 'no best candidate' }
   // Ceiling first: above it there is no evidence any acceptance path is
   // reporting a real card, so no combination of votes or name clustering
   // should be able to talk its way past.
   if (best.distance > MATCH_ACCEPT_CEILING)
     return { accepted: false, reason: `distance above ceiling (${best.distance} > ${MATCH_ACCEPT_CEILING})` }
+  if (stableCount >= 1 && collectorConfirmed)
+    return { accepted: true, reason: 'collector-confirmed frame' }
   if (stableCount >= STABILITY_REQUIRED && best.distance <= MATCH_THRESHOLD && gap >= MATCH_MIN_GAP)
     return { accepted: true, reason: 'stable threshold match' }
   if (stableCount >= STABILITY_REQUIRED && sameNameCluster && best.distance <= MATCH_THRESHOLD)
@@ -536,6 +545,13 @@ export function shouldAcceptMatch({ best, gap, stableCount, sameNameCluster = fa
 // both on a distance that could never be accepted. Math.min keeps the two
 // constants honest if either is retuned later.
 const DECISIVE_DISTANCE = Math.min(MATCH_STRONG_SINGLE, MATCH_ACCEPT_CEILING)
+
+// Dual AI only: the frame's own collector reading names the artwork's best
+// card and the verifier backs it (see scanSingleFrame). Never an art miss.
+export function isCollectorConfirmed(best, reading) {
+  return !!(best && reading?.card && best.distance <= MATCH_ACCEPT_CEILING &&
+    reading.card.name === best.name && visuallySupported(reading))
+}
 
 export function isDecisiveCandidate(best, gap) {
   if (!best) return false
@@ -2007,6 +2023,15 @@ export default function CardScanner({ onMatch, onClose }) {
         timing.ocr += ' shape="' + textShape(ocr.text) + '"'
       }
       if (found && retryMs !== null && !visuallySupported(found)) timing.ocr += ' ignored'
+      // A reading that names a different card than a clear artwork match, and
+      // whose own verifier score says the photo does not look like that card,
+      // is a misread digit, not a competing printing (APK 904: Currency
+      // Converter frc/55 read as frc/56 at visual 0.000, against art 45/54).
+      // Letting it stand turned a sure hit into a "name conflict" miss. A
+      // conflict with a borderline art match, or a reading that does look
+      // like the photo, still abstains as before.
+      else if (found && best && found.card.name !== best.name && found.score < CONFLICT_VISUAL_FLOOR &&
+          best.distance <= CONFLICT_ART_DISTANCE && bestGap >= CONFLICT_ART_GAP) timing.ocr += ' ignored'
       else if (found) {
         reading = { ...found, frameId }
         if (titleCrop && previousRead?.card.id === found.card.id && previousRead.frameId !== frameId &&
@@ -2023,11 +2048,17 @@ export default function CardScanner({ onMatch, onClose }) {
 
     const gap = bestGap   // different-name gap, maintained by updateBest
     const sameNameCluster = !!(best?.name && second?.name && normalizeName(best.name) === normalizeName(second.name))
+    // A collector reading of this same frame that the verifier backs and that
+    // names the artwork's own best card settles a small different-name gap:
+    // a lookalike would need the misread number to land on exactly that card.
+    // APK 904 spent three frames and 29 crops on Prairie Stream at 40/7 with
+    // frc/79 already read at visual 1.000 on the first frame.
+    const collectorConfirmed = isCollectorConfirmed(best, reading)
     return {
       status: best.distance <= (experimental ? MATCH_ACCEPT_CEILING : MATCH_THRESHOLD) &&
-        (gap >= MATCH_MIN_GAP || sameNameCluster) ? 'found' : 'notfound',
+        (gap >= MATCH_MIN_GAP || sameNameCluster || collectorConfirmed) ? 'found' : 'notfound',
       stage: `dist ${best.distance}, gap ${gap}`,
-      best, second, gap, sameNameCluster, reading,
+      best, second, gap, sameNameCluster, collectorConfirmed, reading,
       candidateCount: bestStats.candidateCount, totalCount: bestStats.totalCount,
       variant: bestVariant, source: bestSource, cardLoaded, primaryHashes, timing,
     }
@@ -2121,13 +2152,14 @@ export default function CardScanner({ onMatch, onClose }) {
             best: closer ? result.best : prev.best,
             gap: closer ? (result.gap ?? 0) : prev.gap,
             sameNameCluster: closer ? !!result.sameNameCluster : prev.sameNameCluster,
+            collectorConfirmed: !!prev?.collectorConfirmed || !!result.collectorConfirmed,
           })
         }
         const stableVote = getStableVote(votes)
         // Two independent, corroborated collector reads can end a miss
         // without running the remaining frames. Do not ignore a competing vote.
         if (dual && !stableVote && reads.length >= 2 && decideDual(null, reads, allowedSets).match) break
-        const decisive = isDecisiveCandidate(result.best, result.gap ?? 0)
+        const decisive = isDecisiveCandidate(result.best, result.gap ?? 0) || !!result.collectorConfirmed
         if (stableVote?.count >= STABILITY_REQUIRED || decisive) {
           const needsRead = dual && reads.length &&
             decideDual(stableVote?.best ?? result.best, reads, allowedSets, newestPrinting).reason === 'unconfirmed collector'
@@ -2150,6 +2182,7 @@ export default function CardScanner({ onMatch, onClose }) {
         gap: candidate.gap ?? 0,
         stableCount: stableVote?.count ?? 0,
         sameNameCluster: !!candidate.sameNameCluster,
+        collectorConfirmed: !!candidate.collectorConfirmed,
       })
       let match = acceptance.accepted ? candidate.best : null
 

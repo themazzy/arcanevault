@@ -42,7 +42,12 @@ describe('Dual AI', () => {
     expect(parseCollector('R 0292\nDSK • EN')).toEqual({ set: 'dsk', number: '292' })
     expect(parseCollector('087/280 U\nM19 · DE')).toEqual({ set: 'm19', number: '87' })
     expect(parseCollector('MH3EN\nU 0010a')).toEqual({ set: 'mh3', number: '10a' })
-    for (const bad of ['DSK EN', 'R 0292', 'R 02S2 DSK EN', 'DSK EN 0292 0192', '0292 DSK EN M19 DE']) {
+    // A padded number's leading zero read as O is the one safe repair.
+    expect(parseCollector('R O044\nFRC • EN Artist Name')).toEqual({ set: 'frc', number: '44' })
+    expect(parseCollector('UO132\nFRA EN ARTIST NAME')).toEqual({ set: 'fra', number: '132' })
+    expect(parseCollector('O87/280 U\nM19 · EN')).toEqual({ set: 'm19', number: '87' })
+    for (const bad of ['DSK EN', 'R 0292', 'R 02S2 DSK EN', 'DSK EN 0292 0192', '0292 DSK EN M19 DE',
+      'R 0O92 DSK EN', 'R GO292 DSK EN', 'R O0292O DSK EN']) {
       expect(parseCollector(bad)).toBeNull()
     }
   })
