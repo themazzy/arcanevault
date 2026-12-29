@@ -104,6 +104,26 @@ describe('Dual AI', () => {
     expect(decideDual(null, [first, second], new Set(['aaa'])).match).toBeNull()
   })
 
+  it('lets a supported reading of the art outweigh a misread the verifier rejects', () => {
+    const other = { id: 'x', name: 'Other', setCode: 'ccc' }
+    const misread = { card: other, score: 0, frameId: 3 }
+    expect(decideDual(print, [misread, hit]).reason).toBe('agreement')
+    // Without a supported reading of the art's card, any conflict abstains.
+    expect(decideDual(print, [misread, { ...hit, score: .8 }]).match).toBeNull()
+    expect(decideDual(print, [{ ...misread, score: .6 }, hit]).match).toBeNull()
+    expect(decideDual(print, [misread]).match).toBeNull()
+  })
+
+  it('accepts an unsupported reading of the printing the art alone would pick', () => {
+    const newest = () => print
+    const weak = { ...hit, score: .02 }
+    expect(decideDual(art, [weak], null, newest)).toEqual({ match: print, reason: 'newest same art' })
+    expect(decideDual(art, [hit], null, newest).reason).toBe('same art agreement')
+    // A weak reading of any other printing still waits for a fresh read.
+    expect(decideDual(art, [weak], null, () => art).reason).toBe('unconfirmed collector')
+    expect(decideDual(null, [weak], null, newest).match).toBeNull()
+  })
+
   it('abstains on conflicts, set locks, weak evidence and duplicated frames', () => {
     expect(decideDual({ ...art, name: 'Other' }, [hit, repeat]).match).toBeNull()
     expect(decideDual(art, [hit, { ...repeat, card: art }]).match).toBeNull()

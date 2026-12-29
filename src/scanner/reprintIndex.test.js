@@ -51,7 +51,10 @@ it('uses the exact FRC illustrations for art-only hits and keeps confirmed older
     const read = { card: current, frameId: 1, score: .995 }
     expect(decideDual(art, [], null, newest).match.id).toBe(current.id)
     expect(decideDual(art, [read], null, newest).match.id).toBe(current.id)
-    expect(decideDual(art, [{ ...read, score: .004 }], null, newest).match).toBeNull()
+    // A weak reading of the same default printing picks what no reading
+    // would have picked; it must not turn an accepted artwork into a miss.
+    expect(decideDual(art, [{ ...read, score: .004 }], null, newest)).toMatchObject({ match: { id: current.id }, reason: 'newest same art' })
+    expect(decideDual(art, [{ ...read, card: samples.get('mkc/' + (number === '64' ? '281' : '243')), score: .004 }], null, newest).match).toBeNull()
     expect(decideDual(null, [read], null, newest).match).toBeNull()
     expect(decideDual(art, [{ ...read, card: art }], null, newest).match).toBe(art)
     expect(decideDual(art, [], new Set([art.setCode]), newest).match).toBe(art)

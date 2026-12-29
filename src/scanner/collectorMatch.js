@@ -103,10 +103,21 @@ export function visuallySupported(reading) {
 // Keep readings scoped to a single scan. A failed parse, timeout or unknown
 // number leaves the original art result available. A real conflict must not
 // silently select an unrelated card.
+// Below this the verifier says the crop does not look like the card a
+// reading names: a glared frame's misread, or a lower card's number.
+export const MISREAD_VISUAL_FLOOR = .5
+
 export function decideDual(art, reads, allowedSets, newestPrinting) {
-  const valid = reads.filter(r => r?.card)
+  let valid = reads.filter(r => r?.card)
   if (allowedSets?.size && (valid.some(r => !allowedSets.has(r.card.setCode)) ||
       (art && !allowedSets.has(art.setCode)))) return { match: null, reason: 'outside locked sets' }
+  // An accepted artwork plus a visually supported reading of that same card
+  // outweigh one reading the verifier rejects. Phone log, 2026-12-29: Shark
+  // Typhoon at 73/30, read frc/44 at .998, was refused because a glared
+  // frame (art 107) had read fra/282 at visual 0.
+  if (art && valid.some(r => r.card.name === art.name && visuallySupported(r))) {
+    valid = valid.filter(r => r.card.name === art.name || r.score >= MISREAD_VISUAL_FLOOR)
+  }
   if (!valid.length) {
     if (!art) return { match: null, reason: 'no evidence' }
     const match = newestPrinting?.(art, allowedSets) ?? art
@@ -121,8 +132,11 @@ export function decideDual(art, reads, allowedSets, newestPrinting) {
   // If the default for this exact illustration independently agrees with
   // a clear read, there is no competing printing to resolve. This branch
   // never rescues a failed art match or crosses between illustrations.
-  if (art && supported.size && newestPrinting?.(art, allowedSets)?.id === card.id) {
-    return { match: card, reason: 'same art agreement' }
+  // An unsupported read of that same default changes nothing either: the
+  // scan picks exactly what it would have picked with no read at all.
+  // Refusing it turned Skrelv's Hive at 91/18 and 92/14 into misses.
+  if (art && newestPrinting?.(art, allowedSets)?.id === card.id) {
+    return { match: card, reason: supported.size ? 'same art agreement' : 'newest same art' }
   }
   if (!art && new Set(valid.map(r => r.frameId)).size >= 2 && valid.some(r => r.titleConfirmed)) {
     return { match: card, reason: 'collector + title' }
