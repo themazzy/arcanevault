@@ -22,7 +22,7 @@ it('transfers pixels only for a requested card and skips repeated native frame I
   expect(invoke).toHaveBeenCalledTimes(3)
   expect(frame.detection.corners).toEqual(corners)
   const image = await frame.getFullImageData()
-  expect(invoke).toHaveBeenLastCalledWith('card', { id: 2, read: true })
+  expect(invoke).toHaveBeenLastCalledWith('card', { id: 2, read: true, deferStrip: true })
   expect(cropCorners(image)[2]).toEqual({ x: 640, y: 896 })
   await camera.stop()
   expect(await frame.getFullImageData()).toBeNull()
@@ -54,6 +54,20 @@ it('passes on the native collector strip and its timings, and stays compatible w
   expect(image.nativeTiming).toMatch(/^card encode=21ms age=30ms call=\d+ms decode=\d+ms kb=0$/)
   const older = await (await camera.next()).getFullImageData()
   expect(older.nativeStrip).toBeUndefined()
+})
+
+it('rejects stale deferred pixels and does not start native OCR for a local reader', async () => {
+  const invoke = vi.fn().mockResolvedValueOnce({ id: 8, corners: [] })
+    .mockResolvedValueOnce({ id: 8, value: 'jpeg', reading: true, stripDeferred: true })
+    .mockResolvedValueOnce({ id: 9, strip: 'AQID' })
+    .mockResolvedValueOnce({ id: 8, value: 'jpeg', strip: 'AQID' })
+  const frame = await createCameraX(invoke, async () => ({})).next()
+  const image = await frame.getFullImageData()
+  expect(await image.requestStrip()).toBeNull()
+  const local = await frame.getFullImageData(false)
+  expect(invoke).toHaveBeenLastCalledWith('card', { id: 8, read: false, deferStrip: false })
+  expect([...local.nativeStrip]).toEqual([1, 2, 3])
+  expect(local.requestStrip).toBeUndefined()
 })
 
 it('decodes base64 bytes exactly', () => {

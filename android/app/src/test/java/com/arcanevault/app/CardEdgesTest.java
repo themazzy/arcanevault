@@ -81,6 +81,33 @@ public class CardEdgesTest {
         assertArrayEquals(new float[]{77,185, 197,189, 191,357, 71,353}, next.corners, 5f);
     }
 
+    private void darkCard(int left, int top) {
+        int[] pixels = detector.luminance();
+        for (int y = 0; y < 210; y++) {
+            for (int x = 0; x < 150; x++) {
+                boolean rim = x < 6 || x >= 144 || y < 6 || y >= 195;
+                pixels[(top+y)*256+left+x] = rim ? 13 : 100 + x*y % 55;
+            }
+        }
+    }
+
+    @Test public void separatesTouchingBlackBordersAndTracksTheNextCard() {
+        int[] pixels = detector.luminance();
+        java.util.Arrays.fill(pixels, 90);
+        darkCard(60, 178);
+        darkCard(54, 170);
+        int[] lower = pixels.clone();
+        darkCard(48, 162);
+        CardEdges.Result top = detector.detect();
+        assertNotNull(top);
+        assertArrayEquals(new float[]{48,162, 197,162, 197,371, 48,371}, top.corners, 4f);
+        assertTrue(top.layered);
+        System.arraycopy(lower, 0, pixels, 0, pixels.length);
+        CardEdges.Result next = detector.detect();
+        assertNotNull(next);
+        assertArrayEquals(new float[]{54,170, 203,170, 203,379, 54,379}, next.corners, 4f);
+    }
+
     @Test public void rejectsSpuriousEdgesInNoise() {
         java.util.Random random = new java.util.Random(42);
         int[] pixels = detector.luminance();

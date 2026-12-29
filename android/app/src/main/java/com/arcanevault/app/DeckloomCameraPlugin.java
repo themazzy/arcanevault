@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Base64;
 import android.util.Size;
 import android.view.ViewGroup;
 import androidx.camera.core.Camera;
@@ -176,11 +177,27 @@ public final class DeckloomCameraPlugin extends Plugin {
                 JSObject result = corners != null ? current.heldCard(id, corners) : current.card(id);
                 if (result == null || current != frames) call.reject("Frame expired", "STALE");
                 else {
-                    if (call.getBoolean("read", false)) result.put("reading", startRead(id, current.stripGray(id)));
+                    byte[] gray = current.stripGray(id);
+                    boolean reading = call.getBoolean("read", false) && startRead(id, gray);
+                    result.put("reading", reading);
+                    // Older clients and local OCR still need the pixels immediately.
+                    if (reading && call.getBoolean("deferStrip", false)) result.put("stripDeferred", true);
+                    else if (gray != null) result.put("strip", Base64.encodeToString(gray, Base64.NO_WRAP));
                     call.resolve(result);
                 }
             } catch (RuntimeException e) { call.reject("CameraX crop failed"); }
         });
+    }
+
+    @PluginMethod public void strip(PluginCall call) {
+        CardAnalyzer current = frames;
+        int id = call.getInt("id", -1);
+        byte[] gray = current == null ? null : current.stripGray(id);
+        if (gray == null || current != frames) { call.reject("Frame expired", "STALE"); return; }
+        JSObject result = new JSObject();
+        result.put("id", id);
+        result.put("strip", Base64.encodeToString(gray, Base64.NO_WRAP));
+        call.resolve(result);
     }
 
     // The next analysed frame, kept at full resolution if no card was found

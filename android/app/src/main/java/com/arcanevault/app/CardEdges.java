@@ -71,12 +71,20 @@ final class CardEdges {
         int radius = Math.round(span * (vertical ? .43f : .31f));
         int extent = vertical ? span : Math.round(span * 1.4f);
         int step = -sign * stride;
+        int first = Math.max(5, extent / 5);
+        int last = Math.min((int)(extent * .76f), sign > 0 ? limit - center - 5 : center - 5);
+        // A side only consumes votes in its own search interval. Bound
+        // the neural net work to that interval plus the maximum tilt.
+        int low = center + sign * (sign > 0 ? first : last);
+        int high = center + sign * (sign > 0 ? last : first);
         java.util.Arrays.fill(votes, 0);
         for (int i = 0; i < ROWS; i++) {
             int row = (vertical ? cy : cx) + Math.round((i - 10) * radius / 10f);
             if (row < 0 || row >= (vertical ? h : w)) continue;
             int base = vertical ? row * w : row;
-            for (int v = 9; v < limit - 9; v++) {
+            int margin = Math.round(Math.abs(i - 10) * radius * 18 / 500f);
+            int end = Math.min(limit - 10, high + margin);
+            for (int v = Math.max(9, low - margin); v <= end; v++) {
                 int p = base + v * stride;
                 // Learned rim score over nine samples across the border.
                 if (Math.abs(pixels[p - 2 * step] - pixels[p + 2 * step]) < MIN_STEP) continue;
@@ -85,8 +93,6 @@ final class CardEdges {
         }
         // A stack can have several strong parallel edges. Retain separated
         // peaks so the other three borders can resolve which card they fit.
-        int first = Math.max(5, extent / 5);
-        int last = Math.min((int)(extent * .76f), sign > 0 ? limit - center - 5 : center - 5);
         for (int tilt = -18; tilt <= 18; tilt++) {
             for (int i = 0; i < ROWS; i++) {
                 offsets[(tilt + 18) * ROWS + i] = i * limit + Math.round((i - 10) * radius * tilt / 500f);
@@ -254,9 +260,130 @@ final class CardEdges {
         // With up to six peaks per side, noise can satisfy the per-line
         // threshold by chance. Require a coherent whole-card score too.
         if (bestScore < MIN_SCORE) return null;
+        layered |= refineStack(best);
         Result result = describe(best, support);
         result.layered = layered;
         return result;
+    }
+
+    // When two black borders touch, the outside silhouette can belong to
+    // several cards. Measure the *inside* of the printed frame on each side.
+    // These are scratch arrays for the analyzer thread, reused across frames.
+    private final int[] insets = new int[ROWS];
+    private final float[] frameInsets = new float[8], refined = new float[8];
+
+    private boolean innerLine(float[] q, int side, float width) {
+        int a = 2 * side, b = (a + 2) % 8;
+        boolean vertical = side % 2 == 1;
+        int sign = side == 0 || side == 3 ? 1 : -1;
+        int step = sign * (vertical ? 1 : w);
+        int thickness = Math.max(2, Math.round(width * .021f));
+        // The text box ends higher up to leave room for the collector line.
+        int limit = Math.round(width * (side == 2 ? .26f : .17f));
+        for (int i = 0; i < ROWS; i++) {
+            // Use the central 80% to avoid rounded corners and the power box.
+            float t = .1f + i * .04f;
+            int x = Math.round(q[a] + (q[b] - q[a]) * t);
+            int y = Math.round(q[a+1] + (q[b+1] - q[a+1]) * t);
+            int p = y * w + x, dark = 0;
+            int room = vertical ? (sign > 0 ? w-1-x : x) : (sign > 0 ? h-1-y : y);
+            insets[i] = -1;
+            if (x < 0 || x >= w || y < 0 || y >= h) continue;
+            for (int d = 0; d < Math.min(limit, room); d++, p += step) {
+                int value = pixels[p];
+                if (dark >= thickness && value >= 55 && value - pixels[p-2*step] >= 26 && pixels[p+step] >= 55) {
+                    insets[i] = d;
+                    // Keep the first title edge. Elsewhere a lower card can
+                    // peek out, so prefer the innermost complete band.
+                    if (side == 0) break;
+                }
+                dark = value < 55 ? dark + 1 : 0;
+            }
+        }
+
+        // Fit through well-separated sample pairs. Glare and printed text
+        // are outliers, so only refit points near the best-supported line.
+        int best = 0;
+        float start = 0, slope = 0;
+        for (int i = 0; i < ROWS; i++) {
+            if (insets[i] < 0) continue;
+            for (int j = i + 8; j < ROWS; j++) {
+                if (insets[j] < 0) continue;
+                float s = (insets[j] - insets[i]) / (float)(j - i);
+                if (Math.abs(s) * 25 > width * .15f) continue;
+                int count = 0;
+                for (int k = 0; k < ROWS; k++) {
+                    if (insets[k] >= 0 && Math.abs(insets[k] - insets[i] - (k-i)*s) <= 2) count++;
+                }
+                if (count > best) {
+                    best = count;
+                    start = insets[i] - i*s;
+                    slope = s;
+                }
+            }
+        }
+        if (best < (side == 2 ? 7 : 10)) return false;
+        int n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+        for (int i = 0; i < ROWS; i++) {
+            if (insets[i] < 0 || Math.abs(insets[i] - start - i*slope) > 2) continue;
+            n++;
+            sx += i;
+            sy += insets[i];
+            sxx += i*i;
+            sxy += i*insets[i];
+        }
+        if (n < 2) return false;
+        slope = (float)(n*sxy - sx*sy) / (n*sxx - sx*sx);
+        start = (sy - slope*sx) / n;
+        // Samples 0..20 are at 10..90%, so extrapolate 2.5 steps each way.
+        frameInsets[a] = start - 2.5f*slope;
+        frameInsets[a+1] = start + 22.5f*slope;
+        return true;
+    }
+
+    private boolean refineStack(float[] q) {
+        double top = distance(q, 0, 2), bottom = distance(q, 4, 6);
+        float width = (float)((top + bottom) * .5);
+        double height = (distance(q, 0, 6) + distance(q, 2, 4)) * .5;
+        // At steep perspective the two ends are no longer parallel.
+        if (width < 100 || width / height > .79 || Math.abs(top - bottom) > width * .15) return false;
+        for (int side = 0; side < 4; side++) {
+            if (!innerLine(q, side, width)) return false;
+        }
+        // A normal frame leaves ~4% of card width on each side and ~10%
+        // below the rules box. Recover scale from the two vertical rails.
+        float size = (width - (frameInsets[2]+frameInsets[3]+frameInsets[6]+frameInsets[7]) * .5f) / .92f;
+        System.arraycopy(q, 0, refined, 0, 8);
+        float excessX = 0, excessY = 0;
+        for (int side = 0; side < 4; side++) {
+            int a = side * 2, b = (a+2) % 8;
+            float rim = size * (side == 2 ? .10f : .04f);
+            float start = frameInsets[a] - rim, end = frameInsets[a+1] - rim;
+            if (Math.min(start, end) < -size*.032f || Math.max(start, end) > size*.16f) return false;
+            float excess = (start + end) * .5f;
+            if (excess < size * .016f) continue;
+            int axis = (side + 1) % 2;
+            if (axis == 0) excessX += excess;
+            else excessY += excess;
+            int sign = side == 0 || side == 3 ? 1 : -1;
+            refined[a+axis] += sign * start;
+            refined[b+axis] += sign * end;
+        }
+        // Require independent evidence of overlap in both dimensions.
+        if (excessX < .021f*size || excessY < .028f*size) return false;
+        // The title edge supplies the slope that collector lettering can
+        // distort at the bottom. Keep the measured bottom midpoint.
+        float dy = .5f * ((refined[3]-refined[1]) - (refined[5]-refined[7]));
+        refined[5] += dy;
+        refined[7] -= dy;
+        for (int i = 0; i < 8; i += 2) {
+            if (refined[i] < 0 || refined[i] >= w || refined[i+1] < 0 || refined[i+1] >= h) return false;
+        }
+        double ratio = (distance(refined,0,2) + distance(refined,4,6))
+            / (distance(refined,0,6) + distance(refined,2,4));
+        if (Math.abs(ratio - .716) > .04) return false;
+        System.arraycopy(refined, 0, q, 0, 8);
+        return true;
     }
 
     private Result describe(float[] q, float support) {

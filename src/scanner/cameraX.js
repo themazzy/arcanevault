@@ -94,13 +94,15 @@ export function createCameraX(invoke = call, decode = decodeCard) {
   let closed = false, lastId = 0, canHold = true
   // One identified crop from native: a live slot by frame id, or, with
   // corners, the held frame cut at those corners (its small copy's pixels).
-  async function crop(id, corners) {
+  async function crop(id, corners, read = true) {
     if (closed) return null
     try {
       const start = performance.now()
       // read: APK 906+ starts ML Kit on this frame's collector strip right
       // away (`reading` in the reply). Older APKs ignore the flag.
-      const reply = await invoke('card', corners ? { id, corners: corners.flatMap(p => [p.x, p.y]), read: true } : { id, read: true })
+      const options = { id, read, deferStrip: read }
+      if (corners) options.corners = corners.flatMap(p => [p.x, p.y])
+      const reply = await invoke('card', options)
       if (closed || reply.id !== id) return null
       // The call's time beyond native's own encode is the bridge; decode is
       // base64 to pixels in the WebView.
@@ -110,6 +112,15 @@ export function createCameraX(invoke = call, decode = decodeCard) {
       if (typeof reply.strip === 'string') image.nativeStrip = fromBase64(reply.strip)
       const call = Math.round(answered - start), decoded = Math.round(performance.now() - answered)
       if (reply.reading === true) image.earlyRead = () => collector(id)
+      if (image.earlyRead && reply.stripDeferred === true) {
+        image.requestStrip = async () => {
+          if (closed) return null
+          try {
+            const result = await invoke('strip', { id }, 500)
+            return !closed && result.id === id && typeof result.strip === 'string' ? fromBase64(result.strip) : null
+          } catch { return null }
+        }
+      }
       image.nativeTiming = `card encode=${reply.encode ?? '?'}ms age=${reply.age ?? '?'}ms call=${call}ms decode=${decoded}ms` +
         ` kb=${Math.round(((reply.value?.length ?? 0) + (reply.strip?.length ?? 0)) / 1024)}`
       return image
@@ -149,7 +160,7 @@ export function createCameraX(invoke = call, decode = decodeCard) {
     const image = await decode(reply.value)
     return {
       frameId: reply.id, image, width: reply.width, height: reply.height, copy: reply.copy,
-      getFullImageData: corners => crop(reply.id, corners),
+      getFullImageData: (corners, read) => crop(reply.id, corners, read),
     }
   }
   async function next(timeout = 800) {
@@ -166,7 +177,7 @@ export function createCameraX(invoke = call, decode = decodeCard) {
         return {
           frameId: id, sw: width, sh: height, w: 640, h: 896,
           detection: { corners: corners ?? null, method: detail, thumb, support, quality, clipped },
-          getFullImageData: () => corners ? crop(id) : null,
+          getFullImageData: read => corners ? crop(id, null, read) : null,
           hold: corners ? null : hold,
         }
       }

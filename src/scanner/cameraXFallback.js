@@ -14,7 +14,9 @@ export const JS_FALLBACK_EVERY = 8
 export function shouldTryJsFallback({ nativeMisses, jsMisses, jsActive }) {
   if (jsActive) return true
   if (nativeMisses < JS_FALLBACK_AFTER) return false
-  return jsMisses < JS_FALLBACK_EAGER || jsMisses % JS_FALLBACK_EVERY === 0
+  // Only nativeMisses advances on a skipped probe. Scheduling on jsMisses
+  // would strand the fallback forever after the last eager attempt.
+  return jsMisses < JS_FALLBACK_EAGER || nativeMisses % JS_FALLBACK_EVERY === 0
 }
 
 // Returns null when the APK can't hold a frame (or native found the card in
@@ -36,6 +38,6 @@ export async function locateWithJs(frame, inspect) {
       corners: found.corners.map(p => ({ x: p.x * k, y: p.y * k })),
       method: `js-fallback ${found.method ?? ''} ${held.width}x${held.height} copy=${held.copy ?? '?'}ms js=${ms}ms`.replace(/\s+/g, ' '),
     },
-    getFullImageData: () => held.getFullImageData(found.corners),
+    getFullImageData: read => held.getFullImageData(found.corners, read),
   }
 }

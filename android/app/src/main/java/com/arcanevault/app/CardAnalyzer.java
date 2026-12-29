@@ -64,6 +64,7 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
     synchronized void close() {
         stopped = true;
         latest = null;
+        lastGray = null;
         java.util.Arrays.fill(cards, null);
         java.util.Arrays.fill(strips, null);
         held = heldSmall = heldCard = heldStrip = null;
@@ -157,8 +158,7 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
         return latest != null && now - published <= 220 ? latest : new JSObject();
     }
 
-    // The collector strip the last card() or heldCard() sent, for the
-    // plugin's early ML Kit read of that same frame.
+    // Keep only the last crop's collector strip for ML Kit and focused retries.
     private byte[] lastGray;
     private int lastGrayId = -1;
 
@@ -181,9 +181,7 @@ final class CardAnalyzer implements ImageAnalysis.Analyzer {
         JSObject result = new JSObject();
         result.put("id", id);
         result.put("value", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
-        byte[] gray = strip != null ? stripGray(strip) : null;
-        if (gray != null) result.put("strip", Base64.encodeToString(gray, Base64.NO_WRAP));
-        lastGray = gray;
+        lastGray = strip != null ? stripGray(strip) : null;
         lastGrayId = id;
         result.put("encode", SystemClock.elapsedRealtime() - encodeStart);
         result.put("age", SystemClock.elapsedRealtime() - time);

@@ -1991,10 +1991,20 @@ export default function CardScanner({ onMatch, onClose }) {
     const reader = localReader.current
     const readStrip = gray => reader ? reader.readGray(gray) : readCollector(gray)
     let collectorTask = null, titleCrop = null, collectorCrop = null, stripSource = ''
+    let requestStrip = null
+    async function getCollectorCrop() {
+      if (requestStrip) {
+        const start = performance.now()
+        collectorCrop = normalizeStrip(await requestStrip())
+        requestStrip = null
+        stripSource += 'fetch=' + Math.round(performance.now() - start) + 'ms '
+      }
+      return collectorCrop
+    }
     let cardLoaded = false
     if (corners) {
       const tw = performance.now()
-      const image = await getFullImageData()
+      const image = cameraX ? await getFullImageData(dual && !reader) : await getFullImageData()
       if (!image) return { status: 'notfound', stage: 'expired', timing }
       if (cameraX) timing.capture += performance.now() - tw
       const warpStart = performance.now()
@@ -2002,8 +2012,13 @@ export default function CardScanner({ onMatch, onClose }) {
       // full analysis frame, resampled once instead of after the 640x896
       // crop and its JPEG. Prefer it; the crop's strip stays the fallback.
       const nativeStrip = cameraX && dual ? normalizeStrip(image.nativeStrip) : null
+      // Only a started native read can defer the pixels. Older APKs send
+      // them inline or rely on projection from the JPEG in the worker.
+      if (cameraX && dual && !reader && image.earlyRead) requestStrip = image.requestStrip
+      const early = !reader && (nativeStrip || requestStrip) ? image.earlyRead : null
+      const projectStrip = dual && !nativeStrip && !requestStrip
       if (cameraX && image.nativeTiming) timing.method = [timing.method, image.nativeTiming].filter(Boolean).join(' ')
-      const { ok, strip: cropStrip, title } = await visionClient.loadWarped(image, cameraX ? cropCorners(image) : corners, dual, !!previousRead)
+      const { ok, strip: cropStrip, title } = await visionClient.loadWarped(image, cameraX ? cropCorners(image) : corners, projectStrip, !!previousRead)
       titleCrop = title
       timing.warp += performance.now() - (cameraX ? warpStart : tw)
       // Run text recognition concurrently with the match worker. No
@@ -2011,22 +2026,24 @@ export default function CardScanner({ onMatch, onClose }) {
       // It starts after the first crop: when that crop already decides the
       // card and no other printing shares its illustration, the collector
       // number has no printing left to choose, so it is not read at all.
-      const strip = nativeStrip ?? cropStrip
+      collectorCrop = nativeStrip ?? cropStrip
       const startRead = () => {
-        if (!strip || collectorTask) return
+        if ((!collectorCrop && !early) || collectorTask) return
         if (isDecisiveCandidate(best, bestGap) && !databaseService.hasReprints(best)) {
           collectorTask = Promise.resolve({ status: 'skipped', ms: 0 })
           return
         }
-        collectorCrop = strip
         // APK 906+: Android started reading this strip when it cut the crop,
         // so the answer is usually ready by now. A failed early read falls
         // back to sending the strip as before.
-        const early = nativeStrip && !reader ? image.earlyRead : null
         collectorTask = early
-          ? early().then(r => r.status === 'read' || r.status === 'empty' ? r : readStrip(strip))
-          : readStrip(strip)
-        stripSource = early ? 'native-early ' : nativeStrip ? 'native-strip ' : cameraX ? 'crop-strip ' : ''
+          ? early().then(async r => {
+            if (r.status === 'read' || r.status === 'empty') return r
+            const strip = await getCollectorCrop()
+            return strip ? readStrip(strip) : r
+          })
+          : readStrip(collectorCrop)
+        stripSource = requestStrip ? 'native-deferred ' : early ? 'native-early ' : nativeStrip ? 'native-strip ' : cameraX ? 'crop-strip ' : ''
       }
       if (ok) { cardLoaded = true; await runLadder('corners', dual ? startRead : null) }
       if (dual) startRead()
@@ -2051,7 +2068,8 @@ export default function CardScanner({ onMatch, onClose }) {
       // A focused crop is a replacement reading of this same frame. Never
       // count it as another vote or delay a decisive artwork result.
       if (!key && (ocr?.status === 'read' || ocr?.status === 'empty') && !isDecisiveCandidate(best, bestGap)) {
-        const focused = focusCollector(collectorCrop)
+        const gray = await getCollectorCrop()
+        const focused = gray && focusCollector(gray)
         if (focused) {
           retryMs = ocr.ms
           ocr = await readStrip(focused)
@@ -2532,7 +2550,7 @@ export default function CardScanner({ onMatch, onClose }) {
                 ps.jsHits = (ps.jsHits ?? 0) + 1
                 Object.assign(js, { jsMisses: 0, jsActive: true })
                 detection = found.detection
-                frame = { ...frame, frameId: found.frameId, getFullImageData: found.getFullImageData }
+                frame = { ...frame, held: true, frameId: found.frameId, getFullImageData: found.getFullImageData }
               } else if (found) Object.assign(js, { jsMisses: js.jsMisses + 1, jsActive: false })
             }
           }
@@ -2587,7 +2605,7 @@ export default function CardScanner({ onMatch, onClose }) {
                 stableCount = AUTOSCAN_PROBE_STABLE
               } else {
                 const candidate = {
-                  getFullImageData: frame.getFullImageData,
+                  getFullImageData: frame.getFullImageData, held: frame.held,
                   w: frame.w, h: frame.h, sw: frame.sw, sh: frame.sh, frameId: frame.frameId, corners,
                   detail: detection && `${detection.method} support=${detection.support}% quality=${detection.quality} clipped=${detection.clipped}% ${frame.w}x${frame.h}`,
                   quality: detection?.quality, thumb: detection?.thumb, captured: probeT0,

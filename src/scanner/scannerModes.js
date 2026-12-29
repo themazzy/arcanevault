@@ -24,6 +24,9 @@ export function quickProbe(misses) {
 export function chooseCapture(previous, current, stable, since) {
   if (previous && stable && current.captured - previous.captured <= 350 &&
       sameArtwork(previous.thumb, current.thumb)) {
+    // Android retains four native crops but only one JS fallback frame.
+    // A second hold overwrote the first, even if the first was sharper.
+    if (previous.held && current.held) return current
     return previous.quality > current.quality ? previous : current
   }
   return current.captured - since >= 300 ? current : null

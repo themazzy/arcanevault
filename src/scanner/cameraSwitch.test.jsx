@@ -36,6 +36,7 @@ vi.mock('../components/bottomBarClearance', () => ({ useBottomBarClearance() {},
 vi.mock('../lib/admin', () => ({ isCurrentUserAdmin: vi.fn(async () => true) }))
 vi.mock('./DatabaseService', () => ({ databaseService: {
   status: { phase: 'ready' }, cardCount: 111107,
+  lookupCollector: vi.fn(() => null),
   init: async () => {}, waitUntilFullyLoaded: async () => {},
 } }))
 
@@ -233,7 +234,7 @@ it('keeps old Android APKs on Original even with a persisted CameraX selection',
   await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledOnce())
 })
 
-it('waits for first-run confirmation before routing the clearer CameraX crop to artwork and text matching', async () => {
+it.each(['legacy', 'deferred', 'retry'])('waits for confirmation and routes the clearer CameraX crop to artwork and text matching (%s)', async mode => {
   localStorage.setItem('arcanevault_scanner_autoscan', '1')
   localStorage.setItem('scanner-mode:tester', 'camerax')
   let id = 0
@@ -247,16 +248,22 @@ it('waits for first-run confirmation before routing the clearer CameraX crop to 
       return { id, width: 256, height: 554, corners: hit ? corners : null,
         thumb: [80, 110], quality: id === 2 ? 26 : 8, support: 89, clipped: 0 }
     }
-    if (method === 'card') return { id: params.id, value: 'QQ==' }
+    if (method === 'card') return mode === 'legacy' ? { id: params.id, value: 'QQ==' }
+      : { id: params.id, value: 'QQ==', reading: true, stripDeferred: true }
+    if (method === 'collector') {
+      if (mode === 'retry') throw new Error('Read failed')
+      return { text: 'R 0044\nFRC • EN' }
+    }
+    if (method === 'strip') return { id: params.id, strip: btoa('\x00\xff'.repeat(480 * 96)) }
     return {}
   })
   const image = { width: 640, height: 896 }
   vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ ...image, close: vi.fn() })))
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
-    drawImage: vi.fn(), getImageData: () => image,
+    drawImage: vi.fn(), getImageData: () => ({ ...image }),
   })
   const warp = vi.spyOn(visionClient, 'loadWarped').mockResolvedValue({
-    ok: false, strip: new Uint8Array(480 * 192),
+    ok: false, strip: mode === 'legacy' ? new Uint8Array(480 * 192) : null,
   })
   render(<CardScanner />)
   const proceed = await screen.findByText('Continue to scanner')
@@ -268,11 +275,14 @@ it('waits for first-run confirmation before routing the clearer CameraX crop to 
   expect(warp).not.toHaveBeenCalled()
   fireEvent.click(proceed)
   await waitFor(() => expect(warp).toHaveBeenCalledOnce())
-  expect(Capacitor.nativePromise).toHaveBeenCalledWith('DeckloomCamera', 'card', { id: 2, read: true })
-  expect(warp).toHaveBeenCalledWith(image, [
+  expect(Capacitor.nativePromise).toHaveBeenCalledWith('DeckloomCamera', 'card', { id: 2, read: true, deferStrip: true })
+  expect(warp).toHaveBeenCalledWith(expect.objectContaining({ width: 640, height: 896 }), [
     { x: 0, y: 0 }, { x: 640, y: 0 }, { x: 640, y: 896 }, { x: 0, y: 896 },
-  ], true, false)
-  expect(Capacitor.nativePromise.mock.calls.filter(([name]) => name === 'DeckloomCollector')).toHaveLength(2)
+  ], mode === 'legacy', false)
+  const calls = Capacitor.nativePromise.mock.calls
+  expect(calls.filter(([, method]) => method === 'collector')).toHaveLength(mode === 'legacy' ? 0 : 1)
+  expect(calls.filter(([, method]) => method === 'strip')).toEqual(mode === 'retry' ? [['DeckloomCamera', 'strip', { id: 2 }]] : [])
+  expect(calls.filter(([name]) => name === 'DeckloomCollector')).toHaveLength(mode === 'deferred' ? 1 : 2)
   expect(CameraPreview.start).not.toHaveBeenCalled()
 })
 
