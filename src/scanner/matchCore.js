@@ -173,21 +173,53 @@ export function createMatcher(store) {
     return shortlist.subarray(0, limit)
   }
 
-  // Per-chunk flags, by row, for SCAN_EXCLUDED_NAMES / SCAN_EXCLUDED_SETS.
-  // Rebuilt when chunks stream in, like the band indexes.
-  let excluded = null, excludedCount = -1
+  // Per-chunk flags, by row: EXCLUDED for SCAN_EXCLUDED_NAMES /
+  // SCAN_EXCLUDED_SETS, ART_SERIES for an art card (set `a` + a set code the
+  // pack also holds: atle, amid, amsh…). Rebuilt when chunks stream in.
+  const EXCLUDED = 1, ART_SERIES = 2
+  let rowFlags = null, rowFlagsCount = -1
   function ensureExcluded() {
-    if (excludedCount === store.count) return
+    if (rowFlagsCount === store.count) return
+    const codes = new Set()
+    for (const chunk of store.chunks) for (const code of chunk.sets) if (code) codes.add(code)
+    const isArtSet = code => !!code && code.length > 3 && code[0] === 'a' && codes.has(code.slice(1))
     let globalIdx = 0
-    excluded = store.chunks.map(chunk => {
+    rowFlags = store.chunks.map(chunk => {
+      const artSets = chunk.sets.map(isArtSet)
       const flags = new Uint8Array(chunk.count)
       for (let i = 0; i < chunk.count; i++, globalIdx++) {
-        if (SCAN_EXCLUDED_SETS.has(chunk.sets[chunk.setIdx[i]]) ||
-            SCAN_EXCLUDED_NAMES.has(store.rowName(globalIdx))) flags[i] = 1
+        const code = chunk.sets[chunk.setIdx[i]]
+        if (SCAN_EXCLUDED_SETS.has(code) || SCAN_EXCLUDED_NAMES.has(store.rowName(globalIdx))) flags[i] = EXCLUDED
+        else if (artSets[chunk.setIdx[i]]) flags[i] = ART_SERIES
       }
       return flags
     })
-    excludedCount = store.count
+    rowFlagsCount = store.count
+  }
+  const flagsOf = (globalIdx) => {
+    const loc = store.locate(globalIdx)
+    return loc ? rowFlags[loc.chunkIdx][loc.local] : 0
+  }
+
+  // Face name -> rows of real (non-art) cards, built the first time an art
+  // card wins a rank. An art card shares its illustration with the real
+  // card, and the band shortlist can hold one without the other: in the
+  // simulator (2026-12-29) the real card scored closer in all 3 scans where
+  // an art card was returned, but was never ranked.
+  let faceRows = null, faceRowsCount = -1
+  function realCardRows(artIdx) {
+    if (faceRowsCount !== store.count) {
+      faceRows = new Map()
+      for (let g = 0; g < store.count; g++) {
+        if (flagsOf(g)) continue
+        for (const face of store.rowName(g).split(' // ')) {
+          const list = faceRows.get(face)
+          if (list) { if (list[list.length - 1] !== g) list.push(g) } else faceRows.set(face, [g])
+        }
+      }
+      faceRowsCount = store.count
+    }
+    return faceRows.get(store.rowName(artIdx).split(' // ')[0]) ?? []
   }
 
   /** Per-chunk allowed-set-index flags for a Set of lowercase set codes. */
@@ -238,7 +270,7 @@ export function createMatcher(store) {
 
     ensureExcluded()
     const consider = (chunkIdx, chunk, local, globalIdx) => {
-      if (excluded[chunkIdx][local]) return
+      if (rowFlags[chunkIdx][local] === EXCLUDED) return
       if (allowedFlags && !allowedFlags[chunkIdx][chunk.setIdx[local]]) return
       scanned++
       const base = local * 8
@@ -363,7 +395,17 @@ export function createMatcher(store) {
       let fallback = source
       if (broadFallbackOnWeak && usedIndexedSubset && isWeak(ranked)) {
         ranked = rank(null, query, colorQuery, fullQuery, tileQuery, flags)
+        usedIndexedSubset = false
         fallback = `${source}+broad`
+      }
+      // An art card won from the shortlist: rank its real card beside it.
+      if (usedIndexedSubset && ranked.bestIdx >= 0 && flagsOf(ranked.bestIdx) === ART_SERIES) {
+        const real = realCardRows(ranked.bestIdx)
+        if (real.length) {
+          const pool = new Set(baseCandidates)
+          for (const g of real) pool.add(g)
+          ranked = rank([...pool], query, colorQuery, fullQuery, tileQuery, flags)
+        }
       }
       return { ranked, fallback }
     }

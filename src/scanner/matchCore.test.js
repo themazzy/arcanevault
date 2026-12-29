@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { encodeHashPack, HashPackStore } from './hashPack.js'
 import { createMatcher } from './matchCore.js'
-import { hexToHash, hammingDistance } from './hashCore.js'
+import { hexToHash, hashToHex, hammingDistance } from './hashCore.js'
 import { makeCards } from './hashPack.test.js'
 
 // 3000 cards puts the store above the band-index threshold (2000), so these
@@ -80,6 +80,26 @@ describe('createMatcher', () => {
     const small = buildMatcher(cards.slice(1200, 1300)).matcher.match(hexToHash(cards[1234].phash_hex))
     expect(small.best.id).not.toBe(cards[1234].scryfall_id)
     expect(buildMatcher().matcher.match(hexToHash(CARDS[1234].phash_hex)).best.id).toBe(CARDS[1234].scryfall_id)
+  })
+
+  it('ranks the real card beside an art card that won from the shortlist', () => {
+    // The real card differs from the query in one bit of every band, so the
+    // band index never lists it; the art card keeps every band and differs
+    // by 32 bits elsewhere. The real card is closer and must still win.
+    const query = hexToHash(CARDS[600].phash_hex)
+    const flip = (bits) => { const h = new Uint32Array(query); for (let w = 0; w < 8; w++) for (const b of bits) h[w] ^= 1 << b; return h }
+    const cards = CARDS.map((c, i) =>
+      i === 600 ? { ...c, name: 'Test Dragon // Test Dragon', set_code: 'abbb', phash_hex: hashToHex(flip([6, 7, 22, 23])) }
+        : i === 601 ? { ...c, name: 'Test Dragon', set_code: 'bbb', phash_hex: hashToHex(flip([0, 16])) } : c)
+    const { matcher } = buildMatcher(cards)
+    const result = matcher.match(query)
+    expect(result.best.id).toBe(cards[601].scryfall_id)
+    expect(result.best.distance).toBe(16)
+    // An art card the camera actually sees is still found.
+    expect(matcher.match(hexToHash(cards[600].phash_hex)).best.id).toBe(cards[600].scryfall_id)
+    // Without its art set in the pack, `abbb` is an ordinary set.
+    const plain = buildMatcher(cards.map(c => c.set_code === 'bbb' ? { ...c, set_code: 'eee' } : c)).matcher
+    expect(plain.match(query).best.id).toBe(cards[600].scryfall_id)
   })
 
   it('finds the right card through the band index despite flipped bits', () => {
