@@ -247,6 +247,7 @@ const NATIVE_PROBE_QUALITY   = NATIVE_CAPTURE_QUALITY
 // this, a loop that never reaches a scan produces NO log at all — which is
 // exactly the state that needs diagnosing.
 const PROBE_LOG_INTERVAL_MS  = 2500
+const STARTUP_CONFIRMED_KEY = 'arcanevault_scanner_startup_confirmed'
 const PENDING_KEY         = 'arcanevault_scan_basket'
 const SET_ICON_CACHE_KEY  = 'arcanevault_scan_set_icons'
 const CARD_LANGUAGES = [
@@ -562,26 +563,6 @@ export function isDecisiveCandidate(best, gap) {
   return best.distance <= DECISIVE_DISTANCE && gap >= MATCH_MIN_GAP
 }
 
-
-/**
- * First-run "no scan limit" note.
- *
- * The startup modal is the obvious home for this and the wrong one:
- * `startupCanContinue` flips as soon as the FIRST pack chunk lands, and a
- * 400 ms timer dismisses the modal after that — on a warm IDB cache it is gone
- * before anyone has read a word. The note therefore lives in the live overlay,
- * where the camera is already up and the user is looking at the screen.
- *
- * It stands down for anything that has a better claim on the same space: the
- * startup gate while it is still up, an error, and the first scanned card —
- * the message is about scanning freely, so once they are scanning it has
- * served its purpose whether or not it was explicitly dismissed.
- */
-export function shouldShowScannerIntro({ introSeen, startupVisible, errorMsg, pendingCount }) {
-  if (introSeen || startupVisible || errorMsg) return false
-  return (pendingCount ?? 0) === 0
-}
-
 export function getStableVote(votes) {
   return [...votes.values()].sort((a, b) => {
     if (b.count !== a.count) return b.count - a.count
@@ -876,10 +857,9 @@ export default function CardScanner({ onMatch, onClose }) {
   const [dbReady, setDbReady]     = useState(false)
   const [preparing, setPreparing] = useState(true)
   const [startupDismissed, setStartupDismissed] = useState(false)
-  // One-time "no scan limit" note — see shouldShowScannerIntro for why it is
-  // not on the startup gate.
-  const [introSeen, setIntroSeen] = useState(() => {
-    try { return localStorage.getItem('arcanevault_scanner_intro_seen') === '1' } catch { return true }
+  // The prefetch marker is written on mount, even if the user leaves during setup.
+  const [needsStartupConfirmation] = useState(() => {
+    try { return localStorage.getItem(STARTUP_CONFIRMED_KEY) !== '1' } catch { return true }
   })
   const [errorMsg, setErrorMsg]   = useState(null)
   const [scanning, setScanning]   = useState(false)
@@ -1014,7 +994,7 @@ export default function CardScanner({ onMatch, onClose }) {
   const [setPickerLoading, setSetPickerLoading] = useState(false)
   const [setPickerSearch, setSetPickerSearch] = useState('')
 
-  const isReady = dbReady && cameraStarted && (!dual || readerReady)
+  const isReady = startupDismissed && dbReady && cameraStarted && (!dual || readerReady)
   const availableFlashModes = flashModes.includes('torch')
     ? flashModes.filter(m => m === 'off' || m === 'torch')
     : flashModes
@@ -1039,18 +1019,19 @@ export default function CardScanner({ onMatch, onClose }) {
     (hashesReady || !hashLoadInfo?.totalCount)
   const showStartupModal = !startupDismissed
 
-  // Auto-continue past the startup gate once everything is ready — the modal
-  // is informative during loading, not a required click on every open.
   useEffect(() => {
-    if (startupDismissed || !startupCanContinue) return undefined
+    if (needsStartupConfirmation || startupDismissed || !startupCanContinue) return undefined
     const timer = setTimeout(() => setStartupDismissed(true), 400)
     return () => clearTimeout(timer)
-  }, [startupDismissed, startupCanContinue])
+  }, [needsStartupConfirmation, startupDismissed, startupCanContinue])
 
-  const dismissIntro = useCallback(() => {
-    setIntroSeen(true)
-    try { localStorage.setItem('arcanevault_scanner_intro_seen', '1') } catch {}
-  }, [])
+  function continueToScanner() {
+    if (!startupCanContinue || closing) return
+    if (needsStartupConfirmation) {
+      try { localStorage.setItem(STARTUP_CONFIRMED_KEY, '1') } catch { /* Continue for this session. */ }
+    }
+    setStartupDismissed(true)
+  }
 
   // Persist basket to localStorage whenever it changes
   useEffect(() => { savePending(pendingCards) }, [pendingCards])
@@ -2769,6 +2750,7 @@ export default function CardScanner({ onMatch, onClose }) {
         ready: !cameraStarted ? 'Starting camera' : 'Scanner ready',
       }[hashLoadInfo?.phase] ?? (preparing ? 'Preparing scanner' : 'Scanner ready'))
 
+  const showStartupDetail = !needsStartupConfirmation || errorMsg || hashLoadInfo?.phase === 'network retry needed'
   const startupPhaseBody = errorMsg || ({
     'downloading hashes': 'Scanning can start as soon as the first cards are ready. The rest download in the background.',
     'network retry needed': 'You can scan the cards already loaded. Reopen the scanner to retry the download.',
@@ -2791,7 +2773,7 @@ export default function CardScanner({ onMatch, onClose }) {
       )}
 
       <div className={`${styles.overlay} ${closing ? styles.overlayClosing : styles.overlayEntering}`}>
-        <div className={styles.topBar}>
+        <div className={styles.topBar} inert={showStartupModal}>
           <div className={styles.tools}>
             <button className={styles.closeBtn} onClick={handleClose} aria-label="Close">
               <CloseIcon size={19} />
@@ -2845,6 +2827,14 @@ export default function CardScanner({ onMatch, onClose }) {
                 <ScannerIcon size={24} /> Card scanner
                 <button className={styles.closeBtn} onClick={handleClose} aria-label="Close scanner"><CloseIcon size={18} /></button>
               </div>
+              {needsStartupConfirmation && !errorMsg && (
+                <div className={styles.startupIntro} id="scanner-intro">
+                  <p><strong>Unlimited scans.</strong> DeckLoom stores card fingerprints on this device so it can match cards offline after setup.</p>
+                  <p>Hold one card inside the corners. {autoScan
+                    ? 'Keep it steady until the card appears below.'
+                    : 'Tap Scan when the card is in focus.'}</p>
+                </div>
+              )}
               <div className={styles.startupProgressBlock}>
                 <div className={styles.startupProgressHeader}>
                   <span className={styles.startupProgressTitle}>{startupPhaseTitle}</span>
@@ -2855,13 +2845,14 @@ export default function CardScanner({ onMatch, onClose }) {
                 <div className={`${styles.startupProgressBar} ${startupIndeterminate ? styles.startupProgressBarBusy : ''}`}>
                   <div className={styles.startupProgressFill} style={{ width: `${startupProgress}%` }} />
                 </div>
-                <p className={styles.startupPhaseBody}>{startupPhaseBody}</p>
+                {showStartupDetail && <p className={styles.startupPhaseBody}>{startupPhaseBody}</p>}
               </div>
 
               {!errorMsg && <div className={styles.startupActions}>
                 <button
                   className={styles.startupContinueBtn}
-                  onClick={() => setStartupDismissed(true)}
+                  aria-describedby={needsStartupConfirmation ? 'scanner-intro' : undefined}
+                  onClick={continueToScanner}
                   disabled={!startupCanContinue}
                 >
                   {startupCanContinue ? 'Continue to scanner' : 'Preparing scanner…'}
@@ -2898,18 +2889,7 @@ export default function CardScanner({ onMatch, onClose }) {
           </div>
         )}
 
-        <div className={styles.bottomBar}>
-          {shouldShowScannerIntro({
-            introSeen,
-            startupVisible: showStartupModal,
-            errorMsg,
-            pendingCount: pendingCards.length,
-          }) && (
-            <div className={styles.introNote} role="note">
-              <span><strong>Unlimited scans.</strong> Cards match on this device.</span>
-              <button onClick={dismissIntro} aria-label="Dismiss"><CloseIcon size={15} /></button>
-            </div>
-          )}
+        <div className={styles.bottomBar} inert={showStartupModal}>
           <div className={styles.dock}>
             {latestPending ? (
               <>

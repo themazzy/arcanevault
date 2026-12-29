@@ -116,6 +116,13 @@
 }
 
 .startupEyebrow button { margin-left: auto; }
+.startupIntro {
+  display: grid;
+  gap: 12px;
+  font-size: .95rem;
+  line-height: 1.5;
+}
+.startupIntro strong { color: var(--accent); }
 .startupPhaseBody {
   margin: 0;
   font-size: .86rem;
@@ -235,7 +242,7 @@
 }
 
 .topBar { top: calc(12px + env(safe-area-inset-top, 0px)); }
-.tools, .cameraTools, .scanSummary, .lockedSetBadge, .introNote {
+.tools, .cameraTools, .scanSummary, .lockedSetBadge {
   display: flex;
   align-items: center;
 }
@@ -244,7 +251,7 @@
   justify-content: space-between;
   gap: 8px;
 }
-.tools button, .closeBtn, .lockedSetBadge button, .introNote button, .dock button {
+.tools button, .closeBtn, .lockedSetBadge button, .dock button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -257,7 +264,7 @@
   font: inherit;
   cursor: pointer;
 }
-.tools .closeBtn, .closeBtn, .tools .scanSummary, .cameraTools, .lockedSetBadge, .statusPill, .introNote, .dock {
+.tools .closeBtn, .closeBtn, .tools .scanSummary, .cameraTools, .lockedSetBadge, .statusPill, .dock {
   background: var(--glass);
   border: 1px solid var(--s-border3);
   border-radius: 24px;
@@ -298,7 +305,7 @@
   text-overflow: ellipsis;
 }
 .scanSummary span { flex-shrink: 0; }
-.statusPill, .lockedSetBadge, .introNote {
+.statusPill, .lockedSetBadge {
   font-size: .8rem;
   line-height: 1.4;
   font-weight: 500;
@@ -356,8 +363,6 @@
   bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   max-height: calc(100% - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
-.introNote { color: var(--text-dim); border-radius: 16px; }
-.introNote strong { color: var(--text); }
 .dock {
   width: 100%;
   padding: 0 12px 10px;

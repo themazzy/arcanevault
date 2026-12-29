@@ -233,7 +233,7 @@ it('keeps old Android APKs on Original even with a persisted CameraX selection',
   await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledOnce())
 })
 
-it('routes the clearer CameraX crop into the existing artwork and text pipeline', async () => {
+it('waits for first-run confirmation before routing the clearer CameraX crop to artwork and text matching', async () => {
   localStorage.setItem('arcanevault_scanner_autoscan', '1')
   localStorage.setItem('scanner-mode:tester', 'camerax')
   let id = 0
@@ -259,6 +259,14 @@ it('routes the clearer CameraX crop into the existing artwork and text pipeline'
     ok: false, strip: new Uint8Array(480 * 192),
   })
   render(<CardScanner />)
+  const proceed = await screen.findByText('Continue to scanner')
+  // A warm cache used to dismiss the message after 400 ms.
+  await new Promise(resolve => setTimeout(resolve, 550))
+  expect(screen.getByText('Unlimited scans.')).toBeTruthy()
+  // createCameraX.start consumes one frame to verify the camera is live.
+  expect(id).toBe(1)
+  expect(warp).not.toHaveBeenCalled()
+  fireEvent.click(proceed)
   await waitFor(() => expect(warp).toHaveBeenCalledOnce())
   expect(Capacitor.nativePromise).toHaveBeenCalledWith('DeckloomCamera', 'card', { id: 2, read: true })
   expect(warp).toHaveBeenCalledWith(image, [
@@ -266,6 +274,41 @@ it('routes the clearer CameraX crop into the existing artwork and text pipeline'
   ], true, false)
   expect(Capacitor.nativePromise.mock.calls.filter(([name]) => name === 'DeckloomCollector')).toHaveLength(2)
   expect(CameraPreview.start).not.toHaveBeenCalled()
+})
+
+it('remembers only an explicit confirmation across scanner opens', async () => {
+  localStorage.setItem('arcanevault_scanner_used', '1')
+  const onClose = vi.fn()
+  const first = render(<CardScanner onClose={onClose} />)
+  await screen.findByText('Continue to scanner')
+  fireEvent.click(screen.getByLabelText('Close scanner'))
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  first.unmount()
+
+  const second = render(<CardScanner />)
+  expect(screen.getByText('Unlimited scans.')).toBeTruthy()
+  fireEvent.click(await screen.findByText('Continue to scanner'))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByText('Scan').disabled).toBe(false)
+  second.unmount()
+
+  render(<CardScanner />)
+  expect(screen.queryByText('Unlimited scans.')).toBeNull()
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByText('Scan').disabled).toBe(false)
+})
+
+it('keeps the first-run instructions visible while loading and permits closing without confirming', async () => {
+  let start
+  CameraPreview.start.mockImplementationOnce(() => new Promise(resolve => { start = resolve }))
+  render(<CardScanner />)
+  await waitFor(() => expect(start).toBeTypeOf('function'))
+  const instructions = screen.getByText('Unlimited scans.')
+  expect(screen.getByText('Preparing scanner…').disabled).toBe(true)
+  expect(screen.getByLabelText('Close scanner').disabled).toBe(false)
+  start()
+  await screen.findByText('Continue to scanner')
+  expect(screen.getByText('Unlimited scans.')).toBe(instructions)
 })
 
 it('releases the failed legacy fragment and retries once when the lens is busy', async () => {
