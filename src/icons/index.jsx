@@ -735,3 +735,31 @@ export function PlayerIcon(p) {
     </Icon>
   )
 }
+
+export function PauseIcon(p) {
+  return (
+    <Icon {...p}>
+      <rect x="3.5" y="2" width="3" height="12" rx="1" fill={p.color ?? 'currentColor'} />
+      <rect x="9.5" y="2" width="3" height="12" rx="1" fill={p.color ?? 'currentColor'} />
+    </Icon>
+  )
+}
+
+export function PlayIcon(p) {
+  return (
+    <Icon {...p}>
+      <path d="M4 3a.8.8 0 0 1 1.2-.7l8.4 5a.8.8 0 0 1 0 1.4l-8.4 5A.8.8 0 0 1 4 13Z" fill={p.color ?? 'currentColor'} />
+    </Icon>
+  )
+}
+
+export function NextCardIcon(p) {
+  return (
+    <Icon {...p}>
+      <g stroke={p.color ?? 'currentColor'} strokeWidth="1.2" strokeLinejoin="round" strokeLinecap="round">
+        <rect x="1.5" y="2.5" width="8" height="11" rx="1.5" />
+        <path d="M12 5l2.8 3-2.8 3" />
+      </g>
+    </Icon>
+  )
+}

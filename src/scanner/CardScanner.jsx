@@ -29,7 +29,11 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { CheckIcon, CloseIcon } from '../icons'
+import {
+  AddIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, CloseIcon,
+  DeleteIcon, FoilIcon, LightningIcon, LockIcon, NextCardIcon, PauseIcon, PlayIcon,
+  RemoveIcon, ScannerIcon, SearchIcon, SettingsIcon, StacksViewIcon,
+} from '../icons'
 import CardPreview from '../components/CardPreview'
 import { Capacitor } from '@capacitor/core'
 import { createCameraX, cropCorners, checkCameraX, cameraXMessage, setCameraXTorch, queueCamera } from './cameraX'
@@ -626,6 +630,52 @@ function useAnimatedToggle(duration = 180) {
   return { on, closing: animClosing, show, hide, toggle }
 }
 
+// The live result and the scan list share the same printing and quantity controls.
+function CardActions({ card, setIcon, languages, canFoil, adjustQty, update, pickPrinting, remove }) {
+  const condition = card.condition || 'NM'
+  return (
+    <div className={styles.cardActions} role="group" aria-label={`Edit ${card.name}`}>
+      <div className={styles.quantity}>
+        <button aria-label="Decrease quantity" onClick={() => adjustQty(card.uid, -1)}><RemoveIcon size={18} /></button>
+        <span>{card.qty || 1}</span>
+        <button aria-label="Increase quantity" onClick={() => adjustQty(card.uid, 1)}><AddIcon size={18} /></button>
+      </div>
+      <button className={styles.printingAction} aria-label="Change printing" onClick={() => pickPrinting(card.uid)}>
+        {setIcon ? <img src={setIcon} alt="" className={styles.setIcon} /> : <StacksViewIcon size={19} />}
+        Printing
+      </button>
+      <select
+        value={card.language || 'en'}
+        onChange={e => update(card.uid, { language: e.target.value })}
+        aria-label="Card language"
+        disabled={languages.length <= 1}
+      >
+        {languages.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      <button
+        onClick={() => update(card.uid, { foil: !card.foil })}
+        aria-label={canFoil ? 'Foil' : 'No foil version'}
+        aria-pressed={!!card.foil}
+        disabled={!canFoil}
+      >
+        <FoilIcon size={19} />
+        Foil
+      </button>
+      <button
+        className={condition !== 'NM' ? styles.editedCondition : ''}
+        onClick={() => update(card.uid, { condition: cycleCondition(condition) })}
+        title="Change condition"
+        aria-label={`Condition: ${condition}`}
+      >
+        {condition}
+      </button>
+      <button className={styles.removeAction} onClick={() => remove(card.uid)} aria-label="Remove">
+        <DeleteIcon size={18} />
+      </button>
+    </div>
+  )
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function CardScanner({ onMatch, onClose }) {
@@ -924,6 +974,15 @@ export default function CardScanner({ onMatch, onClose }) {
   const [addFlowCreatingFolder, setAddFlowCreatingFolder] = useState(false)
   const [closing, setClosing] = useState(false)
   const latestPending = pendingCards[0] || null
+  // Bind the editor to the result so an in-flight match cannot redirect edits.
+  const [editingUid, setEditingUid] = useState(null)
+  const editingLatest = !!latestPending && editingUid === latestPending.uid
+  const hideBasket = basketTgl.hide
+
+  useEffect(() => {
+    if (basketExpanded && !latestPending) hideBasket()
+    if (editingUid !== null && !editingLatest) setEditingUid(null)
+  }, [basketExpanded, latestPending, hideBasket, editingUid, editingLatest])
 
   // ── Scanner settings ───────────────────────────────────────────────────────
   const [autoScan, setAutoScan] = useState(() => {
@@ -966,7 +1025,7 @@ export default function CardScanner({ onMatch, onClose }) {
   // the database streams in the background.
   const hashesReady = cardCount > 0
   const startupCanContinue = hashesReady && cameraStarted && !errorMsg
-  // Overall startup progress (0–100). The fingerprint-DB load (step 2) reports a
+  // Overall startup progress (0–100). The fingerprint-DB load reports a
   // 0–100 of its own; we compress it into the first 90% so the bar doesn't sit
   // pinned at 100% during the camera-start tail (no numeric signal there — it
   // falls back to an indeterminate sweep, alongside the early cache check).
@@ -975,7 +1034,7 @@ export default function CardScanner({ onMatch, onClose }) {
     ? 100
     : hashesReady
       ? 92
-      : Math.round(hashPct * 0.9)  // step 2 occupies the first 90%
+      : Math.round(hashPct * 0.9)  // fingerprint loading occupies the first 90%
   const startupIndeterminate = !errorMsg && !startupCanContinue &&
     (hashesReady || !hashLoadInfo?.totalCount)
   const showStartupModal = !startupDismissed
@@ -2382,7 +2441,7 @@ export default function CardScanner({ onMatch, onClose }) {
   // each time, which is why probe stability could never accumulate. Keep
   // handleScan stable, and keep the props from Scanner.jsx stable with it.
   useEffect(() => {
-    if (!autoScan || autoScanPaused || !isReady) return undefined
+    if (!autoScan || autoScanPaused || editingLatest || !isReady) return undefined
     if (addFlowOpen || basketExpanded || manualSearchOpen || settingsOpen || setPickerOpen || printingPickerFor !== null) return undefined
 
     let cancelled = false
@@ -2639,7 +2698,7 @@ export default function CardScanner({ onMatch, onClose }) {
       displayQuadRef.current = null
       setTrackLocked(false)
     }
-  }, [autoScan, autoScanPaused, isReady, addFlowOpen, basketExpanded, manualSearchOpen, settingsOpen, setPickerOpen, printingPickerFor, handleScan, captureFrame, experimental, mode, engine, isNative, cameraX, dual, fallbackCamera])
+  }, [autoScan, autoScanPaused, editingLatest, isReady, addFlowOpen, basketExpanded, manualSearchOpen, settingsOpen, setPickerOpen, printingPickerFor, handleScan, captureFrame, experimental, mode, engine, isNative, cameraX, dual, fallbackCamera])
 
   // ── Derived ────────────────────────────────────────────────────────────────
 
@@ -2710,18 +2769,15 @@ export default function CardScanner({ onMatch, onClose }) {
         ready: !cameraStarted ? 'Starting camera' : 'Scanner ready',
       }[hashLoadInfo?.phase] ?? (preparing ? 'Preparing scanner' : 'Scanner ready'))
 
-  const startupPhaseBody = errorMsg
-    ? errorMsg
-    : ({
-        connecting: 'DeckLoom is checking which card fingerprint data this device already has.',
-        'checking cache': 'DeckLoom is checking whether this device already has the card fingerprint database cached locally.',
-        'downloading hashes': 'First load on a device downloads the card fingerprint database. Scanning unlocks as soon as the first part arrives — the rest continues in the background.',
-        'loading hashes': 'DeckLoom is loading the cached fingerprint database into memory so scans stay fast.',
-        'network retry needed': 'Part of the card database could not be downloaded. You can scan with what is loaded; the missing part is retried the next time the scanner opens.',
-        ready: !cameraStarted
-          ? 'The card database is ready. The scanner is starting the camera feed.'
-          : 'Everything is ready. Continue to open the live scanner.',
-      }[hashLoadInfo?.phase] ?? 'Preparing the scanner environment.')
+  const startupPhaseBody = errorMsg || ({
+    'downloading hashes': 'Scanning can start as soon as the first cards are ready. The rest download in the background.',
+    'network retry needed': 'You can scan the cards already loaded. Reopen the scanner to retry the download.',
+    ready: cameraStarted ? 'Hold one card inside the corners.' : 'Your card library is ready.',
+  }[hashLoadInfo?.phase] ?? 'DeckLoom stores card fingerprints on this device for faster scans.')
+
+  const cardActions = { adjustQty: adjustPendingQty, update: updatePending, pickPrinting: openPrintingPicker, remove: removePending }
+  const totalPrice = scannedValueMeta ? `${scannedValueMeta.symbol}${scannedValueMeta.value.toFixed(2)}` : null
+  const flashLabel = flashSupported ? (flashEnabled ? 'Flash on' : 'Flash off') : 'Flash unavailable'
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -2734,100 +2790,66 @@ export default function CardScanner({ onMatch, onClose }) {
         </>
       )}
 
-      <div className={`${styles.overlay} ${isNative ? styles.overlayNative : ''} ${closing ? styles.overlayClosing : styles.overlayEntering}`}>
-        {/* Top bar */}
+      <div className={`${styles.overlay} ${closing ? styles.overlayClosing : styles.overlayEntering}`}>
         <div className={styles.topBar}>
-          <div className={styles.statusRow}>
-            {errorMsg && (
-              <div className={styles.statusPill}>Error: {errorMsg}</div>
-            )}
-            {!errorMsg && !showStartupModal && hashProgressVisible && (
-              <div className={styles.statusPill}>
-                {hashLoadInfo?.phase === 'network retry needed'
-                  ? `Card DB partial — ${cardCount.toLocaleString()} cards`
-                  : `Card DB ${hashLoadInfo?.progress ?? 0}%`}
-              </div>
-            )}
-          </div>
-          <div className={styles.controlMenu}>
-            <button
-              className={`${styles.menuIconBtn} ${styles.menuCloseBtn}`}
-              onClick={handleClose}
-              title="Close"
-              aria-label="Close"
-            >
-              <CloseIcon size={15} />
+          <div className={styles.tools}>
+            <button className={styles.closeBtn} onClick={handleClose} aria-label="Close">
+              <CloseIcon size={19} />
             </button>
             <button
-              className={`${styles.menuIconBtn} ${basketExpanded ? styles.menuIconBtnActive : ''}`}
-              onClick={() => basketTgl.toggle()}
-              title="Scanned cards"
+              className={styles.scanSummary}
+              onClick={() => { setEditingUid(null); basketTgl.show() }}
               aria-label="Scanned cards"
+              aria-description={`${pendingTotalQty} cards${totalPrice ? `, ${totalPrice}` : ''}`}
+              disabled={!latestPending}
             >
-              <svg viewBox="0 0 24 24" className={styles.menuIcon} aria-hidden="true">
-                <path d="M6 5h12M6 12h12M6 19h12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-              </svg>
-              {pendingTotalQty > 0 && <span className={styles.menuCount}>{pendingTotalQty}</span>}
+              <StacksViewIcon size={21} />
+              <span>{pendingTotalQty}<span className={styles.countUnit}>{pendingTotalQty === 1 ? ' card' : ' cards'}</span></span>
+              {totalPrice && <strong>{totalPrice}</strong>}
+              {latestPending && <ChevronRightIcon size={15} />}
             </button>
-            <button
-              className={styles.menuIconBtn}
-              onClick={() => {
-                manualSearchRequestRef.current += 1
-                setManualSearchQuery('')
-                setManualSearchResults([])
-                setManualSearchLoading(false)
-                manualTgl.show()
-              }}
-              title="Manual add"
-              aria-label="Manual add"
-            >
-              <svg viewBox="0 0 24 24" className={styles.menuIcon} aria-hidden="true">
-                <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-              </svg>
-            </button>
-            <button
-              className={`${styles.menuIconBtn} ${flashEnabled ? styles.menuIconBtnActive : ''}`}
-              onClick={handleFlashToggle}
-              title={flashSupported ? (flashEnabled ? 'Flash on' : 'Flash off') : 'Flash unavailable'}
-              aria-label={flashSupported ? (flashEnabled ? 'Flash on' : 'Flash off') : 'Flash unavailable'}
-              disabled={!flashSupported}
-            >
-              <svg viewBox="0 0 24 24" className={styles.menuIcon} aria-hidden="true">
-                <path d="M13 2L6 13h5l-1 9 8-12h-5l0-8z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-              </svg>
-            </button>
-            <button
-              className={`${styles.menuIconBtn} ${settingsOpen ? styles.menuIconBtnActive : ''}`}
-              onClick={() => settingsTgl.toggle()}
-              title="Scanner settings"
-              aria-label="Scanner settings"
-            >
-              <svg viewBox="0 0 24 24" className={styles.menuIcon} aria-hidden="true">
-                <path d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.92c.04-.36.07-.72.07-1.08s-.03-.73-.07-1.08l2.32-1.82c.21-.16.27-.46.13-.7l-2.2-3.81c-.13-.24-.42-.32-.66-.24l-2.74 1.1c-.57-.44-1.18-.81-1.85-1.09L14.05 2.1A.54.54 0 0 0 13.5 1.6h-3c-.27 0-.5.19-.54.46l-.41 2.89c-.67.28-1.29.65-1.85 1.09L5 4.94c-.25-.09-.53 0-.66.24L2.14 9c-.14.23-.08.53.13.7l2.32 1.82C4.53 11.27 4.5 11.63 4.5 12s.03.73.07 1.08L2.27 14.9c-.21.17-.27.47-.13.7l2.2 3.81c.13.24.41.32.66.24l2.74-1.1c.57.44 1.18.81 1.85 1.09l.41 2.9c.04.26.27.46.54.46h3c.27 0 .5-.2.54-.46l.41-2.9c.67-.28 1.28-.65 1.85-1.09l2.74 1.1c.25.08.53 0 .66-.24l2.2-3.81c.14-.23.08-.53-.13-.7l-2.32-1.82z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
+            <div className={styles.cameraTools}>
+              <button onClick={handleFlashToggle} title={flashLabel} aria-label={flashLabel}
+                aria-pressed={flashEnabled} disabled={!flashSupported}>
+                <LightningIcon size={22} />
+              </button>
+              <button onClick={settingsTgl.show} aria-label="Scanner settings">
+                <SettingsIcon size={21} />
+              </button>
+            </div>
           </div>
+          {!showStartupModal && errorMsg && <div className={styles.statusPill} role="alert">{errorMsg}</div>}
+          {!errorMsg && !showStartupModal && hashProgressVisible && (
+            <div className={styles.statusPill}>
+              {hashLoadInfo?.phase === 'network retry needed'
+                ? `Partial library · ${cardCount.toLocaleString()} cards`
+                : `Loading cards · ${hashPct}%`}
+            </div>
+          )}
+          {lockSet && (
+            <div className={styles.lockedSetBadge}>
+              <LockIcon size={16} />
+              {lockedSets.size === 0 ? 'Scan to lock set' : lockedSets.size === 1
+                ? [...lockedSets][0].toUpperCase() : `${lockedSets.size} sets`}
+              {lockedSets.size > 0 && (
+                <button onClick={() => setLockedSets(new Set())} aria-label="Clear locked sets"><CloseIcon size={15} /></button>
+              )}
+            </div>
+          )}
         </div>
 
         {showStartupModal && (
           <div className={styles.startupModal} role="dialog" aria-modal="true" aria-label="Preparing the scanner">
             <div className={styles.startupCard}>
-              <div className={styles.startupEyebrow}>Card Scanner Setup</div>
-              <p className={styles.startupIntro}>
-                First load on a device can take a while because DeckLoom downloads and caches the card fingerprint database before scanning begins.
-              </p>
-
+              <div className={styles.startupEyebrow}>
+                <ScannerIcon size={24} /> Card scanner
+                <button className={styles.closeBtn} onClick={handleClose} aria-label="Close scanner"><CloseIcon size={18} /></button>
+              </div>
               <div className={styles.startupProgressBlock}>
                 <div className={styles.startupProgressHeader}>
                   <span className={styles.startupProgressTitle}>{startupPhaseTitle}</span>
                   <span className={styles.startupProgressMeta}>
-                    {startupCanContinue
-                      ? 'Ready'
-                      : hashesReady
-                        ? 'Starting camera…'
-                        : (hashLoadInfo?.totalCount
-                            ? `${(hashLoadInfo.loadedCount ?? 0).toLocaleString()} / ${hashLoadInfo.totalCount.toLocaleString()}`
-                            : 'Preparing…')}
+                    {!errorMsg && (startupCanContinue ? 'Ready' : hashLoadInfo?.totalCount && !hashesReady ? `${hashPct}%` : '')}
                   </span>
                 </div>
                 <div className={`${styles.startupProgressBar} ${startupIndeterminate ? styles.startupProgressBarBusy : ''}`}>
@@ -2836,87 +2858,33 @@ export default function CardScanner({ onMatch, onClose }) {
                 <p className={styles.startupPhaseBody}>{startupPhaseBody}</p>
               </div>
 
-              <div className={styles.startupChecklist}>
-                <div className={styles.startupStep}>
-                  <span className={`${styles.startupStepDot} ${(['connecting', 'checking cache'].includes(hashLoadInfo?.phase) || hashProgressVisible || hashesReady) ? styles.startupStepDotDone : ''}`}>1</span>
-                  <div>
-                    <div className={styles.startupStepTitle}>Check local cache</div>
-                    <div className={styles.startupStepBody}>Reuse any hashes already stored on this device before downloading more.</div>
-                  </div>
-                </div>
-                <div className={styles.startupStep}>
-                  <span className={`${styles.startupStepDot} ${(hashProgressVisible || hashesReady) ? styles.startupStepDotDone : ''}`}>2</span>
-                  <div>
-                    <div className={styles.startupStepTitle}>Load card fingerprints</div>
-                    <div className={styles.startupStepBody}>Download and prepare the card fingerprint database used for card matching.</div>
-                  </div>
-                </div>
-                <div className={styles.startupStep}>
-                  <span className={`${styles.startupStepDot} ${cameraStarted ? styles.startupStepDotDone : ''}`}>3</span>
-                  <div>
-                    <div className={styles.startupStepTitle}>Start camera</div>
-                    <div className={styles.startupStepBody}>Start the live camera feed for scanning.</div>
-                  </div>
-                </div>
-              </div>
-
-              <div className={styles.startupActions}>
+              {!errorMsg && <div className={styles.startupActions}>
                 <button
                   className={styles.startupContinueBtn}
                   onClick={() => setStartupDismissed(true)}
                   disabled={!startupCanContinue}
                 >
-                  {startupCanContinue ? 'Continue to scanner' : 'Preparing scanner...'}
+                  {startupCanContinue ? 'Continue to scanner' : 'Preparing scanner…'}
                 </button>
-              </div>
+              </div>}
             </div>
           </div>
         )}
 
-        {/* Tracking frame: follows the detected card quad in green with rounded
-            corners; falls back to a centered red placeholder while no card
-            is being tracked. The path's `d` is animated imperatively by the
-            probe effect's rAF loop — only the locked/idle switch re-renders. */}
+        {/* Keep the tracked path in full viewport coordinates for the probe's rAF loop. */}
         {trackLocked ? (
           <svg className={styles.detectOverlay} aria-hidden="true">
             <path
               ref={trackPathRef}
-              className={`${styles.detectPoly} ${styles.detectPolyFound}`}
+              className={styles.detectPoly}
               d={displayQuadRef.current ? roundedQuadPath(displayQuadRef.current, DETECT_FRAME_RADIUS) : undefined}
             />
           </svg>
         ) : (
-          <div className={styles.trackFrameIdle} aria-hidden="true" />
-        )}
-
-        {pendingCards.length > 0 && (
-          <div className={styles.scannedValueBadge}>
-            <span className={styles.scannedValueBadgeLabel}>Scanned Value</span>
-            <span className={styles.scannedValueBadgeAmount}>
-              {scannedValueMeta ? `${scannedValueMeta.symbol}${scannedValueMeta.value.toFixed(2)}` : '—'}
-            </span>
+          <div className={styles.trackFrameIdle} data-auto={autoScan} aria-hidden="true">
+            <span /><span /><span /><span />
           </div>
         )}
-
-        {/* Status elements fixed at frame center — spinner, set lock badge */}
-        <div className={styles.frameCenterContent}>
-          {preparing && !errorMsg && !hashProgressVisible && !showStartupModal && <div className={styles.preparingSpinner}>+</div>}
-          {lockSet && lockedSets.size > 0 && (
-            <div className={styles.lockedSetBadge}>
-              <span className={styles.lockedSetIcon}>⬡</span>
-              {lockedSets.size === 1
-                ? [...lockedSets][0].toUpperCase()
-                : `${lockedSets.size} sets`}
-              <button className={styles.lockedSetClear} onClick={() => setLockedSets(new Set())} title="Clear locked sets"><CloseIcon size={13} /></button>
-            </div>
-          )}
-          {lockSet && lockedSets.size === 0 && (
-            <div className={styles.lockedSetBadge} style={{ opacity: 0.45 }}>
-              <span className={styles.lockedSetIcon}>⬡</span>
-              Scan to lock set
-            </div>
-          )}
-        </div>
 
         {/* Debug strip */}
         {DEBUG && debugInfo && (
@@ -2930,151 +2898,101 @@ export default function CardScanner({ onMatch, onClose }) {
           </div>
         )}
 
-        {/* First-run note: no scan limit. Self-hides on the first scanned card. */}
-        {shouldShowScannerIntro({
-          introSeen,
-          startupVisible: showStartupModal,
-          errorMsg,
-          pendingCount: pendingCards.length,
-        }) && (
-          <div className={styles.introNote} role="note">
-            <div className={styles.introNoteBody}>
-              <strong>Scan as many cards as you like.</strong> The card database lives on this
-              device, so matching never touches a server — there is no scan limit and nothing to
-              pay for.
-            </div>
-            <button
-              type="button"
-              className={styles.introNoteClose}
-              onClick={dismissIntro}
-              aria-label="Dismiss"
-            >
-              <CloseIcon size={13} />
-            </button>
-          </div>
-        )}
-
-        {/* Bottom bar */}
         <div className={styles.bottomBar}>
-          {latestPending && (
-            <div className={styles.latestCardBar}>
-              <div className={styles.latestCardMain}>
-                {latestPending.imageUri
-                  ? <img src={latestPending.imageUri} className={styles.latestCardImg} alt={latestPending.name} />
-                  : <div className={styles.latestCardImgPlaceholder}>{latestPending.name[0]}</div>
-                }
-                <div className={styles.latestCardInfo}>
-                  <div className={styles.latestCardName} title={latestPending.name}>{latestPending.name}</div>
-                  <div className={styles.latestCardMeta}>
-                    {latestPending.setCode?.toUpperCase() || '—'}
-                    {latestPending.collNum ? ` #${latestPending.collNum}` : ''}
-                  </div>
-                  <div className={styles.latestCardPrice}>
-                    {latestPriceMeta && latestPriceMeta.value >= minPriceThreshold ? formatPriceMeta(latestPriceMeta) : '—'}
-                  </div>
-                </div>
-              </div>
-              <div className={styles.latestCardActions}>
-                <div className={styles.latestQtyControls}>
-                  <button
-                    className={styles.latestQtyBtn}
-                    onClick={() => adjustPendingQty(latestPending.uid, -1)}
-                    title="Decrease quantity"
-                    aria-label="Decrease quantity"
-                  >
-                    -
-                  </button>
-                  <div className={styles.latestQtyValue}>{latestPending.qty || 1}</div>
-                  <button
-                    className={styles.latestQtyBtn}
-                    onClick={() => adjustPendingQty(latestPending.uid, 1)}
-                    title="Increase quantity"
-                    aria-label="Increase quantity"
-                  >
-                    +
-                  </button>
-                </div>
-                <button
-                  className={styles.latestActionIconBtn}
-                  onClick={() => openPrintingPicker(latestPending.uid)}
-                  title="Change printing"
-                  aria-label="Change printing"
-                >
-                  {latestSetIcon
-                    ? <img src={latestSetIcon} alt="" className={styles.latestSetIcon} />
-                    : (
-                      <svg viewBox="0 0 24 24" className={styles.latestActionIcon} aria-hidden="true">
-                        <path d="M6 4h9l3 3v13H6z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                        <path d="M15 4v4h4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                      </svg>
-                    )}
-                </button>
-                <select
-                  className={styles.latestLanguageSelect}
-                  value={latestPending.language || 'en'}
-                  onChange={e => updatePending(latestPending.uid, { language: e.target.value })}
-                  title="Card language"
-                  aria-label="Card language"
-                  disabled={latestLanguageOptions.length <= 1}
-                >
-                  {latestLanguageOptions.map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-                <button
-                  className={`${styles.latestActionIconBtn} ${latestPending.foil ? styles.latestActionBtnActive : ''}`}
-                  onClick={() => updatePending(latestPending.uid, { foil: !latestPending.foil })}
-                  title={hasFoilVersion ? (latestPending.foil ? 'Foil on' : 'Foil off') : 'No foil version'}
-                  aria-label={hasFoilVersion ? (latestPending.foil ? 'Foil on' : 'Foil off') : 'No foil version'}
-                  disabled={!hasFoilVersion}
-                >
-                  <span className={styles.latestFoilIcon} aria-hidden="true">✦</span>
-                </button>
-                <button
-                  className={`${styles.latestActionIconBtn} ${styles.conditionBtn} ${(latestPending.condition || 'NM') !== 'NM' ? styles.latestActionBtnActive : ''}`}
-                  onClick={() => updatePending(latestPending.uid, { condition: cycleCondition(latestPending.condition || 'NM') })}
-                  title={`Condition: ${latestPending.condition || 'NM'} — tap to cycle`}
-                  aria-label={`Condition: ${latestPending.condition || 'NM'}`}
-                >
-                  {latestPending.condition || 'NM'}
-                </button>
-                <button
-                  className={`${styles.latestActionIconBtn} ${styles.latestActionDanger}`}
-                  onClick={() => removePending(latestPending.uid)}
-                  title="Remove"
-                  aria-label="Remove"
-                >
-                  <span className={styles.latestActionX} aria-hidden="true"><CloseIcon size={11} /></span>
-                </button>
-              </div>
+          {shouldShowScannerIntro({
+            introSeen,
+            startupVisible: showStartupModal,
+            errorMsg,
+            pendingCount: pendingCards.length,
+          }) && (
+            <div className={styles.introNote} role="note">
+              <span><strong>Unlimited scans.</strong> Cards match on this device.</span>
+              <button onClick={dismissIntro} aria-label="Dismiss"><CloseIcon size={15} /></button>
             </div>
           )}
+          <div className={styles.dock}>
+            {latestPending ? (
+              <>
+                <button
+                  className={styles.latestCard}
+                  onClick={() => setEditingUid(editingLatest ? null : latestPending.uid)}
+                  aria-expanded={editingLatest}
+                >
+                  {latestPending.imageUri
+                    ? <img src={latestPending.imageUri} className={styles.latestImage} alt="" />
+                    : <span className={styles.latestImage}>{latestPending.name[0]}</span>}
+                  <span className={styles.latestInfo} aria-live="polite">
+                    <strong>{latestPending.name}</strong>
+                    <span className={styles.latestMeta}>
+                      {latestSetIcon && <img src={latestSetIcon} alt="" className={styles.setIcon} />}
+                      {latestPending.setCode?.toUpperCase() || '—'}
+                      {latestPending.collNum ? ` #${latestPending.collNum}` : ''}
+                      {latestPending.foil && <FoilIcon size={17} />}
+                      {latestPending.qty > 1 && <b>×{latestPending.qty}</b>}
+                    </span>
+                  </span>
+                  {latestPriceMeta && latestPriceMeta.value >= minPriceThreshold && (
+                    <span className={styles.latestPrice}>{formatPriceMeta(latestPriceMeta)}</span>
+                  )}
+                  {editingLatest ? <ChevronDownIcon size={17} /> : <ChevronUpIcon size={17} />}
+                </button>
+                {editingLatest && (
+                  <CardActions {...cardActions} card={latestPending} setIcon={latestSetIcon}
+                    languages={latestLanguageOptions} canFoil={hasFoilVersion} />
+                )}
+              </>
+            ) : (
+              <div className={styles.guidance}>
+                <span className={styles.modeDot} data-paused={autoScanPaused || !isReady} />
+                {!isReady ? 'Getting ready…' : autoScanPaused ? 'Scanning paused'
+                  : !autoScan ? 'Frame a card and tap Scan'
+                  : trackLocked ? 'Hold steady' : 'Align one card inside the corners'}
+              </div>
+            )}
 
-          {/* Scan button / auto-scan pause-resume */}
-          <div className={styles.btnRow}>
-            {isReady && !autoScan && (
-              <button className={styles.primaryBtn} onClick={handleScan} disabled={scanning}>
-                Scan
-              </button>
-            )}
-            {isReady && autoScan && (
-              <button
-                className={`${styles.autoScanPauseBtn} ${autoScanPaused ? styles.autoScanPauseBtnPaused : ''}`}
-                onClick={() => setAutoScanPaused(v => !v)}
-              >
-                <span className={styles.autoScanDot} />
-                {autoScanPaused ? 'Resume' : 'Pause'}
-              </button>
-            )}
-            {isReady && autoScan && (
-              <button
-                className={styles.nextCardBtn}
-                onClick={resetAutoScanGuard}
-                title="Scanning a different card with the same name (e.g. another basic land)? Tap this first."
-              >
-                Next Card
-              </button>
-            )}
+            <div className={styles.dockControls}>
+              {editingLatest ? (
+                <button className={styles.scanAction} onClick={() => setEditingUid(null)}>
+                  <CheckIcon size={18} /> Done
+                </button>
+              ) : (
+                <>
+                  <button
+                    className={styles.sideAction}
+                    onClick={() => {
+                      manualSearchRequestRef.current += 1
+                      setManualSearchQuery('')
+                      setManualSearchResults([])
+                      setManualSearchLoading(false)
+                      manualTgl.show()
+                    }}
+                    aria-label="Manual add"
+                  >
+                    <SearchIcon size={20} /> Add manually
+                  </button>
+                  {autoScan ? (
+                    <>
+                      <button className={styles.scanAction} disabled={!isReady} onClick={() => setAutoScanPaused(v => !v)}>
+                        {autoScanPaused ? <PlayIcon size={18} /> : <PauseIcon size={18} />}
+                        {autoScanPaused ? 'Resume' : 'Pause'}
+                      </button>
+                      <button
+                        className={styles.sideAction}
+                        disabled={!isReady}
+                        onClick={resetAutoScanGuard}
+                        title="Allow another scan of the same card"
+                      >
+                        <NextCardIcon size={21} /> Next card
+                      </button>
+                    </>
+                  ) : (
+                    <button className={styles.scanAction} onClick={handleScan} disabled={!isReady || scanning}>
+                      <ScannerIcon size={21} /> {scanning ? 'Scanning…' : 'Scan'}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -3086,11 +3004,11 @@ export default function CardScanner({ onMatch, onClose }) {
             <span className={styles.overlayPanelTitle}>
               Scanned Cards
               <span className={styles.overlayPanelTitleValue}>
-                {scannedValueMeta ? `${scannedValueMeta.symbol}${scannedValueMeta.value.toFixed(2)}` : '—'}
+                {totalPrice || '—'}
               </span>
             </span>
             <span className={styles.overlayPanelCount}>{pendingTotalQty}</span>
-            <button className={styles.closeBtn} onClick={() => basketTgl.hide()}><CloseIcon size={13} /></button>
+            <button className={styles.closeBtn} aria-label="Close scanned cards" onClick={() => basketTgl.hide()}><CloseIcon size={17} /></button>
           </div>
           <div className={styles.historyList}>
             {pendingCards.map(card => {
@@ -3142,79 +3060,8 @@ export default function CardScanner({ onMatch, onClose }) {
                         {historyPriceMeta ? formatPriceMeta(historyPriceMeta) : '—'}
                       </div>
                     </div>
-                    <div className={styles.historyItemActions}>
-                      <div className={styles.historyQtyControls}>
-                        <button
-                          className={styles.historyQtyBtn}
-                          onClick={() => adjustPendingQty(card.uid, -1)}
-                          title="Decrease quantity"
-                          aria-label="Decrease quantity"
-                        >
-                          -
-                        </button>
-                        <div className={styles.historyQtyValue}>{card.qty || 1}</div>
-                        <button
-                          className={styles.historyQtyBtn}
-                          onClick={() => adjustPendingQty(card.uid, 1)}
-                          title="Increase quantity"
-                          aria-label="Increase quantity"
-                        >
-                          +
-                        </button>
-                      </div>
-                      <button
-                        className={styles.historyActionIconBtn}
-                        onClick={() => openPrintingPicker(card.uid)}
-                        title="Change printing"
-                        aria-label="Change printing"
-                      >
-                        {historySetIcon
-                          ? <img src={historySetIcon} alt="" className={styles.historySetIcon} />
-                          : (
-                            <svg viewBox="0 0 24 24" className={styles.historyActionIcon} aria-hidden="true">
-                              <path d="M6 4h9l3 3v13H6z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                              <path d="M15 4v4h4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                            </svg>
-                          )}
-                      </button>
-                      <select
-                        className={styles.historyLanguageSelect}
-                        value={card.language || 'en'}
-                        onChange={e => updatePending(card.uid, { language: e.target.value })}
-                        title="Card language"
-                        aria-label="Card language"
-                        disabled={historyLanguageOptions.length <= 1}
-                      >
-                        {historyLanguageOptions.map(([value, label]) => (
-                          <option key={value} value={value}>{label}</option>
-                        ))}
-                      </select>
-                      <button
-                        className={`${styles.historyActionIconBtn} ${card.foil ? styles.latestActionBtnActive : ''}`}
-                        onClick={() => updatePending(card.uid, { foil: !card.foil })}
-                        title={historyHasFoilVersion ? (card.foil ? 'Foil on' : 'Foil off') : 'No foil version'}
-                        aria-label={historyHasFoilVersion ? (card.foil ? 'Foil on' : 'Foil off') : 'No foil version'}
-                        disabled={!historyHasFoilVersion}
-                      >
-                        <span className={styles.historyFoilIcon} aria-hidden="true">✦</span>
-                      </button>
-                      <button
-                        className={`${styles.historyActionIconBtn} ${styles.conditionBtn} ${(card.condition || 'NM') !== 'NM' ? styles.latestActionBtnActive : ''}`}
-                        onClick={() => updatePending(card.uid, { condition: cycleCondition(card.condition || 'NM') })}
-                        title={`Condition: ${card.condition || 'NM'} — tap to cycle`}
-                        aria-label={`Condition: ${card.condition || 'NM'}`}
-                      >
-                        {card.condition || 'NM'}
-                      </button>
-                      <button
-                        className={`${styles.historyActionIconBtn} ${styles.latestActionDanger}`}
-                        onClick={() => removePending(card.uid)}
-                        title="Remove"
-                        aria-label="Remove"
-                      >
-                        <span className={styles.historyActionX} aria-hidden="true"><CloseIcon size={11} /></span>
-                      </button>
-                    </div>
+                    <CardActions {...cardActions} card={card} setIcon={historySetIcon}
+                      languages={historyLanguageOptions} canFoil={historyHasFoilVersion} />
                   </div>
                 </div>
               )
@@ -3235,7 +3082,7 @@ export default function CardScanner({ onMatch, onClose }) {
         <div className={`${styles.overlayPanel}${printingPickerClosing ? ` ${styles.overlayPanelClosing}` : ''}`}>
           <div className={styles.overlayPanelHeader}>
             <span className={styles.overlayPanelTitle}>Choose Printing</span>
-            <button className={styles.closeBtn} onClick={closePrintingPicker}><CloseIcon size={13} /></button>
+            <button className={styles.closeBtn} aria-label="Close printing picker" onClick={closePrintingPicker}><CloseIcon size={17} /></button>
           </div>
           <div className={styles.searchInputRow}>
             <SearchInput
@@ -3258,24 +3105,25 @@ export default function CardScanner({ onMatch, onClose }) {
               const foilPriceMeta = getPriceWithMeta(sf, true, { price_source })
               const activePriceMeta = getPriceWithMeta(sf, pickerCard?.foil, { price_source })
               return (
-                <div
+                <button
                   key={sf.id}
+                  aria-pressed={isActive}
                   className={`${styles.printingCard} ${isActive ? styles.printingCardActive : ''}`}
                   onClick={() => selectPrinting(printingPickerFor, sf)}
                 >
-                  {img && <img src={img} className={styles.printingCardImg} alt={sf.name} />}
-                  <div className={styles.printingCardLabel}>
+                  {img && <img loading="lazy" src={img} className={styles.printingCardImg} alt={sf.name} />}
+                  <span className={styles.printingCardLabel}>
                     {setIcon && <img src={setIcon} alt="" className={styles.printingCardSetIcon} />}
                     <span>{sf.set?.toUpperCase()} #{sf.collector_number}{formatAttractionLights(sf) ? ` · Lights ${formatAttractionLights(sf)}` : ''}{sf.released_at ? ` · ${sf.released_at.slice(0, 4)}` : ''}</span>
-                  </div>
-                  <div className={styles.printingCardPrice}>
+                  </span>
+                  <span className={styles.printingCardPrice}>
                     {activePriceMeta ? formatPriceMeta(activePriceMeta) : '—'}
-                  </div>
-                  <div className={styles.printingCardPriceMeta}>
+                  </span>
+                  <span className={styles.printingCardPriceMeta}>
                     <span>R {regularPriceMeta ? formatPriceMeta(regularPriceMeta) : '—'}</span>
                     <span>F {foilPriceMeta ? formatPriceMeta(foilPriceMeta) : '—'}</span>
-                  </div>
-                </div>
+                  </span>
+                </button>
               )
             })}
           </div>
@@ -3287,7 +3135,7 @@ export default function CardScanner({ onMatch, onClose }) {
         <div className={`${styles.overlayPanel}${manualSearchClosing ? ` ${styles.overlayPanelClosing}` : ''}`}>
           <div className={styles.overlayPanelHeader}>
             <span className={styles.overlayPanelTitle}>Add Card Manually</span>
-            <button className={styles.closeBtn} onClick={() => { manualSearchRequestRef.current += 1; manualTgl.hide(); setManualSearchQuery(''); setManualSearchResults([]); setManualSearchLoading(false) }}><CloseIcon size={13} /></button>
+            <button className={styles.closeBtn} aria-label="Close manual add" onClick={() => { manualSearchRequestRef.current += 1; manualTgl.hide(); setManualSearchQuery(''); setManualSearchResults([]); setManualSearchLoading(false) }}><CloseIcon size={17} /></button>
           </div>
           <div className={styles.searchInputRow}>
             <SearchInput
@@ -3327,10 +3175,10 @@ export default function CardScanner({ onMatch, onClose }) {
             <span className={styles.overlayPanelTitle}>
               Add {pendingTotalQty} Card{pendingTotalQty !== 1 ? 's' : ''}
               <span className={styles.overlayPanelTitleValue}>
-                {scannedValueMeta ? `${scannedValueMeta.symbol}${scannedValueMeta.value.toFixed(2)}` : '—'}
+                {totalPrice || '—'}
               </span>
             </span>
-            <button className={styles.closeBtn} onClick={() => addFlowTgl.hide()}><CloseIcon size={13} /></button>
+            <button className={styles.closeBtn} aria-label="Close save options" onClick={() => addFlowTgl.hide()}><CloseIcon size={17} /></button>
           </div>
 
           {/* Review list */}
@@ -3422,7 +3270,7 @@ export default function CardScanner({ onMatch, onClose }) {
         <div className={`${styles.overlayPanel}${settingsClosing ? ` ${styles.overlayPanelClosing}` : ''}`}>
           <div className={styles.overlayPanelHeader}>
             <span className={styles.overlayPanelTitle}>Scanner Settings</span>
-            <button className={styles.closeBtn} onClick={() => settingsTgl.hide()}><CloseIcon size={13} /></button>
+            <button className={styles.closeBtn} aria-label="Close scanner settings" onClick={() => settingsTgl.hide()}><CloseIcon size={17} /></button>
           </div>
 
           <div className={styles.settingsRow}>
@@ -3430,7 +3278,7 @@ export default function CardScanner({ onMatch, onClose }) {
               <span className={styles.settingsRowTitle}>Auto-scan</span>
               <span className={styles.settingsRowDesc}>Scan continuously without pressing the button</span>
             </div>
-            <button role="switch" aria-checked={autoScan}
+            <button role="switch" aria-label="Auto-scan" aria-checked={autoScan}
               className={`${styles.toggle} ${autoScan ? styles.toggleOn : ''}`}
               onClick={() => setAutoScan(v => !v)}>
               <span className={styles.toggleThumb} />
@@ -3442,7 +3290,7 @@ export default function CardScanner({ onMatch, onClose }) {
               <span className={styles.settingsRowTitle}>Prefer foils</span>
               <span className={styles.settingsRowDesc}>Scanned cards are pre-selected as foil when available</span>
             </div>
-            <button role="switch" aria-checked={preferFoil}
+            <button role="switch" aria-label="Prefer foils" aria-checked={preferFoil}
               className={`${styles.toggle} ${preferFoil ? styles.toggleOn : ''}`}
               onClick={() => setPreferFoil(v => !v)}>
               <span className={styles.toggleThumb} />
@@ -3454,7 +3302,7 @@ export default function CardScanner({ onMatch, onClose }) {
               <span className={styles.settingsRowTitle}>Scan sounds</span>
               <span className={styles.settingsRowDesc}>Play a tone when a card is matched — pitch varies by card value</span>
             </div>
-            <button role="switch" aria-checked={scanSounds}
+            <button role="switch" aria-label="Scan sounds" aria-checked={scanSounds}
               className={`${styles.toggle} ${scanSounds ? styles.toggleOn : ''}`}
               onClick={() => setScanSounds(v => !v)}>
               <span className={styles.toggleThumb} />
@@ -3467,9 +3315,9 @@ export default function CardScanner({ onMatch, onClose }) {
               <span className={styles.settingsRowDesc}>Hide price on cards worth less than this amount (0 = always show)</span>
             </div>
             <div className={styles.settingsNumericInput}>
-              <button className={styles.settingsNumericBtn} onClick={() => setMinPriceThreshold(v => Math.max(0, +(v - 0.5).toFixed(2)))}>−</button>
+              <button className={styles.settingsNumericBtn} aria-label="Decrease minimum price" onClick={() => setMinPriceThreshold(v => Math.max(0, +(v - 0.5).toFixed(2)))}>−</button>
               <span className={styles.settingsNumericValue}>{minPriceThreshold === 0 ? 'Off' : `${minPriceThreshold.toFixed(2)}`}</span>
-              <button className={styles.settingsNumericBtn} onClick={() => setMinPriceThreshold(v => +(v + 0.5).toFixed(2))}>+</button>
+              <button className={styles.settingsNumericBtn} aria-label="Increase minimum price" onClick={() => setMinPriceThreshold(v => +(v + 0.5).toFixed(2))}>+</button>
             </div>
           </div>
 
@@ -3492,7 +3340,7 @@ export default function CardScanner({ onMatch, onClose }) {
                           <span key={code} className={styles.setChip}>
                             {getSetIcon(setIcons, code) && <img src={getSetIcon(setIcons, code)} alt="" className={styles.setChipIcon} />}
                             {code.toUpperCase()}
-                            <button className={styles.setChipRemove} onClick={() => setLockedSets(prev => { const next = new Set(prev); next.delete(code); return next })} title={`Remove ${code.toUpperCase()}`}><CloseIcon size={13} /></button>
+                            <button className={styles.setChipRemove} onClick={() => setLockedSets(prev => { const next = new Set(prev); next.delete(code); return next })} title={`Remove ${code.toUpperCase()}`}><CloseIcon size={17} /></button>
                           </span>
                         ))}
                         <button className={styles.settingsInlineBtn} onClick={() => setLockedSets(new Set())}>Clear all</button>
@@ -3502,7 +3350,7 @@ export default function CardScanner({ onMatch, onClose }) {
                 )}
               </span>
             </div>
-            <button role="switch" aria-checked={lockSet}
+            <button role="switch" aria-label="Lock set" aria-checked={lockSet}
               className={`${styles.toggle} ${lockSet ? styles.toggleOn : ''}`}
               onClick={() => setLockSet(v => !v)}>
               <span className={styles.toggleThumb} />
@@ -3616,7 +3464,7 @@ export default function CardScanner({ onMatch, onClose }) {
         <div className={`${styles.overlayPanel}${setPickerClosing ? ` ${styles.overlayPanelClosing}` : ''}`}>
           <div className={styles.overlayPanelHeader}>
             <span className={styles.overlayPanelTitle}>Lock Sets</span>
-            <button className={styles.closeBtn} onClick={() => setPickerTgl.hide()}><CloseIcon size={13} /></button>
+            <button className={styles.closeBtn} aria-label="Close set picker" onClick={() => setPickerTgl.hide()}><CloseIcon size={17} /></button>
           </div>
           <div className={styles.setPickerSearch}>
             <SearchInput
@@ -3635,7 +3483,7 @@ export default function CardScanner({ onMatch, onClose }) {
                 <span key={code} className={styles.setChip}>
                   {getSetIcon(setIcons, code) && <img src={getSetIcon(setIcons, code)} alt="" className={styles.setChipIcon} />}
                   {code.toUpperCase()}
-                  <button className={styles.setChipRemove} onClick={() => setLockedSets(prev => { const next = new Set(prev); next.delete(code); return next })}><CloseIcon size={13} /></button>
+                  <button className={styles.setChipRemove} onClick={() => setLockedSets(prev => { const next = new Set(prev); next.delete(code); return next })}><CloseIcon size={17} /></button>
                 </span>
               ))}
               <button className={styles.settingsInlineBtn} onClick={() => setLockedSets(new Set())}>Clear all</button>

@@ -295,3 +295,116 @@ it('distinguishes a missing plugin on build 894 and allows a live bridge retry',
   expect(logs).toContain('[cameraX] advertised=false test=missing')
   await waitFor(() => expect(getScanLog().some(e => e.line.includes('[cameraX] advertised=false test=ready'))).toBe(true))
 })
+
+vi.mock('../lib/scryfall', async importOriginal => ({
+  ...await importOriginal(),
+  sfGet: async path => path.startsWith('/cards/')
+    ? { prices: { eur: '1.50', eur_foil: '2.50' }, finishes: ['nonfoil', 'foil'] }
+    : null,
+}))
+
+function loadScanList() {
+  localStorage.setItem('arcanevault_scanner_sounds', '0')
+  localStorage.setItem('arcanevault_scan_basket', JSON.stringify([{
+    uid: 'one', id: 'frc-63', name: 'Talisman of Indulgence', setCode: 'frc', collNum: '63',
+    qty: 1, foil: false, language: 'en', condition: 'NM',
+  }]))
+}
+
+it('keeps the dock compact and edits the same card in the live result and the scan list', async () => {
+  loadScanList()
+  render(<CardScanner />)
+  fireEvent.click(await screen.findByText('Continue to scanner'))
+  const summary = screen.getByLabelText('Scanned cards')
+  await waitFor(() => expect(summary.textContent).toContain('€1.50'))
+  const result = screen.getByRole('button', { name: /Talisman of Indulgence/ })
+  expect(result.getAttribute('aria-expanded')).toBe('false')
+  expect(screen.queryByLabelText('Increase quantity')).toBeNull()
+  fireEvent.click(result)
+  expect(result.getAttribute('aria-expanded')).toBe('true')
+  fireEvent.click(screen.getByLabelText('Increase quantity'))
+  fireEvent.click(screen.getByLabelText('Foil'))
+  fireEvent.click(screen.getByLabelText('Condition: NM'))
+  expect(summary.textContent).toContain('€5.00')
+  expect(screen.getByLabelText('Change printing')).toBeTruthy()
+  expect(screen.getByLabelText('Card language').value).toBe('en')
+  fireEvent.click(screen.getByText('Done'))
+  expect(screen.getByText('Scan').disabled).toBe(false)
+  expect(result.textContent).toContain('×2')
+  fireEvent.click(summary)
+  expect(screen.getByLabelText('Foil').getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByLabelText('Condition: LP')).toBeTruthy()
+  fireEvent.click(screen.getByLabelText('Decrease quantity'))
+  expect(summary.textContent).toContain('€2.50')
+  fireEvent.click(screen.getByLabelText('Remove'))
+  expect(summary.disabled).toBe(true)
+  expect(screen.queryByText('Scanned Cards')).toBeNull()
+  expect(JSON.parse(localStorage.getItem('arcanevault_scan_basket'))).toEqual([])
+  expect(CameraPreview.start).toHaveBeenCalledOnce()
+})
+
+it('suspends CameraX probes for editing and respects a deliberate pause afterward', async () => {
+  loadScanList()
+  localStorage.setItem('arcanevault_scanner_autoscan', '1')
+  localStorage.setItem('scanner-mode:tester', 'camerax')
+  let probes = 0
+  Capacitor.nativePromise.mockImplementation(async (name, method) => {
+    if (method === 'capabilities') return { version: 1 }
+    if (method === 'probe') return { id: ++probes, width: 256, height: 554, corners: null }
+    return { text: '' }
+  })
+  render(<CardScanner />)
+  fireEvent.click(await screen.findByText('Continue to scanner'))
+  await waitFor(() => expect(probes).toBeGreaterThan(0))
+  fireEvent.click(screen.getByText('Talisman of Indulgence'))
+  const before = probes
+  await new Promise(resolve => setTimeout(resolve, 180))
+  expect(probes).toBe(before)
+  fireEvent.click(screen.getByText('Done'))
+  await waitFor(() => expect(probes).toBeGreaterThan(before))
+  fireEvent.click(screen.getByText('Pause'))
+  fireEvent.click(screen.getByText('Talisman of Indulgence'))
+  fireEvent.click(screen.getByText('Done'))
+  fireEvent.click(screen.getByText('Resume'))
+  const resumed = probes
+  await waitFor(() => expect(probes).toBeGreaterThan(resumed))
+  expect(Capacitor.nativePromise.mock.calls.filter(([, method]) => method === 'start')).toHaveLength(1)
+})
+
+it('keeps search and settings reachable before the first result', async () => {
+  render(<CardScanner />)
+  fireEvent.click(await screen.findByText('Continue to scanner'))
+  expect(screen.getByLabelText('Scanned cards').disabled).toBe(true)
+  fireEvent.click(screen.getByLabelText('Manual add'))
+  expect(screen.getByPlaceholderText('Search card name…')).toBeTruthy()
+  fireEvent.click(screen.getByLabelText('Close manual add'))
+  await waitFor(() => expect(screen.queryByText('Add Card Manually')).toBeNull())
+  fireEvent.click(screen.getByLabelText('Scanner settings'))
+  fireEvent.click(screen.getByRole('switch', { name: 'Auto-scan' }))
+  expect(screen.getByText('Pause')).toBeTruthy()
+  expect(screen.getByText('Next card')).toBeTruthy()
+  expect(CameraPreview.start).toHaveBeenCalledOnce()
+})
+
+vi.mock('../lib/cardSearch', async importOriginal => ({
+  ...await importOriginal(),
+  fetchPrintingsByName: async name => [
+    { id: 'frc-63', name, set: 'frc', collector_number: '63' },
+    { id: 'mrd-255', name, set: 'mrd', collector_number: '255' },
+  ],
+}))
+
+it('returns to the same expanded result after changing its printing', async () => {
+  loadScanList()
+  render(<CardScanner />)
+  fireEvent.click(await screen.findByText('Continue to scanner'))
+  fireEvent.click(screen.getByText('Talisman of Indulgence'))
+  fireEvent.click(screen.getByLabelText('Change printing'))
+  expect((await screen.findByRole('button', { name: /FRC #63/, pressed: true })).disabled).toBe(false)
+  fireEvent.change(screen.getByPlaceholderText(/Filter by set/), { target: { value: '#255' } })
+  expect(screen.queryByRole('button', { name: /FRC #63/, pressed: true })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /MRD #255/ }))
+  await waitFor(() => expect(screen.queryByText('Choose Printing')).toBeNull())
+  expect(screen.getByRole('button', { name: /Talisman of Indulgence/, expanded: true }).textContent).toContain('MRD #255')
+  expect(CameraPreview.start).toHaveBeenCalledOnce()
+})
