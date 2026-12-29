@@ -66,6 +66,22 @@ describe('createMatcher', () => {
     expect(result.totalCount).toBe(3000)
   })
 
+  it('never returns a Blank Card or an Unknown Event playtest card', () => {
+    const cards = CARDS.map((c, i) => i === 1234 ? { ...c, name: 'Blank Card' }
+      : i === 2345 ? { ...c, set_code: 'unk' } : c)
+    const { matcher } = buildMatcher(cards)
+    for (const idx of [1234, 2345]) {
+      const result = matcher.match(hexToHash(cards[idx].phash_hex))
+      expect(result.best.id).not.toBe(cards[idx].scryfall_id)
+      expect(result.best.distance).toBeGreaterThan(0)
+    }
+    // Excluded under a locked set too, and on a store below the index size.
+    expect(matcher.match(hexToHash(cards[2345].phash_hex), null, null, { allowedSets: new Set(['unk']) }).best).toBeNull()
+    const small = buildMatcher(cards.slice(1200, 1300)).matcher.match(hexToHash(cards[1234].phash_hex))
+    expect(small.best.id).not.toBe(cards[1234].scryfall_id)
+    expect(buildMatcher().matcher.match(hexToHash(CARDS[1234].phash_hex)).best.id).toBe(CARDS[1234].scryfall_id)
+  })
+
   it('finds the right card through the band index despite flipped bits', () => {
     const { matcher } = buildMatcher()
     for (const idx of [3, 500, 1500, 2999]) {

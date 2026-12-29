@@ -55,6 +55,15 @@ const TILE_W_FULL = 0.35
 // touches, not the descriptor).
 export const tileKeepCount = (tileCount) => tileCount - Math.floor(tileCount / 4)
 
+// Printings the scanner never returns. Heavy glare washes an artwork white,
+// and these sit closest to a white or placeholder artwork: World
+// Championship "Blank Card" inserts (10 rows) and the Unknown Event
+// playtest cards (set `unk`, 559 rows). In the simulator (2026-12-29) they
+// were 7 of 11 wrong cards on 2,720 scans and 9 of 13 on 530 unusual-card
+// scans. Owners add one by search instead. Remove an entry to undo.
+export const SCAN_EXCLUDED_NAMES = new Set(['Blank Card'])
+export const SCAN_EXCLUDED_SETS = new Set(['unk'])
+
 export function createMatcher(store) {
   // CSR band indexes over global row indices (art always; full when the pack
   // carries full-card hashes — a glare-corrupted art hash can miss the true
@@ -164,6 +173,23 @@ export function createMatcher(store) {
     return shortlist.subarray(0, limit)
   }
 
+  // Per-chunk flags, by row, for SCAN_EXCLUDED_NAMES / SCAN_EXCLUDED_SETS.
+  // Rebuilt when chunks stream in, like the band indexes.
+  let excluded = null, excludedCount = -1
+  function ensureExcluded() {
+    if (excludedCount === store.count) return
+    let globalIdx = 0
+    excluded = store.chunks.map(chunk => {
+      const flags = new Uint8Array(chunk.count)
+      for (let i = 0; i < chunk.count; i++, globalIdx++) {
+        if (SCAN_EXCLUDED_SETS.has(chunk.sets[chunk.setIdx[i]]) ||
+            SCAN_EXCLUDED_NAMES.has(store.rowName(globalIdx))) flags[i] = 1
+      }
+      return flags
+    })
+    excludedCount = store.count
+  }
+
   /** Per-chunk allowed-set-index flags for a Set of lowercase set codes. */
   function buildAllowedFlags(allowedSets) {
     return store.chunks.map(chunk => {
@@ -210,7 +236,9 @@ export function createMatcher(store) {
       return sum / tileKeep   // mean over kept tiles — same 0–256 scale
     }
 
+    ensureExcluded()
     const consider = (chunkIdx, chunk, local, globalIdx) => {
+      if (excluded[chunkIdx][local]) return
       if (allowedFlags && !allowedFlags[chunkIdx][chunk.setIdx[local]]) return
       scanned++
       const base = local * 8
