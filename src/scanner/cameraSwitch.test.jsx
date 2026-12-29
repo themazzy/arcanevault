@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { Capacitor } from '@capacitor/core'
 import { App } from '@capacitor/app'
 import { isCurrentUserAdmin } from '../lib/admin'
@@ -358,45 +358,61 @@ vi.mock('../lib/scryfall', async importOriginal => ({
 
 function loadScanList() {
   localStorage.setItem('arcanevault_scanner_sounds', '0')
+  localStorage.setItem('arcanevault_scan_set_icons', JSON.stringify({ frc: '/frc.svg' }))
   localStorage.setItem('arcanevault_scan_basket', JSON.stringify([{
     uid: 'one', id: 'frc-63', name: 'Talisman of Indulgence', setCode: 'frc', collNum: '63',
-    qty: 1, foil: false, language: 'en', condition: 'NM',
+    qty: 1, foil: false, language: 'en', condition: 'NM', imageUri: '/talisman.jpg',
   }]))
 }
 
-it('keeps the dock compact and edits the same card in the live result and the scan list', async () => {
+it('edits the latest card directly while keeping scan controls available and the list in sync', async () => {
   loadScanList()
   render(<CardScanner />)
   fireEvent.click(await screen.findByText('Continue to scanner'))
   const summary = screen.getByLabelText('Scanned cards')
   await waitFor(() => expect(summary.textContent).toContain('€1.50'))
-  const result = screen.getByRole('button', { name: /Talisman of Indulgence/ })
-  expect(result.getAttribute('aria-expanded')).toBe('false')
-  expect(screen.queryByLabelText('Increase quantity')).toBeNull()
-  fireEvent.click(result)
-  expect(result.getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByText('Talisman of Indulgence').closest('button')).toBeNull()
+  expect(screen.getByLabelText('Manual add')).toBeTruthy()
+  expect(screen.getByText('Scan').disabled).toBe(false)
   fireEvent.click(screen.getByLabelText('Increase quantity'))
   fireEvent.click(screen.getByLabelText('Foil'))
   fireEvent.click(screen.getByLabelText('Condition: NM'))
   expect(summary.textContent).toContain('€5.00')
   expect(screen.getByLabelText('Change printing')).toBeTruthy()
   expect(screen.getByLabelText('Card language').value).toBe('en')
-  fireEvent.click(screen.getByText('Done'))
   expect(screen.getByText('Scan').disabled).toBe(false)
-  expect(result.textContent).toContain('×2')
+  expect(screen.getByLabelText('Quantity').textContent).toBe('2')
   fireEvent.click(summary)
-  expect(screen.getByLabelText('Foil').getAttribute('aria-pressed')).toBe('true')
-  expect(screen.getByLabelText('Condition: LP')).toBeTruthy()
-  fireEvent.click(screen.getByLabelText('Decrease quantity'))
+  const row = within(screen.getByRole('listitem'))
+  expect(row.getByLabelText('View card image').querySelector('img').getAttribute('src')).toBe('/talisman.jpg')
+  const printing = row.getByLabelText('Change printing')
+  expect(printing.textContent).toBe('')
+  expect(printing.querySelector('img').getAttribute('src')).toBe('/frc.svg')
+  expect(row.getByLabelText('Foil').getAttribute('aria-pressed')).toBe('true')
+  expect(row.getByLabelText('Condition: LP')).toBeTruthy()
+  fireEvent.click(row.getByLabelText('Decrease quantity'))
   expect(summary.textContent).toContain('€2.50')
-  fireEvent.click(screen.getByLabelText('Remove'))
+  fireEvent.click(row.getByLabelText('Remove'))
   expect(summary.disabled).toBe(true)
   expect(screen.queryByText('Scanned Cards')).toBeNull()
   expect(JSON.parse(localStorage.getItem('arcanevault_scan_basket'))).toEqual([])
   expect(CameraPreview.start).toHaveBeenCalledOnce()
 })
 
-it('suspends CameraX probes for editing and respects a deliberate pause afterward', async () => {
+it('opens the printing picker from the list icon and applies the selection to that row', async () => {
+  loadScanList()
+  render(<CardScanner />)
+  fireEvent.click(await screen.findByText('Continue to scanner'))
+  fireEvent.click(screen.getByLabelText('Scanned cards'))
+  const row = within(screen.getByRole('listitem'))
+  fireEvent.click(row.getByLabelText('Change printing'))
+  fireEvent.click(await screen.findByRole('button', { name: /MRD #255/ }))
+  await waitFor(() => expect(screen.queryByText('Choose Printing')).toBeNull())
+  expect(row.getByText('MRD #255')).toBeTruthy()
+  expect(row.getByLabelText('Change printing').querySelector('svg')).toBeTruthy()
+})
+
+it('keeps CameraX running with the editor visible and respects pause across printing changes', async () => {
   loadScanList()
   localStorage.setItem('arcanevault_scanner_autoscan', '1')
   localStorage.setItem('scanner-mode:tester', 'camerax')
@@ -409,15 +425,19 @@ it('suspends CameraX probes for editing and respects a deliberate pause afterwar
   render(<CardScanner />)
   fireEvent.click(await screen.findByText('Continue to scanner'))
   await waitFor(() => expect(probes).toBeGreaterThan(0))
-  fireEvent.click(screen.getByText('Talisman of Indulgence'))
+  const initial = probes
+  fireEvent.click(screen.getByLabelText('Foil'))
+  await waitFor(() => expect(probes).toBeGreaterThan(initial))
+  fireEvent.click(screen.getByLabelText('Change printing'))
+  await screen.findByText('Choose Printing')
   const before = probes
   await new Promise(resolve => setTimeout(resolve, 180))
   expect(probes).toBe(before)
-  fireEvent.click(screen.getByText('Done'))
+  fireEvent.click(screen.getByLabelText('Close printing picker'))
   await waitFor(() => expect(probes).toBeGreaterThan(before))
   fireEvent.click(screen.getByText('Pause'))
-  fireEvent.click(screen.getByText('Talisman of Indulgence'))
-  fireEvent.click(screen.getByText('Done'))
+  fireEvent.click(screen.getByLabelText('Condition: NM'))
+  expect(screen.getByLabelText('Condition: LP')).toBeTruthy()
   fireEvent.click(screen.getByText('Resume'))
   const resumed = probes
   await waitFor(() => expect(probes).toBeGreaterThan(resumed))
@@ -447,17 +467,17 @@ vi.mock('../lib/cardSearch', async importOriginal => ({
   ],
 }))
 
-it('returns to the same expanded result after changing its printing', async () => {
+it('keeps the latest card controls visible after changing its printing', async () => {
   loadScanList()
   render(<CardScanner />)
   fireEvent.click(await screen.findByText('Continue to scanner'))
-  fireEvent.click(screen.getByText('Talisman of Indulgence'))
   fireEvent.click(screen.getByLabelText('Change printing'))
   expect((await screen.findByRole('button', { name: /FRC #63/, pressed: true })).disabled).toBe(false)
   fireEvent.change(screen.getByPlaceholderText(/Filter by set/), { target: { value: '#255' } })
   expect(screen.queryByRole('button', { name: /FRC #63/, pressed: true })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /MRD #255/ }))
   await waitFor(() => expect(screen.queryByText('Choose Printing')).toBeNull())
-  expect(screen.getByRole('button', { name: /Talisman of Indulgence/, expanded: true }).textContent).toContain('MRD #255')
+  expect(screen.getByText('MRD #255')).toBeTruthy()
+  expect(screen.getByLabelText('Condition: NM')).toBeTruthy()
   expect(CameraPreview.start).toHaveBeenCalledOnce()
 })

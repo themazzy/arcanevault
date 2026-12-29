@@ -30,7 +30,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
-  AddIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, CloseIcon,
+  AddIcon, CheckIcon, ChevronRightIcon, CloseIcon,
   DeleteIcon, FoilIcon, LightningIcon, LockIcon, NextCardIcon, PauseIcon, PlayIcon,
   RemoveIcon, ScannerIcon, SearchIcon, SettingsIcon, StacksViewIcon,
 } from '../icons'
@@ -611,19 +611,24 @@ function useAnimatedToggle(duration = 180) {
   return { on, closing: animClosing, show, hide, toggle }
 }
 
-// The live result and the scan list share the same printing and quantity controls.
+function CardQuantity({ card, adjustQty }) {
+  return (
+    <div className={styles.quantity} role="group" aria-label="Quantity">
+      <button aria-label="Decrease quantity" onClick={() => adjustQty(card.uid, -1)}><RemoveIcon size={18} /></button>
+      <span>{card.qty || 1}</span>
+      <button aria-label="Increase quantity" onClick={() => adjustQty(card.uid, 1)}><AddIcon size={18} /></button>
+    </div>
+  )
+}
+
+// In the live view the quantity stepper sits beside the name to save camera space.
 function CardActions({ card, setIcon, languages, canFoil, adjustQty, update, pickPrinting, remove }) {
   const condition = card.condition || 'NM'
   return (
     <div className={styles.cardActions} role="group" aria-label={`Edit ${card.name}`}>
-      <div className={styles.quantity}>
-        <button aria-label="Decrease quantity" onClick={() => adjustQty(card.uid, -1)}><RemoveIcon size={18} /></button>
-        <span>{card.qty || 1}</span>
-        <button aria-label="Increase quantity" onClick={() => adjustQty(card.uid, 1)}><AddIcon size={18} /></button>
-      </div>
-      <button className={styles.printingAction} aria-label="Change printing" onClick={() => pickPrinting(card.uid)}>
+      {adjustQty && <CardQuantity card={card} adjustQty={adjustQty} />}
+      <button className={styles.printingAction} aria-label="Change printing" title="Change printing" onClick={() => pickPrinting(card.uid)}>
         {setIcon ? <img src={setIcon} alt="" className={styles.setIcon} /> : <StacksViewIcon size={19} />}
-        Printing
       </button>
       <select
         value={card.language || 'en'}
@@ -643,7 +648,7 @@ function CardActions({ card, setIcon, languages, canFoil, adjustQty, update, pic
         Foil
       </button>
       <button
-        className={condition !== 'NM' ? styles.editedCondition : ''}
+        className={`${styles.conditionAction} ${condition !== 'NM' ? styles.editedCondition : ''}`}
         onClick={() => update(card.uid, { condition: cycleCondition(condition) })}
         title="Change condition"
         aria-label={`Condition: ${condition}`}
@@ -954,15 +959,11 @@ export default function CardScanner({ onMatch, onClose }) {
   const [addFlowCreatingFolder, setAddFlowCreatingFolder] = useState(false)
   const [closing, setClosing] = useState(false)
   const latestPending = pendingCards[0] || null
-  // Bind the editor to the result so an in-flight match cannot redirect edits.
-  const [editingUid, setEditingUid] = useState(null)
-  const editingLatest = !!latestPending && editingUid === latestPending.uid
   const hideBasket = basketTgl.hide
 
   useEffect(() => {
     if (basketExpanded && !latestPending) hideBasket()
-    if (editingUid !== null && !editingLatest) setEditingUid(null)
-  }, [basketExpanded, latestPending, hideBasket, editingUid, editingLatest])
+  }, [basketExpanded, latestPending, hideBasket])
 
   // ── Scanner settings ───────────────────────────────────────────────────────
   const [autoScan, setAutoScan] = useState(() => {
@@ -2440,7 +2441,7 @@ export default function CardScanner({ onMatch, onClose }) {
   // each time, which is why probe stability could never accumulate. Keep
   // handleScan stable, and keep the props from Scanner.jsx stable with it.
   useEffect(() => {
-    if (!autoScan || autoScanPaused || editingLatest || !isReady) return undefined
+    if (!autoScan || autoScanPaused || !isReady) return undefined
     if (addFlowOpen || basketExpanded || manualSearchOpen || settingsOpen || setPickerOpen || printingPickerFor !== null) return undefined
 
     let cancelled = false
@@ -2697,7 +2698,7 @@ export default function CardScanner({ onMatch, onClose }) {
       displayQuadRef.current = null
       setTrackLocked(false)
     }
-  }, [autoScan, autoScanPaused, editingLatest, isReady, addFlowOpen, basketExpanded, manualSearchOpen, settingsOpen, setPickerOpen, printingPickerFor, handleScan, captureFrame, experimental, mode, engine, isNative, cameraX, dual, fallbackCamera])
+  }, [autoScan, autoScanPaused, isReady, addFlowOpen, basketExpanded, manualSearchOpen, settingsOpen, setPickerOpen, printingPickerFor, handleScan, captureFrame, experimental, mode, engine, isNative, cameraX, dual, fallbackCamera])
 
   // ── Derived ────────────────────────────────────────────────────────────────
 
@@ -2775,7 +2776,7 @@ export default function CardScanner({ onMatch, onClose }) {
     ready: cameraStarted ? 'Hold one card inside the corners.' : 'Your card library is ready.',
   }[hashLoadInfo?.phase] ?? 'DeckLoom stores card fingerprints on this device for faster scans.')
 
-  const cardActions = { adjustQty: adjustPendingQty, update: updatePending, pickPrinting: openPrintingPicker, remove: removePending }
+  const cardActions = { update: updatePending, pickPrinting: openPrintingPicker, remove: removePending }
   const totalPrice = scannedValueMeta ? `${scannedValueMeta.symbol}${scannedValueMeta.value.toFixed(2)}` : null
   const flashLabel = flashSupported ? (flashEnabled ? 'Flash on' : 'Flash off') : 'Flash unavailable'
 
@@ -2798,7 +2799,7 @@ export default function CardScanner({ onMatch, onClose }) {
             </button>
             <button
               className={styles.scanSummary}
-              onClick={() => { setEditingUid(null); basketTgl.show() }}
+              onClick={basketTgl.show}
               aria-label="Scanned cards"
               aria-description={`${pendingTotalQty} cards${totalPrice ? `, ${totalPrice}` : ''}`}
               disabled={!latestPending}
@@ -2890,7 +2891,7 @@ export default function CardScanner({ onMatch, onClose }) {
             />
           </svg>
         ) : (
-          <div className={styles.trackFrameIdle} data-auto={autoScan} aria-hidden="true">
+          <div className={styles.trackFrameIdle} data-auto={autoScan} data-result={!!latestPending} aria-hidden="true">
             <span /><span /><span /><span />
           </div>
         )}
@@ -2907,38 +2908,31 @@ export default function CardScanner({ onMatch, onClose }) {
           </div>
         )}
 
-        <div className={styles.bottomBar} inert={showStartupModal}>
+        <div className={styles.bottomBar} inert={showStartupModal || basketExpanded || printingPickerFor !== null}>
           <div className={styles.dock}>
             {latestPending ? (
-              <>
-                <button
-                  className={styles.latestCard}
-                  onClick={() => setEditingUid(editingLatest ? null : latestPending.uid)}
-                  aria-expanded={editingLatest}
-                >
+              <div key={latestPending.uid}>
+                <div className={styles.latestCard}>
                   {latestPending.imageUri
                     ? <img src={latestPending.imageUri} className={styles.latestImage} alt="" />
                     : <span className={styles.latestImage}>{latestPending.name[0]}</span>}
                   <span className={styles.latestInfo} aria-live="polite">
                     <strong>{latestPending.name}</strong>
                     <span className={styles.latestMeta}>
-                      {latestSetIcon && <img src={latestSetIcon} alt="" className={styles.setIcon} />}
-                      {latestPending.setCode?.toUpperCase() || '—'}
-                      {latestPending.collNum ? ` #${latestPending.collNum}` : ''}
-                      {latestPending.foil && <FoilIcon size={17} />}
-                      {latestPending.qty > 1 && <b>×{latestPending.qty}</b>}
+                      <span>
+                        {latestPending.setCode?.toUpperCase() || '—'}
+                        {latestPending.collNum ? ` #${latestPending.collNum}` : ''}
+                      </span>
+                      {latestPriceMeta && latestPriceMeta.value >= minPriceThreshold && (
+                        <span className={styles.latestPrice}>{formatPriceMeta(latestPriceMeta)}</span>
+                      )}
                     </span>
                   </span>
-                  {latestPriceMeta && latestPriceMeta.value >= minPriceThreshold && (
-                    <span className={styles.latestPrice}>{formatPriceMeta(latestPriceMeta)}</span>
-                  )}
-                  {editingLatest ? <ChevronDownIcon size={17} /> : <ChevronUpIcon size={17} />}
-                </button>
-                {editingLatest && (
-                  <CardActions {...cardActions} card={latestPending} setIcon={latestSetIcon}
-                    languages={latestLanguageOptions} canFoil={hasFoilVersion} />
-                )}
-              </>
+                  <CardQuantity card={latestPending} adjustQty={adjustPendingQty} />
+                </div>
+                <CardActions {...cardActions} card={latestPending} setIcon={latestSetIcon}
+                  languages={latestLanguageOptions} canFoil={hasFoilVersion} />
+              </div>
             ) : (
               <div className={styles.guidance}>
                 <span className={styles.modeDot} data-paused={autoScanPaused || !isReady} />
@@ -2949,46 +2943,38 @@ export default function CardScanner({ onMatch, onClose }) {
             )}
 
             <div className={styles.dockControls}>
-              {editingLatest ? (
-                <button className={styles.scanAction} onClick={() => setEditingUid(null)}>
-                  <CheckIcon size={18} /> Done
-                </button>
-              ) : (
+              <button
+                className={styles.sideAction}
+                onClick={() => {
+                  manualSearchRequestRef.current += 1
+                  setManualSearchQuery('')
+                  setManualSearchResults([])
+                  setManualSearchLoading(false)
+                  manualTgl.show()
+                }}
+                aria-label="Manual add"
+              >
+                <SearchIcon size={20} /> Add manually
+              </button>
+              {autoScan ? (
                 <>
+                  <button className={styles.scanAction} disabled={!isReady} onClick={() => setAutoScanPaused(v => !v)}>
+                    {autoScanPaused ? <PlayIcon size={18} /> : <PauseIcon size={18} />}
+                    {autoScanPaused ? 'Resume' : 'Pause'}
+                  </button>
                   <button
                     className={styles.sideAction}
-                    onClick={() => {
-                      manualSearchRequestRef.current += 1
-                      setManualSearchQuery('')
-                      setManualSearchResults([])
-                      setManualSearchLoading(false)
-                      manualTgl.show()
-                    }}
-                    aria-label="Manual add"
+                    disabled={!isReady}
+                    onClick={resetAutoScanGuard}
+                    title="Allow another scan of the same card"
                   >
-                    <SearchIcon size={20} /> Add manually
+                    <NextCardIcon size={21} /> Next card
                   </button>
-                  {autoScan ? (
-                    <>
-                      <button className={styles.scanAction} disabled={!isReady} onClick={() => setAutoScanPaused(v => !v)}>
-                        {autoScanPaused ? <PlayIcon size={18} /> : <PauseIcon size={18} />}
-                        {autoScanPaused ? 'Resume' : 'Pause'}
-                      </button>
-                      <button
-                        className={styles.sideAction}
-                        disabled={!isReady}
-                        onClick={resetAutoScanGuard}
-                        title="Allow another scan of the same card"
-                      >
-                        <NextCardIcon size={21} /> Next card
-                      </button>
-                    </>
-                  ) : (
-                    <button className={styles.scanAction} onClick={handleScan} disabled={!isReady || scanning}>
-                      <ScannerIcon size={21} /> {scanning ? 'Scanning…' : 'Scan'}
-                    </button>
-                  )}
                 </>
+              ) : (
+                <button className={styles.scanAction} onClick={handleScan} disabled={!isReady || scanning}>
+                  <ScannerIcon size={21} /> {scanning ? 'Scanning…' : 'Scan'}
+                </button>
               )}
             </div>
           </div>
@@ -3008,7 +2994,7 @@ export default function CardScanner({ onMatch, onClose }) {
             <span className={styles.overlayPanelCount}>{pendingTotalQty}</span>
             <button className={styles.closeBtn} aria-label="Close scanned cards" onClick={() => basketTgl.hide()}><CloseIcon size={17} /></button>
           </div>
-          <div className={styles.historyList}>
+          <div className={styles.historyList} role="list" aria-label="Scanned cards list">
             {pendingCards.map(card => {
               const historyPrintingData = printingDataById[card.id] || null
               const historySetIcon = card.setCode ? getSetIcon(setIcons, card.setCode) : null
@@ -3030,7 +3016,7 @@ export default function CardScanner({ onMatch, onClose }) {
                 : null
 
               return (
-                <div key={card.uid} className={styles.historyItem}>
+                <div key={card.uid} className={styles.historyItem} role="listitem">
                   {card.imageUri
                     ? (
                       <button
@@ -3058,7 +3044,7 @@ export default function CardScanner({ onMatch, onClose }) {
                         {historyPriceMeta ? formatPriceMeta(historyPriceMeta) : '—'}
                       </div>
                     </div>
-                    <CardActions {...cardActions} card={card} setIcon={historySetIcon}
+                    <CardActions {...cardActions} card={card} adjustQty={adjustPendingQty} setIcon={historySetIcon}
                       languages={historyLanguageOptions} canFoil={historyHasFoilVersion} />
                   </div>
                 </div>

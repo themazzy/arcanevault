@@ -394,8 +394,10 @@
 }
 .modeDot[data-paused=true] { background: var(--accent); box-shadow: none; }
 .dock .latestCard {
-  padding: 10px 2px;
+  padding: 8px 0;
+  gap: 8px;
   text-align: left;
+  border-bottom: none;
 }
 .latestImage {
   width: 38px;
@@ -418,21 +420,23 @@
 .latestInfo strong {
   font-size: .96rem;
   font-weight: 600;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
-.latestCard[aria-expanded=true] strong { white-space: normal; overflow-wrap: anywhere; }
 .latestMeta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px 8px;
   font-size: .76rem;
   font-weight: 500;
   color: var(--text-dim);
 }
-.latestMeta svg, .latestMeta b, .latestPrice { color: var(--accent); }
-.latestPrice { font-size: .95rem; font-weight: 600; }
+.latestPrice { color: var(--accent); font-size: .85rem; font-weight: 600; }
 .setIcon {
   width: 17px;
   height: 17px;
@@ -477,12 +481,11 @@
   filter: brightness(.9);
 }
 
-/* Both editors use two deliberate rows, even at a 320px viewport. */
+/* Keep the five card settings in reach above the scan controls. */
 .cardActions {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  padding-top: 10px;
+  grid-template-columns: 1fr 1fr 1.45fr 1fr 1fr;
+  gap: 4px;
 }
 .cardActions button, .cardActions select, .quantity {
   display: flex;
@@ -507,9 +510,11 @@
 }
 .cardActions option { background: #16161d; }
 .cardActions :disabled { opacity: .6; cursor: default; }
-.printingAction, .quantity { grid-column: span 2; }
+.printingAction .setIcon { width: 22px; height: 22px; }
 .quantity { cursor: default; justify-content: space-between; gap: 0; }
-.quantity button { width: 44px; border: 0; background: transparent; }
+.quantity span { min-width: 2ch; text-align: center; }
+.quantity button { width: 44px; min-width: 0; border: 0; background: transparent; }
+.latestCard .quantity { flex: none; }
 .cardActions button[aria-pressed=true], .cardActions .editedCondition {
   color: var(--accent);
   border-color: var(--gold);
@@ -537,6 +542,13 @@
   .dockControls { padding-top: 6px; }
   .dock { padding-bottom: 6px; }
   .trackFrameIdle[data-auto=true] { width: min(280px, 78vw, calc((100dvh - 250px - 2 * env(safe-area-inset-bottom)) / 1.4)); }
+}
+/* Leave the manual crop and live overlay aligned with the camera. */
+@media (orientation: portrait) and (max-height: 840px) {
+  .trackFrameIdle[data-auto=true][data-result=true] {
+    top: calc(50% - 44px);
+    width: min(280px, 78vw, calc((100dvh - 320px - 2 * env(safe-area-inset-bottom)) / 1.4));
+  }
 }
 @media (orientation: landscape) and (max-height: 540px) {
   .topBar { right: auto; max-width: 32vw; align-items: flex-start; }
@@ -566,9 +578,11 @@
   overscroll-behavior: contain;
 }
 .historyItem {
+  --thumb-width: clamp(72px, 24vw, 104px);
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 0 12px;
+  grid-template-columns: var(--thumb-width) minmax(0, 1fr);
+  gap: clamp(8px, 2.5vw, 12px);
+  align-items: center;
   padding: 14px 0;
   border-bottom: 1px solid var(--s-border2);
 }
@@ -577,8 +591,8 @@
 .historyFooter { padding-top: 10px; border-top: 1px solid var(--s-border2); }
 .historyAddBtn { width: 100%; }
 .historyItemImg, .historyItemImgPlaceholder {
-  width: 44px;
-  height: 61px;
+  width: 100%;
+  aspect-ratio: 5 / 7;
   border-radius: 6px;
   object-fit: cover;
   display: grid;
@@ -593,7 +607,7 @@
   cursor: pointer;
   border-radius: 6px;
 }
-.historyItemBody { display: contents; }
+.historyItemBody { min-width: 0; }
 .historyItemInfo {
   min-width: 0;
   display: grid;
@@ -604,7 +618,14 @@
 .historyItemName { font-size: .95rem; font-weight: 600; overflow-wrap: anywhere; }
 .historyItemMeta { color: var(--text-dim); font-size: .8rem; }
 .historyItemPrice { grid-area: 1 / 2; font-size: .95rem; color: var(--accent); }
-.historyItem .cardActions { grid-column: 1 / -1; }
+.historyItem .cardActions {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  padding-top: 8px;
+}
+.historyItem .cardActions > * { grid-column: span 3; }
+.historyItem .cardActions .quantity { grid-column: span 6; }
+.historyItem .cardActions button[aria-pressed] { grid-column: span 5; }
+.historyItem .cardActions .conditionAction { grid-column: span 4; }
 
 /* ── Debug strip (single line below reticle) ── */
 .debugStrip {
