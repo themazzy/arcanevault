@@ -169,6 +169,14 @@ export function CloseIcon(p) {
   )
 }
 
+export function UndoIcon(p) {
+  return (
+    <Icon {...p}>
+      <path d="M5.5 2.5 2 6l3.5 3.5M2 6h7.5a4 4 0 0 1 0 8H8" stroke={p.color ?? 'currentColor'} strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+    </Icon>
+  )
+}
+
 export function EditIcon(p) {
   return (
     <Icon {...p}>

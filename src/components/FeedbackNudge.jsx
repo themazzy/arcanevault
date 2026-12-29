@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useAuth } from './Auth'
-import { InfoIcon, CloseIcon } from '../icons'
+import { CloseIcon } from '../icons'
+import ui from './UI.module.css'
+import popup from './Popup.module.css'
 import styles from './FeedbackNudge.module.css'
 
 const DISMISS_KEY = 'av_feedback_nudge_dismissed'
@@ -92,21 +94,14 @@ export default function FeedbackNudge({ onOpenFeedback }) {
 
   return (
     <div className={styles.nudge} role="dialog" aria-label="Share your feedback">
-      <button className={styles.close} onClick={dismiss} aria-label="Dismiss">
-        <CloseIcon size={14} />
+      <button type="button" className={styles.close} onClick={dismiss} aria-label="Dismiss">
+        <CloseIcon size={16} />
       </button>
-      <div className={styles.head}>
-        <span className={styles.icon}><InfoIcon size={16} /></span>
-        <span className={styles.title}>Enjoying DeckLoom?</span>
-      </div>
-      <p className={styles.body}>
-        You've been around a few days now — I'd love to hear what's working,
-        what's missing, or anything that's bugged you. It directly shapes what
-        ships next.
-      </p>
-      <div className={styles.actions}>
-        <button className={styles.later} onClick={dismiss}>Maybe later</button>
-        <button className={styles.primary} onClick={openFeedback}>Share feedback</button>
+      <h2 className={popup.title}>How’s DeckLoom?</h2>
+      <p className={popup.body}>Tell me what works well and what takes too many taps.</p>
+      <div className={popup.actions}>
+        <button type="button" className={`${ui.btn} ${popup.later}`} onClick={dismiss}>Not now</button>
+        <button type="button" className={`${ui.btn} ${popup.primary} ${styles.share}`} onClick={openFeedback}>Share feedback</button>
       </div>
     </div>
   )

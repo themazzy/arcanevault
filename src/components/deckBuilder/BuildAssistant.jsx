@@ -32,6 +32,8 @@ import {
 import { lookupCombos } from '../../lib/comboLookup'
 import { keyOfName, proposedBracketInput, tuneCandidatesForRole } from '../../lib/deckTuning'
 import TuneDeckPanel from './TuneDeckPanel'
+import AutoFillResult from './AutoFillResult'
+import popup from '../Popup.module.css'
 import {
   analyzeBuildPlan,
   binderPlacedCardIds,
@@ -4274,21 +4276,21 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
             aria-label="Auto-fill deck"
           >
             <div
-              className={styles.afCard}
+              className={autoFillResult ? `${popup.surface} ${popup.panel} ${styles.resultCard}` : styles.afCard}
               ref={afCardRef}
               tabIndex={-1}
             >
-              <div className={styles.afHead}>
-                <span className={styles.afHeadIcon}><LightningIcon size={16} /></span>
-                <div>
-                  <div className={styles.afTitle}>{autoFillResult ? 'Deck built' : 'Finishing deck'}</div>
-                  {!autoFillResult && (
+              {!autoFillResult && (
+                <div className={styles.afHead}>
+                  <span className={styles.afHeadIcon}><LightningIcon size={16} /></span>
+                  <div>
+                    <div className={styles.afTitle}>Finishing deck</div>
                     <div className={styles.afSubtitle}>
                       Fills every empty slot and fills your deck to {afTarget} cards.
                     </div>
-                  )}
+                  </div>
                 </div>
-              </div>
+              )}
               {!autoFilling && !autoFillResult && (
                 <>
                   <div className={styles.afMeter}>
@@ -4431,116 +4433,21 @@ export function BuildAssistant({ userId, commander, format: formatId = 'commande
                 />
               )}
               {!autoFilling && autoFillResult && (
-                <>
-                  <div className={styles.afResult}>
-                    Added {autoFillResult.added} card{autoFillResult.added === 1 ? '' : 's'}
-                    {autoFillResult.basics ? ` and ${autoFillResult.basics} basic land${autoFillResult.basics === 1 ? '' : 's'}` : ''}.
-                  </div>
-                  {/* The combo pass cuts just-filled cards to make room — say so,
-                      or the run silently deletes cards it just added. */}
-                  {(autoFillResult.combosCompleted > 0 || autoFillResult.cutCount > 0) && (
-                    <div className={styles.afResultDetail}>
-                      Completed {autoFillResult.combosCompleted} combo{autoFillResult.combosCompleted === 1 ? '' : 's'}
-                      {autoFillResult.comboAdded > 0 && ` — added ${autoFillResult.comboAdded} missing piece${autoFillResult.comboAdded === 1 ? '' : 's'}`}
-                      {autoFillResult.cutCount > 0 && `, cut ${autoFillResult.cutCount} just-filled card${autoFillResult.cutCount === 1 ? '' : 's'} to make room`}.
-                    </div>
-                  )}
-                  {autoFillResult.spent != null && (
-                    <div className={styles.afResultDetail}>
-                      {totalBudget === 0
-                        ? 'Every card added was free in your binders, as your nothing-to-buy limit asked.'
-                        : `Spent about ${formatPrice(autoFillResult.spent, price_source)} of your ${formatPrice(totalBudget ?? 0, price_source)} limit on cards not free in your binders.`}
-                    </div>
-                  )}
-                  {autoFillResult.engineAdded > 0 && (
-                    <div className={styles.afResultDetail}>
-                      Added {autoFillResult.engineAdded} card{autoFillResult.engineAdded === 1 ? '' : 's'} your
-                      commander needs to function — see Deck check below.
-                    </div>
-                  )}
-
-                  {autoFillResult.comboDropped?.length > 0 && (
-                    <div className={styles.afResultDetail}>
-                      Removed {autoFillResult.comboDropped.join(', ')}: with another card in the deck
-                      {autoFillResult.comboDropped.length === 1 ? ' it made' : ' they made'} a two-card combo, which
-                      Bracket {targetBracket} doesn’t allow.
-                      {autoFillResult.comboDropped.length === 1 ? ' A basic land took its place.' : ' Basic lands took their places.'}
-                    </div>
-                  )}
-                  {autoFillResult.comboCheck === 'failed' && (
-                    <div className={styles.afShortfall}>
-                      <WarningIcon size={12} /> Couldn’t check the finished deck for two-card combos
-                      (Commander Spellbook didn’t answer). Open the Combos tab to check it.
-                    </div>
-                  )}
-                  {/* Cards the run couldn't resolve a printing for. Without this
-                      they only showed up as unexplained empty slots below. */}
-                  {autoFillResult.skippedNames?.length > 0 && (
-                    <div className={styles.afShortfall}>
-                      <WarningIcon size={12} /> Couldn’t add {autoFillResult.skippedNames.length} card
-                      {autoFillResult.skippedNames.length === 1 ? '' : 's'}: {autoFillResult.skippedNames.slice(0, 5).join(', ')}
-                      {autoFillResult.skippedNames.length > 5 && ` and ${autoFillResult.skippedNames.length - 5} more`}.
-                    </div>
-                  )}
-                  {autoFillResult.left > 0 && (
-                    <div className={styles.afShortfall}>
-                      <WarningIcon size={12} /> The deck is still {autoFillResult.left} card{autoFillResult.left === 1 ? '' : 's'} short —
-                      {autoFillSource === 'owned'
-                        ? ' your binders ran out of fitting cards. Re-run with “Top recommendations”, or add from the suggestion tiles.'
-                        : ' not enough fitting recommendations were found. Add the rest from the role steps.'}
-                    </div>
-                  )}
-                  {/* The cap is never violated to reach 100, so when it costs
-                      slots the run has to say so — and say how much it cost.
-                      Shown whenever the cap removed anything, not only on a
-                      shortfall: a build that landed at 100 anyway still passed
-                      over cards, and that's the thing the user wants to know. */}
-                  {maxPrice != null && (budgetExcluded.overCap > 0 || budgetExcluded.unpriced > 0) && (
-                    <div className={styles.afShortfall}>
-                      <WarningIcon size={12} />
-                      {/* One flex child, so the relax button flows inline with
-                          the sentence instead of becoming its own column. */}
-                      <span>
-                        Your ≤ {formatPrice(maxPrice, price_source)} per-card budget held back{' '}
-                        {budgetExcluded.overCap} card{budgetExcluded.overCap === 1 ? '' : 's'} that cost more
-                        {budgetExcluded.unpriced > 0 && `, plus ${budgetExcluded.unpriced} with no price data (excluded rather than risk going over)`}.
-                        {nextBudgetTier !== undefined && (
-                          <>
-                            {' '}
-                            <button
-                              type="button"
-                              className={styles.miniBtn}
-                              onClick={() => { setMaxPrice(nextBudgetTier); setAutoFillResult(null) }}
-                            >
-                              {nextBudgetTier == null
-                                ? 'Remove the limit and fill again'
-                                : `Raise to ≤ ${formatPrice(nextBudgetTier, price_source)} and fill again`}
-                            </button>
-                          </>
-                        )}
-                      </span>
-                    </div>
-                  )}
-                  <div className={styles.afActions}>
-                    {canUndo && (
-                      <Button variant="ghost" onClick={handleAutoFillUndo} disabled={undoing}>
-                        {undoing ? 'Undoing…' : 'Undo'}
-                      </Button>
-                    )}
-                    {typeof onPlaytest === 'function' && autoFillResult.added > 0 && (
-                      <Button
-                        variant="ghost"
-                        onClick={() => { setAutoFillResult(null); setAutoFillOpen(false); onPlaytest() }}
-                        disabled={undoing}
-                      >
-                        Playtest
-                      </Button>
-                    )}
-                    <Button variant="primary" onClick={() => { setAutoFillResult(null); setAutoFillOpen(false) }} disabled={undoing}>
-                      Done
-                    </Button>
-                  </div>
-                </>
+                <AutoFillResult
+                  result={autoFillResult}
+                  source={autoFillSource}
+                  targetBracket={targetBracket}
+                  priceSource={price_source}
+                  totalBudget={totalBudget}
+                  maxPrice={maxPrice}
+                  budgetExcluded={budgetExcluded}
+                  nextBudgetTier={nextBudgetTier}
+                  onChangeLimit={limit => { setMaxPrice(limit); setAutoFillResult(null) }}
+                  onUndo={canUndo ? handleAutoFillUndo : null}
+                  undoing={undoing}
+                  onPlaytest={typeof onPlaytest === 'function' ? () => { setAutoFillResult(null); setAutoFillOpen(false); onPlaytest() } : null}
+                  onDone={() => { setAutoFillResult(null); setAutoFillOpen(false) }}
+                />
               )}
             </div>
           </div>

@@ -1824,7 +1824,7 @@ export default function SettingsPage() {
         </div>
       </SettingsSection>
 
-      {isSyncing && <div className={styles.savingIndicator}>Saving...</div>}
+      {isSyncing && <div className={styles.savingIndicator} role="status">Saving…</div>}
     </div>
   )
 }

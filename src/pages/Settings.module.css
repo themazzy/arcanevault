@@ -288,15 +288,31 @@
 }
 
 .savingIndicator {
-  position: fixed; bottom: 20px; right: 20px;
-  background: rgba(138,111,196,0.15);
-  border: 1px solid rgba(138,111,196,0.3);
-  border-radius: 4px;
-  padding: 8px 14px;
-  font-size: 0.82rem; color: var(--purple);
-  font-family: var(--font-display);
-  letter-spacing: 0.06em;
+  composes: surface from '../components/Popup.module.css';
+  position: fixed;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  right: max(14px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  font-size: var(--font-md);
+  font-weight: 500;
+  pointer-events: none;
 }
+
+.savingIndicator::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--s-border3);
+  border-top-color: var(--gold);
+  border-right-color: var(--gold);
+  border-radius: 50%;
+  animation: saving 900ms linear infinite;
+}
+
+@keyframes saving { to { transform: rotate(1turn); } }
 
 /* Price source select — shown on mobile, hidden on desktop */
 .priceSourceSelect {

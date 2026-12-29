@@ -975,18 +975,8 @@
   gap: 8px;
 }
 
-.afResult {
-  font-size: 0.9rem;
-  color: var(--text);
-  padding: 4px 0;
-}
-
-/* Secondary result lines: what the combo pass / GC top-up did to the fill. */
-.afResultDetail {
-  font-size: 0.8rem;
-  color: var(--text-dim);
-  padding: 0 0 2px;
-}
+/* Auto margins centre short results and keep long reports scrollable from the top. */
+.resultCard { margin-block: auto; min-width: 0; }
 
 /* ── Animated auto-fill loader ───────────────────────────────────────────── */
 .afLoader {
@@ -1160,19 +1150,6 @@
 @keyframes hoverPreviewIn {
   from { opacity: 0; transform: scale(0.96); }
   to { opacity: 1; transform: none; }
-}
-
-/* Under-100 callout: the run stopped because candidate pools ran dry. */
-.afShortfall {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: 0.78rem;
-  color: var(--gold);
-  padding: 6px 8px;
-  border: 1px solid rgba(201, 168, 76, 0.35);
-  border-radius: 6px;
-  background: rgba(201, 168, 76, 0.07);
 }
 
 /* ── Buy the gap (summary) ───────────────────────────────────────────────── */

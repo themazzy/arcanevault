@@ -5,7 +5,7 @@
      currently mounted (see bottomBarClearance.js). Nothing bottom-pinned →
      the fallback 0px and the stack sits on the viewport edge as before. */
   bottom: calc(max(18px, env(safe-area-inset-bottom)) + var(--toast-bottom-clearance, 0px));
-  z-index: 5000;
+  z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -13,164 +13,102 @@
   pointer-events: none;
 }
 
+@media (max-width: 640px) {
+  .toastStack {
+    right: max(14px, env(safe-area-inset-right));
+    left: max(14px, env(safe-area-inset-left));
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + var(--toast-bottom-clearance, 0px));
+    width: auto;
+  }
+}
+
 .toast {
-  position: relative;
-  isolation: isolate;
-  pointer-events: auto;
+  composes: surface from './Popup.module.css';
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
-  min-height: 52px;
-  padding: 9px 9px 9px 13px;
+  position: relative;
   overflow: hidden;
-  border: 1px solid var(--s-border2);
-  border-radius: var(--radius-md);
-  background: linear-gradient(135deg,
-    color-mix(in srgb, var(--bg3) 94%, transparent),
-    color-mix(in srgb, var(--bg2) 98%, black 2%));
-  color: var(--text);
-  backdrop-filter: blur(18px) saturate(130%);
-  -webkit-backdrop-filter: blur(18px) saturate(130%);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 var(--s-border);
-  text-align: left;
-  animation: toastIn 180ms ease-out;
+  pointer-events: auto;
+  padding: 8px 4px 8px 16px;
 }
 
-.toast:hover {
-  border-color: color-mix(in srgb, var(--gold) 48%, var(--s-border2));
-}
-
-.toastDot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-  box-shadow: 0 0 0 4px rgba(138, 184, 122, 0.14);
-}
-
-.toastSuccess .toastDot {
-  background: var(--green);
-}
-
-.toastError .toastDot {
-  background: var(--red, #c46060);
-  box-shadow: 0 0 0 4px rgba(196, 96, 96, 0.16);
-}
-
-.toastMessage {
+.toast[data-card] { padding: 10px 4px 10px 10px; }
+.success { flex: none; color: var(--green); }
+.error { flex: none; color: var(--red-bright); }
+.message {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 0.9rem;
-  line-height: 1.35;
-  font-weight: 650;
+  font-size: var(--font-md);
+  font-weight: 500;
+  line-height: 1.4;
 }
 
-.toastInfo .toastDot {
-  background: var(--gold);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 14%, transparent);
+.cardThumb {
+  width: 40px;
+  height: 56px;
+  flex: none;
+  border-radius: var(--radius-xs);
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+  background: var(--s-medium);
 }
 
-.toastActionable {
-  border-color: color-mix(in srgb, var(--gold) 44%, var(--s-border2));
-  box-shadow:
-    0 18px 44px rgba(0, 0, 0, 0.46),
-    0 0 0 1px color-mix(in srgb, var(--gold) 7%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--gold) 16%, transparent);
+.cardCopy {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.3;
+  color: var(--text-dim);
+  font-size: var(--font-sm);
 }
 
-.toastActionable::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--gold);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--gold) 42%, transparent);
+.cardCopy strong {
+  color: var(--text);
+  font: 600 var(--font-xl)/1.1 var(--font-serif);
 }
 
-.toastAction {
-  flex: 0 0 auto;
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid color-mix(in srgb, var(--gold) 88%, white 12%);
-  border-radius: var(--radius-sm);
-  background: var(--gold);
-  color: var(--bg);
-  font-family: var(--font-display);
-  font-size: 0.68rem;
-  font-weight: 750;
-  letter-spacing: var(--label-tracking);
-  text-transform: uppercase;
-  cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
-  transition: filter 0.15s ease, transform 0.15s ease;
-}
-
-.toastAction:hover {
-  filter: brightness(1.09);
-  transform: translateY(-1px);
-}
-
-.toastDismiss {
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
+.action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--s-border);
-  border-radius: var(--radius-sm);
-  background: var(--s2);
-  color: var(--text-dim);
+  flex: none;
+  gap: 6px;
+  color: var(--gold);
+  font: 600 var(--font-md)/1 var(--font-sans);
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  min-height: 44px;
+  padding: 0 10px;
+  background: var(--s-subtle);
+  border: 1px solid var(--s-border2);
+  border-radius: var(--radius-lg);
+}
+.action:hover { background: var(--s-medium); }
+.dismiss { composes: close from './Popup.module.css'; margin-left: -8px; }
+
+.timer {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--gold);
+  transform-origin: left;
+  animation: expire linear forwards;
 }
 
-.toastDismiss:hover {
-  background: var(--s4);
-  border-color: var(--s-border2);
-  color: var(--text);
+@keyframes expire { to { transform: scaleX(0); } }
+
+@media (max-width: 380px) {
+  .toast { gap: 7px; }
+  .action { padding-inline: 8px; }
 }
-
-.toastAction:focus-visible,
-.toastDismiss:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 2px;
+@media (prefers-reduced-motion: reduce) {
+  .timer { display: none; }
 }
-
-@keyframes toastIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (max-width: 640px) {
-  .toastStack {
-    right: 14px;
-    left: 14px;
-    bottom: calc(14px + var(--toast-bottom-clearance, 0px));
-    width: auto;
-  }
-
-  .toastAction,
-  .toastDismiss {
-    min-height: 44px;
-  }
-
-  .toastDismiss {
-    flex-basis: 44px;
-    width: 44px;
-    height: 44px;
-  }
-}
-
-/* There is deliberately no per-toast "raised" placement here. Clearance is a
-   property of the bar that is on screen, not of the message — see
-   bottomBarClearance.js for why the opt-in version did not work. */

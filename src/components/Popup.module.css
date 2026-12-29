@@ -1,0 +1,106 @@
+/* Floating notices and compact result dialogs. */
+.surface, .surface.panel {
+  color: var(--text);
+  background: linear-gradient(110deg, var(--s-subtle), transparent 70%), var(--popup-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-sans);
+  text-align: left;
+  animation: appear 180ms var(--ease-out);
+}
+
+@keyframes appear {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--text-dim);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  cursor: pointer;
+}
+
+.close:hover { color: var(--text); background: var(--s-medium); }
+.surface button:focus-visible { outline: 2px solid var(--gold); outline-offset: -3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .surface { animation: none; }
+}
+
+.surface.panel {
+  width: min(100%, 420px);
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  margin: 0;
+  font: 600 var(--font-2xl)/1.1 var(--font-serif);
+  text-wrap: balance;
+}
+
+.body {
+  font-size: var(--font-md);
+  line-height: 1.48;
+  color: color-mix(in srgb, var(--text) 45%, var(--text-dim));
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.actions button {
+  min-height: 44px;
+  padding: 8px 10px;
+  white-space: normal;
+  font: 600 var(--font-md)/1.25 var(--font-sans);
+  letter-spacing: normal;
+  border-radius: var(--radius-lg);
+}
+
+.actions .secondary {
+  flex: 1;
+  background: var(--s-subtle);
+  border-color: var(--s-border2);
+  color: var(--text);
+}
+
+.actions .later {
+  flex: 1;
+  background: none;
+  border-color: transparent;
+  color: var(--text-dim);
+}
+
+.actions .primary {
+  flex: 1;
+  background: var(--gold);
+  border-color: transparent;
+  color: var(--bg);
+}
+
+.actions .primary:hover:not(:disabled) {
+  color: var(--bg);
+  background: color-mix(in srgb, var(--gold) 85%, var(--text));
+}
+
+.actions .primary:focus-visible { outline-color: var(--bg); }
+
+@media (max-width: 380px) {
+  .title { font-size: var(--font-xl); }
+  .actions { gap: 4px; }
+}

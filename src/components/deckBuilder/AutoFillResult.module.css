@@ -1,0 +1,41 @@
+.summary {
+  margin: 14px 0 0;
+  padding: 10px 0;
+  border-block: 1px solid var(--s-border2);
+  font-size: var(--font-md);
+  line-height: 1.4;
+}
+
+.summary div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.summary dt { color: var(--text-dim); }
+.summary dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.details > * { margin-top: 12px; }
+.warning { color: var(--orange); }
+.limit {
+  color: var(--gold);
+  font: inherit;
+  font-weight: 600;
+  border: none;
+  background: none;
+  cursor: pointer;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-align: left;
+}
+
+.actions { flex-wrap: wrap; }
+.actions button { min-width: 5em; padding-inline: 5px; }

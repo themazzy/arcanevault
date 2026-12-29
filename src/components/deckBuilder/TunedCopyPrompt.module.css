@@ -1,21 +1,10 @@
 .name {
   color: var(--gold);
-  overflow-wrap: anywhere;
+  font-weight: 600;
+  font-size: var(--font-base);
+  margin: 6px 0 12px;
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 18px;
-}
-
-.actions button {
-  flex: 1 1 auto;
-  min-height: 44px;
-  white-space: normal;
-}
-
-@media (max-width: 480px) {
-  .actions button { flex-basis: 100%; }
-}
+p.review { margin-top: 8px; }
+.actions { flex-direction: column; }
+.actions button { flex-basis: auto; }

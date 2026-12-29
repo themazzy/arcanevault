@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { CloseIcon } from '../icons'
+import { CheckIcon, CloseIcon, StacksViewIcon, UndoIcon, WarningIcon } from '../icons'
 import styles from './ToastContext.module.css'
 
 const ToastContext = createContext(null)
@@ -24,6 +24,44 @@ export function formatToastMessage(message) {
   return TERMINAL_PUNCTUATION.test(text) ? text : `${text}.`
 }
 
+function Toast({ toast, dismiss, act }) {
+  const [failed, setFailed] = useState(false)
+  const actionable = toast.actionLabel && toast.onAction
+  const card = actionable && toast.undoCard
+  return (
+    <div className={styles.toast} data-card={card ? 'true' : undefined}>
+      {card ? (
+        <>
+          {card.image && !failed
+            ? <img className={styles.cardThumb} alt="" src={card.image} onError={() => setFailed(true)} />
+            : <span className={styles.cardThumb}><StacksViewIcon size={20} /></span>}
+          <div className={styles.cardCopy}>
+            <strong>{card.name}</strong>
+            <span>{toast.message}</span>
+          </div>
+        </>
+      ) : (
+        <>
+          {toast.tone === 'success' && <CheckIcon size={18} className={styles.success} />}
+          {toast.tone === 'error' && <WarningIcon size={18} className={styles.error} />}
+          <span className={styles.message}>{toast.message}</span>
+        </>
+      )}
+      {actionable && (
+        <button type="button" className={styles.action} onClick={() => act(toast)}>
+          {card && <UndoIcon size={16} />}{toast.actionLabel}
+        </button>
+      )}
+      <button type="button" className={styles.dismiss} onClick={() => dismiss(toast.id)} aria-label="Dismiss notification">
+        <CloseIcon size={16} />
+      </button>
+      {card && Number.isFinite(toast.duration) && toast.duration > 0 && (
+        <span className={styles.timer} style={{ animationDuration: `${toast.duration}ms` }} aria-hidden="true" />
+      )}
+    </div>
+  )
+}
+
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([])
   const timers = useRef(new Map())
@@ -40,8 +78,11 @@ export function ToastProvider({ children }) {
     const text = formatToastMessage(message)
     if (!text) return null
     const id = crypto.randomUUID()
+    const duration = opts.duration ?? 3200
     setToasts(prev => [...prev.slice(-2), {
       id,
+      duration,
+      undoCard: opts.undoCard,
       message: text,
       tone: opts.tone || 'success',
       actionLabel: opts.actionLabel || null,
@@ -54,7 +95,6 @@ export function ToastProvider({ children }) {
     // Passing Infinity to setTimeout does NOT do this: the spec coerces a
     // non-finite delay to 0, so the toast would vanish on the next tick —
     // looking like a flicker rather than a notification.
-    const duration = opts.duration ?? 3200
     if (Number.isFinite(duration) && duration > 0) {
       timers.current.set(id, window.setTimeout(() => dismissToast(id), duration))
     }
@@ -73,6 +113,11 @@ export function ToastProvider({ children }) {
     dismissToast,
   }), [showToast, dismissToast])
 
+  const runAction = toast => {
+    dismissToast(toast.id)
+    Promise.resolve(toast.onAction()).catch(() => {})
+  }
+
   return (
     <ToastContext.Provider value={value}>
       {children}
@@ -83,39 +128,7 @@ export function ToastProvider({ children }) {
         aria-atomic="true"
       >
         {toasts.map(toast => (
-          <div
-            key={toast.id}
-            className={`${styles.toast} ${
-              toast.tone === 'error'
-                ? styles.toastError
-                : toast.tone === 'info'
-                  ? styles.toastInfo
-                  : styles.toastSuccess
-            }${toast.actionLabel && toast.onAction ? ` ${styles.toastActionable}` : ''}`}
-          >
-            <span className={styles.toastDot} aria-hidden="true" />
-            <span className={styles.toastMessage}>{toast.message}</span>
-            {toast.actionLabel && toast.onAction && (
-              <button
-                type="button"
-                className={styles.toastAction}
-                onClick={() => {
-                  dismissToast(toast.id)
-                  Promise.resolve(toast.onAction()).catch(() => {})
-                }}
-              >
-                {toast.actionLabel}
-              </button>
-            )}
-            <button
-              type="button"
-              className={styles.toastDismiss}
-              onClick={() => dismissToast(toast.id)}
-              aria-label="Dismiss notification"
-            >
-              <CloseIcon size={14} />
-            </button>
-          </div>
+          <Toast key={toast.id} toast={toast} dismiss={dismissToast} act={runAction} />
         ))}
       </div>
     </ToastContext.Provider>

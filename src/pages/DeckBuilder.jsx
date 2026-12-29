@@ -4182,7 +4182,8 @@ export default function DeckBuilderPage() {
       await sbExec(sb.from('deck_cards').delete().eq('id', deckCardId), { label: 'Remove card failed' })
       await deleteDeckCardLocal(deckCardId).catch(() => {})
       if (offerUndo) {
-        showToast(`Removed ${current.name}.`, {
+        showToast('Removed from deck', {
+          undoCard: { name: current.name, image: current.image_uri },
           tone: 'info',
           duration: 6500,
           actionLabel: 'Undo',
