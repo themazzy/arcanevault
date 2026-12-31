@@ -1239,6 +1239,9 @@ function UpcomingSetsPanel() {
           ))}
         </div>
       )}
+      <div className={styles.discoverPanelFooter}>
+        <Link to="/sets?tab=released" className={styles.discoverLink}>Browse released sets</Link>
+      </div>
     </div>
   )
 }

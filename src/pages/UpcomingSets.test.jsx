@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchUpcomingSets = vi.fn()
+const fetchReleasedSets = vi.fn()
 
 vi.mock('../lib/upcomingSets', async () => {
   const actual = await vi.importActual('../lib/upcomingSets')
-  return { ...actual, fetchUpcomingSets: (...args) => fetchUpcomingSets(...args) }
+  return {
+    ...actual,
+    fetchUpcomingSets: (...args) => fetchUpcomingSets(...args),
+    fetchReleasedSets: (...args) => fetchReleasedSets(...args),
+  }
 })
 
 const { default: UpcomingSetsPage } = await import('./UpcomingSets')
@@ -23,9 +28,9 @@ const set = (over = {}) => ({
   ...over,
 })
 
-const renderPage = () => render(<MemoryRouter><UpcomingSetsPage /></MemoryRouter>)
+const renderPage = (path = '/sets') => render(<MemoryRouter initialEntries={[path]}><UpcomingSetsPage /></MemoryRouter>)
 
-beforeEach(() => { fetchUpcomingSets.mockReset() })
+beforeEach(() => { fetchUpcomingSets.mockReset(); fetchReleasedSets.mockReset() })
 afterEach(cleanup)
 
 describe('UpcomingSetsPage', () => {
@@ -70,5 +75,47 @@ describe('UpcomingSetsPage', () => {
     fetchUpcomingSets.mockRejectedValue(new Error('offline'))
     renderPage()
     await waitFor(() => expect(screen.getByText(/Could not load the release calendar/i)).toBeTruthy())
+  })
+
+  it('lists released sets by year under the Released tab, each linking to its full set page', async () => {
+    fetchReleasedSets.mockResolvedValue([
+      set({ code: 'mh3', name: 'Modern Horizons 3', set_type: 'draft_innovation', released_at: '2024-06-14', card_count: 560 }),
+      set({ code: 'lea', name: 'Limited Edition Alpha', set_type: 'core', released_at: '1993-08-05', card_count: 295 }),
+    ])
+    renderPage('/sets?tab=released')
+
+    await waitFor(() => expect(screen.getByText('Modern Horizons 3')).toBeTruthy())
+    expect(fetchUpcomingSets).not.toHaveBeenCalled()
+    expect(screen.getByRole('heading', { name: 'Released Sets' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '2024' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '1993' })).toBeTruthy()
+    expect(screen.getByText('560 printings')).toBeTruthy()
+    expect(screen.queryByText(/revealed/)).toBeNull()
+    expect(screen.getByRole('link', { name: /Limited Edition Alpha/ }).getAttribute('href')).toBe('/sets/lea')
+  })
+
+  it('switches between the calendar and the archive from the tabs', async () => {
+    fetchUpcomingSets.mockResolvedValue([set()])
+    fetchReleasedSets.mockResolvedValue([set({ code: 'lea', name: 'Limited Edition Alpha', released_at: '1993-08-05' })])
+    renderPage()
+
+    await waitFor(() => expect(screen.getByText('Star Trek')).toBeTruthy())
+    fireEvent.click(screen.getByRole('tab', { name: 'Released' }))
+    await waitFor(() => expect(screen.getByText('Limited Edition Alpha')).toBeTruthy())
+    expect(screen.queryByText('Star Trek')).toBeNull()
+  })
+
+  it('narrows the archive by set name or code', async () => {
+    fetchReleasedSets.mockResolvedValue([
+      set({ code: 'mh3', name: 'Modern Horizons 3', released_at: '2024-06-14' }),
+      set({ code: 'lea', name: 'Limited Edition Alpha', released_at: '1993-08-05' }),
+    ])
+    renderPage('/sets?tab=released')
+
+    await waitFor(() => expect(screen.getByText('Modern Horizons 3')).toBeTruthy())
+    fireEvent.change(screen.getByPlaceholderText('Search set name or code'), { target: { value: 'lea' } })
+    expect(screen.queryByText('Modern Horizons 3')).toBeNull()
+    expect(screen.getByText('Limited Edition Alpha')).toBeTruthy()
+    expect(screen.getByText('1 of 2 sets')).toBeTruthy()
   })
 })

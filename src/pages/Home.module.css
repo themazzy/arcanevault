@@ -1776,6 +1776,12 @@
 .discoverLink:hover { color: var(--gold); border-bottom-color: var(--gold-dim); }
 .discoverLink:focus-visible { outline: 1px solid var(--border-hi); outline-offset: 2px; }
 
+.discoverPanelFooter {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 8px;
+}
+
 .compactNewsList,
 .compactSetList {
   display: flex;

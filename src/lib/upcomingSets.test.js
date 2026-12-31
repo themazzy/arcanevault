@@ -13,6 +13,11 @@ vi.mock('./scryfall', async () => {
 })
 import {
   selectUpcomingSets,
+  selectReleasedSets,
+  searchSets,
+  groupSetsByYear,
+  matchesReleasedFilter,
+  isReleased,
   groupSetsByParent,
   daysUntil,
   countdownLabel,
@@ -64,6 +69,80 @@ describe('selectUpcomingSets', () => {
       'set-9', 'set-8', 'set-7', 'set-6', 'set-5',
       'set-4', 'set-3', 'set-2', 'set-1', 'set-0',
     ])
+  })
+})
+
+describe('selectReleasedSets', () => {
+  const s = (code, released_at, over = {}) => ({ code, name: code.toUpperCase(), released_at, set_type: 'expansion', card_count: 280, ...over })
+
+  it('keeps released paper sets, newest first, with today counting as released', () => {
+    const result = selectReleasedSets([
+      s('old', '2001-06-04'),
+      s('new', '2026-11-14'),
+      s('today', '2026-12-31'),
+      s('future', '2027-02-06'),
+    ], '2026-12-31')
+    expect(result.map(set => set.code)).toEqual(['today', 'new', 'old'])
+  })
+
+  it('drops tokens, promos, digital sets, empty sets and The List', () => {
+    const result = selectReleasedSets([
+      s('keep', '2020-01-01'),
+      s('ddu', '2018-04-06', { set_type: 'duel_deck' }),
+      s('tok', '2020-01-01', { set_type: 'token' }),
+      s('prm', '2020-01-01', { set_type: 'promo' }),
+      s('y24', '2024-01-01', { set_type: 'alchemy', digital: true }),
+      s('zero', '2020-01-01', { card_count: 0 }),
+      s('plst', '2020-01-01', { set_type: 'masters', card_count: 5742 }),
+    ], '2026-12-31')
+    expect(result.map(set => set.code)).toEqual(['keep', 'ddu'])
+  })
+})
+
+describe('searchSets', () => {
+  const sets = [
+    { code: 'mh3', name: 'Modern Horizons 3' },
+    { code: 'mh2', name: 'Modern Horizons 2' },
+    { code: 'm21', name: 'Core Set 2021' },
+  ]
+  it('matches part of a name, case-insensitively', () => {
+    expect(searchSets(sets, 'horizons').map(s => s.code)).toEqual(['mh3', 'mh2'])
+  })
+  it('matches an exact set code', () => {
+    expect(searchSets(sets, 'M21').map(s => s.code)).toEqual(['m21'])
+  })
+  it('returns everything for an empty query', () => {
+    expect(searchSets(sets, '  ')).toHaveLength(3)
+  })
+})
+
+describe('groupSetsByYear', () => {
+  it('splits a sorted list into year runs without reordering', () => {
+    const groups = groupSetsByYear([
+      { code: 'a', released_at: '2026-11-14' },
+      { code: 'b', released_at: '2026-02-07' },
+      { code: 'c', released_at: '2025-09-26' },
+    ])
+    expect(groups.map(g => [g.year, g.sets.map(s => s.code)])).toEqual([['2026', ['a', 'b']], ['2025', ['c']]])
+  })
+})
+
+describe('matchesReleasedFilter', () => {
+  it('buckets set types, with Other catching every type no bucket names', () => {
+    expect(matchesReleasedFilter({ set_type: 'core' }, 'main')).toBe(true)
+    expect(matchesReleasedFilter({ set_type: 'commander' }, 'main')).toBe(false)
+    expect(matchesReleasedFilter({ set_type: 'arsenal' }, 'commander')).toBe(true)
+    expect(matchesReleasedFilter({ set_type: 'duel_deck' }, 'other')).toBe(true)
+    expect(matchesReleasedFilter({ set_type: 'masters' }, 'other')).toBe(false)
+    expect(matchesReleasedFilter({ set_type: 'funny' }, '')).toBe(true)
+  })
+})
+
+describe('isReleased', () => {
+  it('counts release day as released', () => {
+    expect(isReleased({ released_at: '2026-12-31' }, '2026-12-31')).toBe(true)
+    expect(isReleased({ released_at: '2027-01-01' }, '2026-12-31')).toBe(false)
+    expect(isReleased(null, '2026-12-31')).toBe(false)
   })
 })
 
@@ -360,8 +439,9 @@ describe('isNewMechanic', () => {
 describe('setTypeLabel', () => {
   it('titles an unmapped set type instead of showing the raw enum', () => {
     expect(setTypeLabel('expansion')).toBe('Expansion')
-    expect(setTypeLabel('arsenal')).toBe('Arsenal')
-    expect(setTypeLabel('from_the_vault')).toBe('From The Vault')
+    expect(setTypeLabel('arsenal')).toBe('Commander Collection')
+    expect(setTypeLabel('treasure_chest')).toBe('Treasure Chest')
+    expect(setTypeLabel('vanguard')).toBe('Vanguard')
   })
 })
 

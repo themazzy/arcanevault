@@ -1663,6 +1663,17 @@
 
 .missingHead { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.78rem; color: var(--text); gap: 10px; flex-wrap: wrap; }
 .missingCost { color: var(--gold); font-size: 0.74rem; }
+.missingSetLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 0.74rem;
+  color: var(--text-dim);
+  text-decoration: none;
+}
+.missingSetLink:hover { color: var(--gold); }
+.missingSetLink:focus-visible { outline: 1px solid var(--border-hi); outline-offset: 2px; border-radius: 3px; }
 
 .missingList { display: flex; flex-direction: column; gap: 2px; max-height: 280px; overflow-y: auto; }
 .missingRow { display: flex; align-items: baseline; gap: 8px; font-size: 0.75rem; line-height: 1.5; }

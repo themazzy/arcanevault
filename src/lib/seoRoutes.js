@@ -31,8 +31,8 @@ export const PUBLIC_PAGES = [
   },
   {
     path: '/sets',
-    title: 'Upcoming Magic Sets | DeckLoom',
-    description: 'Release dates and countdowns for upcoming Magic: The Gathering sets, with a spoiler page for each set that fills in as new cards are previewed.',
+    title: 'Upcoming and Released Magic Sets | DeckLoom',
+    description: 'Release dates and countdowns for upcoming Magic: The Gathering sets, every released set by year, and a full card list for each one, including spoilers as new cards are previewed.',
     priority: '0.8',
     changefreq: 'daily',
   },

@@ -36,6 +36,7 @@ import {
   filterSpoilerCards,
   formatReleaseDate,
   isNewMechanic,
+  isReleased,
   mechanicReminderText,
   setTypeLabel,
   sortSpoilerCards,
@@ -410,11 +411,17 @@ export default function SetSpoilerPage() {
   const { price_source } = useSettings()
   const [prices, setPrices] = useState(null)
   const [filters, setFilters] = useState(EMPTY_SPOILER_FILTERS)
-  const [sort, setSort] = useState('spoiled')
+  // null until the user picks one: the default depends on the set, which has
+  // not loaded yet. A released set reads best in collector-number order; for
+  // one still in previews, the newest reveals are the point.
+  const [sortChoice, setSort] = useState(null)
   const [printingMode, setPrintingMode] = useState('unique')
   const [railOpen, setRailOpen] = useState(false)
   const [showAllMechanics, setShowAllMechanics] = useState(false)
   const today = todayIso()
+  const released = !!set && isReleased(set, today)
+  const sort = sortChoice ?? (released ? 'number' : 'spoiled')
+  const sortOptions = released ? SPOILER_SORTS.filter(s => s.id !== 'spoiled') : SPOILER_SORTS
 
   // The mechanic filter is in the URL so a "here are the Station cards" link is
   // shareable; every other filter is transient enough not to be worth it.
@@ -471,7 +478,8 @@ export default function SetSpoilerPage() {
   }, [set])
 
   useEffect(() => {
-    document.title = set ? `${set.name} spoilers | DeckLoom` : 'Set spoilers | DeckLoom'
+    if (!set) document.title = 'Set spoilers | DeckLoom'
+    else document.title = isReleased(set) ? `${set.name} card list | DeckLoom` : `${set.name} spoilers | DeckLoom`
   }, [set])
 
   const pricedCards = useMemo(() => attachPrices(cards, prices), [cards, prices])
@@ -568,7 +576,9 @@ export default function SetSpoilerPage() {
     <div className={styles.page}>
       <nav className={styles.breadcrumb} aria-label="Breadcrumb">
         <Link to="/" className={styles.back}><ChevronLeftIcon size={12} /> Home</Link>
-        <Link to="/sets" className={styles.crumbLink}>Upcoming sets</Link>
+        {released
+          ? <Link to="/sets?tab=released" className={styles.crumbLink}>Released sets</Link>
+          : <Link to="/sets" className={styles.crumbLink}>Upcoming sets</Link>}
       </nav>
 
       <header className={styles.header}>
@@ -581,7 +591,11 @@ export default function SetSpoilerPage() {
               <span>{formatReleaseDate(set.released_at)}</span>
               {days != null && <span>{countdownLabel(days)}</span>}
               {cards && (
-                <span>{uniqueCardCount} {uniqueCardCount === 1 ? 'card revealed' : 'cards revealed'}</span>
+                <span>
+                  {uniqueCardCount} {released
+                    ? (uniqueCardCount === 1 ? 'card' : 'cards')
+                    : (uniqueCardCount === 1 ? 'card revealed' : 'cards revealed')}
+                </span>
               )}
               {cards && cards.length > uniqueCardCount && <span>{cards.length} printings</span>}
             </p>
@@ -601,7 +615,7 @@ export default function SetSpoilerPage() {
       {error && <ErrorBox>{error}</ErrorBox>}
 
       <div className={styles.layout}>
-        <aside className={styles.rail} aria-label="Filter the revealed cards">
+        <aside className={styles.rail} aria-label={released ? 'Filter the cards' : 'Filter the revealed cards'}>
           <button
             type="button"
             className={styles.railToggle}
@@ -722,7 +736,7 @@ export default function SetSpoilerPage() {
               {PRINTING_MODES.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
             </Select>
             <Select value={sort} onChange={e => setSort(e.target.value)} title="Sort" className={styles.sortSelect}>
-              {SPOILER_SORTS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+              {sortOptions.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
             </Select>
             {filtersActive && cards && (
               <span className={styles.resultCount}>{visible.length} of {summary.total}</span>
@@ -735,10 +749,12 @@ export default function SetSpoilerPage() {
             </div>
           ) : summary.total === 0 ? (
             <EmptyState>
-              Nothing has been previewed from this set yet. Spoilers appear here as they are revealed.
+              {released
+                ? 'Scryfall lists no cards for this set.'
+                : 'Nothing has been previewed from this set yet. Spoilers appear here as they are revealed.'}
             </EmptyState>
           ) : visible.length === 0 ? (
-            <EmptyState>No revealed card matches these filters.</EmptyState>
+            <EmptyState>{released ? 'No card matches these filters.' : 'No revealed card matches these filters.'}</EmptyState>
           ) : (
             <div className={styles.grid}>
               {visible.map(card => (
@@ -786,7 +802,7 @@ export default function SetSpoilerPage() {
 
       <p className={styles.sourceNote}>
         Card data from <a href="https://scryfall.com" target="_blank" rel="noopener noreferrer">Scryfall</a>.
-        Unreleased cards can change before release.
+        {!released && ' Unreleased cards can change before release.'}
       </p>
 
       <GuestCta show={!user} />

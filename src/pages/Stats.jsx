@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { sb } from '../lib/supabase'
 import { getPrice, formatPrice, getScryfallKey, getPriceSource, getManualPrice, SCRYFALL_CACHE_TTL_MS } from '../lib/scryfall'
@@ -21,7 +21,7 @@ import { cardDayChange } from '../lib/dayChange'
 import { checkAndNotifyMilestones } from '../lib/milestoneTracker'
 import { recordMilestoneNotifications } from '../lib/community'
 import { useToast } from '../components/ToastContext'
-import { ChevronDownIcon, ChevronUpIcon } from '../icons'
+import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon } from '../icons'
 import {
   BarChart, Bar, PieChart, Pie, Cell, AreaChart, Area, LineChart, Line,
   XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
@@ -269,12 +269,27 @@ function MissingSetPanel({ code, ownedNums, priceSource, fmt, wishlists, userId,
     if (!listId && wishlists.length) setListId(wishlists[0].id)
   }, [wishlists, listId])
 
+  // The whole set, owned or not, with rules text and art — on the public set
+  // page rather than a second card grid here.
+  const setLink = (
+    <Link to={`/sets/${code}`} className={styles.missingSetLink}>
+      View full set <ChevronRightIcon size={10} />
+    </Link>
+  )
+
   if (state.loading) return <div className={styles.missingPanel}><div className={styles.missingNote}>Loading set list…</div></div>
-  if (state.error)   return <div className={styles.missingPanel}><div className={styles.missingNote}>{state.error}</div></div>
+  if (state.error)   return <div className={styles.missingPanel}><div className={styles.missingNote}>{state.error}</div>{setLink}</div>
 
   const missing = state.missing || []
   if (missing.length === 0) {
-    return <div className={styles.missingPanel}><div className={styles.missingComplete}>Set complete — every collector number is in your collection.</div></div>
+    return (
+      <div className={styles.missingPanel}>
+        <div className={styles.missingHead}>
+          <span className={styles.missingComplete}>Set complete — every collector number is in your collection.</span>
+          {setLink}
+        </div>
+      </div>
+    )
   }
 
   const { total, priced } = missingCostTotal(missing, priceSource)
@@ -300,6 +315,7 @@ function MissingSetPanel({ code, ownedNums, priceSource, fmt, wishlists, userId,
         <span className={styles.missingCost}>
           complete for ~{fmt(total)}{priced < missing.length ? ` (${priced}/${missing.length} priced)` : ''}
         </span>
+        {setLink}
       </div>
       <div className={styles.missingList}>
         {shown.map(card => {

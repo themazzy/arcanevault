@@ -727,6 +727,8 @@ in `ctx.waitUntil()` so it never touches response latency.
 
 `/sets` (release calendar) and `/sets/:code` (per-set spoiler page) are **public** routes. Home's Upcoming Sets panel links into them rather than out to Scryfall.
 
+- **Released sets use the same page.** `/sets?tab=released` lists every released paper set by year (`selectReleasedSets`: the calendar's types plus Duel Decks, From the Vault, Spellbook, Premium Deck, Planechase, Archenemy, Commander Collection and Un-sets; no tokens, promos, art series, boxed sets or digital sets, and nothing larger than the `MAX_SPOILER_PAGES` × 175 printings the page can load, which drops The List). It has a name/code search and a coarse type filter (`RELEASED_SET_FILTERS`). On a released set `/sets/:code` drops the spoiler wording, sorts by card number by default and hides the *Recently spoiled* sort. Reached from the tab, the Home panel's *Browse released sets* link and *View full set* in each Stats Set Completion panel. Not yet linked from the app menu or from a card's set name in card detail.
+
 - **Card tiles copy `VirtualCardGrid`, and the hover preview is `useCardPreview`.** Collection renders `VirtualCardGrid`, whose tile hover is a lift/scale/glow and *no* shimmer sweep — the shimmer lives in `CardComponents.module.css`, a grid Collection does not use; don't copy tile styling from there. The large hover enlargement is the shared `components/deckBuilder/useCardPreview` hook (cursor-following, transform-positioned, touch-aware). Checked 2026-09-09: that preview has never existed on Collection/binders — `VirtualCardGrid.jsx` has never contained the string in any commit — so deck-style surfaces have it and inventory surfaces do not.
 - **The card list is `unique=prints`, and a Printings filter decides what shows** (One per card · All · Base · Special). `unique=cards` hid two of Gleaming Splendor's three printings in The Hobbit. `isSpecialPrinting()` is validated against that set's 321 printings and must not be loosened: `frame_effects` alone is **not** a special marker — `legendary` (116 prints) and `enchantment` (33) describe the card's type, and the *base* Gleaming Splendor carries `enchantment`. The markers are `showcase`/`extendedart`/`inverted`/`etched`, a non-ordinary `border_color`, `full_art`, `promo`, `variation`. The rule leaves exactly one base printing for 192 of 193 cards; the exception (Smaug the Magnificent, two ordinary printings) is why "base" is a filter and **not** a way to pick one printing per card — that is the lowest collector number.
 - **Prices come from our own `card_prices`, one query per set code**, folded into the Scryfall-shaped `prices` object so `getPrice`/`formatPrice` and the user's `price_source` work unchanged. Not from the Scryfall payload (`slimSpoilerCard` drops it): a card must not show one number here and another in the collection. Coverage is effectively a *released-set* feature — measured 2026-09-09, The Hobbit 321/321 priced vs Star Trek 9/135 — so an unpriced spoiler is normal. Price sorts sink unpriced cards to the bottom of **both** directions; treating absent as 0 buries the genuinely cheap cards on "low to high".
@@ -790,7 +792,7 @@ Full route map:
 /scanner                 → Scanner.jsx
 /profile/:username       → Profile.jsx (public)
 /d/:id                   → DeckView.jsx (public deck shortlink)
-/sets                    → UpcomingSets.jsx (public release calendar)
+/sets                    → UpcomingSets.jsx (public release calendar; ?tab=released = released-set archive)
 /sets/:code              → SetSpoiler.jsx (public per-set spoiler page)
 /join/:code              → JoinGame.jsx (public)
 /join-tournament/:code   → JoinTournament.jsx (public)
@@ -898,7 +900,7 @@ A linked collection deck navigates to `/builder/<linked_builder_id>` rather than
 | `src/pages/DeckBrowser.jsx` | Card browser inside a deck — list/stacks/grid/text/table views |
 | `src/pages/DeckView.jsx` | Shared deck view page (collection decks + builder decks); public shortlink at `/d/:id`. Data and actions only: since 2026-12-16 it always renders `FantasyDeckView.jsx` (the former opt-in `?style=fantasy` layout, now the only one; old `?style=` links still open it and share links carry no parameter) |
 | `src/pages/DeckView.module.css` | Styles for DeckView — do not confuse with `DeckBuilder.module.css` |
-| `src/pages/UpcomingSets.jsx` | Public release calendar at `/sets` — announced sets, companion products nested under their parent |
+| `src/pages/UpcomingSets.jsx` | Public set index at `/sets` — Upcoming tab (announced sets, companion products nested under their parent) and Released tab (every released paper set by year, searchable) |
 | `src/pages/SetSpoiler.jsx` | Public spoiler page at `/sets/:code` — card grid, rarity/colour/type breakdowns, mechanics with new-mechanic detection, card detail + add to wishlist |
 | `src/pages/Profile.jsx` | Public user profile at `/profile/:username` — bento-grid layout (bio, stats, deck showcase) |
 | `src/pages/Admin.jsx` | Admin panel at `/admin` — feedback triage, users, premium grants, deletions, changelog editor; requires `admin_users` membership |

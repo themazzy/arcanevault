@@ -11,6 +11,11 @@ import { PRICE_SELECT, priceRowToPrices } from './priceColumns'
 // no separate spoiler source, and no ingestion job of our own to keep alive.
 
 const SETS_URL = 'https://api.scryfall.com/sets'
+// A Magic set is ~300 cards and Scryfall pages at 175. Eight pages covers the
+// largest released Commander products (Doctor Who 1,178 printings, Fallout
+// 1,068, Commander Masters 1,067) without letting a bad query walk forever.
+const SCRYFALL_PAGE_SIZE = 175
+const MAX_SPOILER_PAGES = 8
 const SEARCH_URL = 'https://api.scryfall.com/cards/search'
 
 // Set types a collector plans around. Token, memorabilia, art-series, promo and
@@ -32,6 +37,14 @@ export const SET_TYPE_LABELS = {
   draft_innovation: 'Draft Innovation',
   commander: 'Commander',
   starter_deck: 'Starter Deck',
+  funny: 'Un-set',
+  duel_deck: 'Duel Decks',
+  from_the_vault: 'From the Vault',
+  spellbook: 'Spellbook',
+  premium_deck: 'Premium Deck',
+  planechase: 'Planechase',
+  archenemy: 'Archenemy',
+  arsenal: 'Commander Collection',
 }
 
 export function setTypeLabel(type) {
@@ -47,6 +60,85 @@ export function selectUpcomingSets(sets, today) {
   return (sets || [])
     .filter(set => set.released_at > today && UPCOMING_SET_TYPES.has(set.set_type))
     .sort((a, b) => a.released_at.localeCompare(b.released_at))
+}
+
+// The released archive takes a wider net than the calendar. A calendar plans
+// around products you can buy next, but an archive is where people look up the
+// older products too: Duel Decks, From the Vault, Signature Spellbooks,
+// Planechase, Un-sets. Still out: tokens, art series, promos, memorabilia,
+// minigames and digital-only (Alchemy) sets, which are either not cards anyone
+// plays or not paper at all. Boxed sets are out too: Secret Lair alone is
+// thousands of printings, past what one spoiler page loads.
+export const RELEASED_SET_TYPES = new Set([
+  ...UPCOMING_SET_TYPES,
+  'funny',
+  'duel_deck',
+  'from_the_vault',
+  'spellbook',
+  'premium_deck',
+  'planechase',
+  'archenemy',
+  'arsenal',
+])
+
+// Coarse buckets for the archive's type filter; one entry per set type is too
+// many choices for a filter people use to narrow ~600 sets.
+export const RELEASED_SET_FILTERS = [
+  { id: '', label: 'All sets', types: null },
+  { id: 'main', label: 'Expansions & core', types: ['expansion', 'core'] },
+  { id: 'commander', label: 'Commander', types: ['commander', 'arsenal'] },
+  { id: 'masters', label: 'Masters & remasters', types: ['masters', 'draft_innovation'] },
+  { id: 'other', label: 'Other products', types: null },
+]
+
+const NAMED_FILTER_TYPES = new Set(
+  RELEASED_SET_FILTERS.flatMap(f => f.types || []),
+)
+
+export function matchesReleasedFilter(set, filterId) {
+  if (!filterId) return true
+  if (filterId === 'other') return !NAMED_FILTER_TYPES.has(set.set_type)
+  const filter = RELEASED_SET_FILTERS.find(f => f.id === filterId)
+  return !filter?.types || filter.types.includes(set.set_type)
+}
+
+/** Released sets with cards in them, newest first. Today counts as released. */
+export function selectReleasedSets(sets, today) {
+  return (sets || [])
+    .filter(set => set.released_at
+      && set.released_at <= today
+      && RELEASED_SET_TYPES.has(set.set_type)
+      && !set.digital
+      && set.card_count > 0
+      // The List (5,700+ printings) is a reprint sheet, not a set, and would
+      // load cut short anyway.
+      && set.card_count <= MAX_SPOILER_PAGES * SCRYFALL_PAGE_SIZE)
+    .sort((a, b) => b.released_at.localeCompare(a.released_at) || a.name.localeCompare(b.name))
+}
+
+/** Name or set code, case-insensitive. An exact code is what people type. */
+export function searchSets(sets, query) {
+  const needle = String(query || '').trim().toLowerCase()
+  if (!needle) return sets || []
+  return (sets || []).filter(set =>
+    (set.code || '').toLowerCase() === needle
+    || (set.name || '').toLowerCase().includes(needle))
+}
+
+/** Splits an already-sorted list into `{ year, sets }` runs, keeping the order. */
+export function groupSetsByYear(sets) {
+  const groups = []
+  for (const set of sets || []) {
+    const year = String(set.released_at || '').slice(0, 4) || 'Unknown'
+    const last = groups[groups.length - 1]
+    if (last && last.year === year) last.sets.push(set)
+    else groups.push({ year, sets: [set] })
+  }
+  return groups
+}
+
+export function isReleased(set, today = todayIso()) {
+  return !!set?.released_at && set.released_at <= today
 }
 
 // Companion products (Star Trek Commander alongside Star Trek) carry
@@ -476,6 +568,10 @@ export async function fetchUpcomingSets(today = todayIso()) {
   return selectUpcomingSets(await fetchAllSets(), today)
 }
 
+export async function fetchReleasedSets(today = todayIso()) {
+  return selectReleasedSets(await fetchAllSets(), today)
+}
+
 export async function fetchSetByCode(code) {
   const wanted = String(code || '').toLowerCase()
   if (!wanted) return null
@@ -553,9 +649,6 @@ export function slimSpoilerCard(card) {
 
 const SPOILER_CACHE_PREFIX = 'dl_spoilers_v2:'
 const SPOILER_CACHE_TTL = 15 * 60 * 1000
-// A Magic set is ~300 cards and Scryfall pages at 175. Six pages is headroom
-// for a bloated set with variants without letting a bad query walk forever.
-const MAX_SPOILER_PAGES = 6
 
 /** Every card Scryfall knows about in a set, most recently spoiled first. */
 export async function fetchSpoiledCards(code, { force = false } = {}) {
