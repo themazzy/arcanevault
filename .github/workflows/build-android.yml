@@ -113,7 +113,7 @@ jobs:
       # Public download for the website's install popup: one fixed URL that
       # always serves the newest APK, https://download.deckloom.app/DeckLoom.apk
       # (the deckloom-downloads R2 bucket on its custom domain). The APK is
-      # ~47 MB, past the 25 MiB file limit of Workers static assets and Pages.
+      # ~86 MB, past the 25 MiB file limit of Workers static assets and Pages.
       # Only from main and only with the shared signing key: a fresh-key APK
       # cannot update an earlier install, so publishing one would strand
       # everyone who installed the previous build.

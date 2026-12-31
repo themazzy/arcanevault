@@ -12,10 +12,11 @@
 
 import { Capacitor } from '@capacitor/core'
 
-// Fill in once a public download works (see CLAUDE.md, "Install suggestion").
-// Leave empty while CI APKs are signed with a fresh key per build: each update
-// would then need an uninstall that wipes the app's local data.
-export const ANDROID_APK_URL = ''
+// Newest main build, uploaded by build-android.yml (see CLAUDE.md, "Install
+// suggestion"). Every build is signed with the shared key, so it installs over
+// the previous one. Clear this if that ever stops being true: a fresh-key APK
+// needs an uninstall that wipes the app's local data.
+export const ANDROID_APK_URL = 'https://download.deckloom.app/DeckLoom.apk'
 export const IOS_APP_URL = ''
 
 export const SNOOZE_KEY = 'av_install_prompt_snoozed_until'

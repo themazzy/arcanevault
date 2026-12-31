@@ -47,8 +47,9 @@ describe('InstallAppPrompt', () => {
     render(<InstallAppPrompt />)
     act(() => { vi.advanceTimersByTime(SHOW_DELAY_MS) })
     expect(screen.getByRole('dialog').textContent).toMatch(/standalone Android app/)
-    // No download link until a stable-key APK is hosted.
-    expect(screen.queryByRole('link')).toBeNull()
+    // The standalone app's download sits beside the web-app install.
+    expect(screen.getByRole('link', { name: /test version/i }).getAttribute('href'))
+      .toBe('https://download.deckloom.app/DeckLoom.apk')
 
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Install' })) })
     expect(event.prompt).toHaveBeenCalled()
