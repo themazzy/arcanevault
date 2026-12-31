@@ -29,7 +29,6 @@ import { fetchAllByKeyset } from '../lib/keysetPager'
 import { perfSpan } from '../lib/perf'
 import { invalidateOwnedCollectionQueries } from '../lib/queryInvalidation'
 import { getSelectedDisplayQuantity } from '../lib/collectionDisplay'
-import { shouldOfferCardScanner } from '../lib/scannerAvailability'
 import { useLibraryBrowserPreferences } from '../hooks/useLibraryBrowserPreferences'
 import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
 
@@ -1312,7 +1311,6 @@ export default function CollectionPage() {
     cardsQuery.isFetching ||
     queryHasCardsPendingState
   )
-  const showScanner = shouldOfferCardScanner()
 
   // Collection renders headerFloatingToolbar directly rather than through
   // ResponsiveHeaderActions, so it registers its own bottom-bar clearance. Its
@@ -1390,11 +1388,11 @@ export default function CollectionPage() {
             disabled: !isOnline,
             disabledTitle: !isOnline ? 'Reconnect to add cards' : undefined,
           }}
-          footer={showScanner ? (
+          footer={(
             <Link to="/scanner" className={styles.emptyScannerLink}>
               <ScannerIcon size={14} /> Scan physical cards with your camera — no scan limits
             </Link>
-          ) : null}
+          )}
         />
       ) : (
         <>
@@ -1566,11 +1564,9 @@ export default function CollectionPage() {
                     <span><TableViewIcon size={14} /> Table view</span>
                     <span className={uiStyles.responsiveMenuCheck}>{viewMode === 'table' ? <CheckIcon size={12} /> : null}</span>
                   </button>
-                  {showScanner && (
-                    <Link to="/scanner" className={uiStyles.responsiveMenuAction} style={{ textDecoration: 'none' }} onClick={() => close()}>
-                      <span><ScannerIcon size={14} /> Scan cards</span>
-                    </Link>
-                  )}
+                  <Link to="/scanner" className={uiStyles.responsiveMenuAction} style={{ textDecoration: 'none' }} onClick={() => close()}>
+                    <span><ScannerIcon size={14} /> Scan cards</span>
+                  </Link>
                 </div>
               )}
             </DropdownMenu>

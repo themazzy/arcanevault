@@ -28,7 +28,6 @@ import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
 import { getHomeMode } from '../lib/homeLayout'
 import { fetchUpcomingSets, setTypeLabel, formatReleaseDate } from '../lib/upcomingSets'
 import { loadHomeMode } from '../lib/homeMode'
-import { shouldOfferCardScanner } from '../lib/scannerAvailability'
 import { PAYMENTS_ENABLED } from '../lib/premiumCheckout'
 import { parseDeckMeta, FORMATS } from '../lib/deckBuilderApi'
 import { enrichDecksWithCommanderArt, useDeckArt } from '../lib/deckArt'
@@ -791,7 +790,6 @@ function ContinueBuilding({ decks = [] }) {
   const art = useDeckArt(meta)
   const format = FORMATS.find(item => item.id === (meta.format || 'commander'))
   const edited = formatDeckRecency(primary?.deck_modified_at || primary?.updated_at || primary?.created_at)
-  const showScanner = shouldOfferCardScanner()
 
   const primaryMeta = [
     format?.label,
@@ -849,12 +847,10 @@ function ContinueBuilding({ decks = [] }) {
               <CollectionIcon size={17} />
               <span>Collection</span>
             </button>
-            {showScanner && (
-              <button type="button" onClick={() => navigate('/scanner')}>
-                <ScannerIcon size={17} />
-                <span>Scan cards</span>
-              </button>
-            )}
+            <button type="button" onClick={() => navigate('/scanner')}>
+              <ScannerIcon size={17} />
+              <span>Scan cards</span>
+            </button>
           </div>
         </div>
       </div>
@@ -875,7 +871,7 @@ const EMPTY_ACCOUNT_ACTIONS = [
   {
     to: '/scanner', icon: ScannerIcon,
     title: 'Scan physical cards',
-    desc: 'Use your phone camera to recognise exact printings and add them directly to your collection.',
+    desc: 'Use your camera to recognise exact printings and add them directly to your collection.',
     cta: 'Open Card Scanner',
   },
   {
@@ -888,10 +884,6 @@ const EMPTY_ACCOUNT_ACTIONS = [
 
 export function EmptyAccountStart({ premium }) {
   const navigate = useNavigate()
-  const showScanner = shouldOfferCardScanner()
-  const availableActions = showScanner
-    ? EMPTY_ACCOUNT_ACTIONS
-    : EMPTY_ACCOUNT_ACTIONS.filter(action => action.to !== '/scanner')
 
   return (
     <section className={styles.emptyStart} aria-labelledby="empty-account-title">
@@ -901,8 +893,8 @@ export function EmptyAccountStart({ premium }) {
         <p>Start anywhere. DeckLoom keeps each path connected as your collection and decks grow.</p>
       </div>
 
-      <div className={`${styles.emptyActionGrid}${showScanner ? '' : ` ${styles.emptyActionGridDesktop}`}`}>
-        {availableActions.map(({ to, icon: Icon, eyebrow, featured, title, desc, cta }) => (
+      <div className={styles.emptyActionGrid}>
+        {EMPTY_ACCOUNT_ACTIONS.map(({ to, icon: Icon, eyebrow, featured, title, desc, cta }) => (
           <button key={to} type="button"
             className={`${styles.emptyAction}${featured ? ' ' + styles.emptyActionFeatured : ''}`}
             onClick={() => navigate(to)}>

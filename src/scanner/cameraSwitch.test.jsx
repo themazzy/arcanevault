@@ -135,47 +135,111 @@ it('stays in Dual AI when Android is missing the plugin and releases the local w
   expect(CameraPreview.start).toHaveBeenCalledOnce()
 })
 
-it('recovers when both readers fail and retries without restarting the camera', async () => {
+it('drops to Original when both readers fail and retries without restarting the camera', async () => {
   Capacitor.isPluginAvailable.mockReturnValue(false)
-  Capacitor.nativePromise.mockResolvedValueOnce({ version: 0 }).mockRejectedValueOnce(new Error('unable to find plugin : DeckloomCollector'))
+  let collector = 'missing'
+  Capacitor.nativePromise.mockImplementation(async (id, method) => {
+    if (id === 'DeckloomCollector') {
+      if (collector === 'missing') throw new Error('unable to find plugin : DeckloomCollector')
+      return { text: '' }
+    }
+    if (method === 'capabilities') return { version: 0 }
+    return {}
+  })
   render(<CardScanner />)
   fireEvent.click(screen.getByLabelText('Scanner settings'))
-  const dual = await screen.findByLabelText('Dual AI')
-  fireEvent.click(dual)
   await screen.findByText(/local reader could not load/)
-  expect(screen.getByLabelText('Original').checked).toBe(true)
+  expect(screen.getByLabelText('Automatic (Original)').checked).toBe(true)
   expect(getScanLog().some(e => e.line.includes('test=missing'))).toBe(true)
-  expect(localStorage.getItem('scanner-mode:tester')).toBe('original')
+  expect(getScanLog().some(e => e.line.includes('[reader] unavailable'))).toBe(true)
+  collector = 'ready'
+  const dual = screen.getByLabelText('Dual AI')
   fireEvent.click(dual)
   await screen.findByText('Collector reader ready')
   expect(dual.checked).toBe(true)
+  expect(localStorage.getItem('scanner-mode:tester')).toBe('dual')
   expect(CameraPreview.start).toHaveBeenCalledOnce()
   expect(CameraPreview.stop).not.toHaveBeenCalled()
 })
 
-it('keeps browser video and disables Dual AI outside the Android app', async () => {
+it('runs Dual AI on browser video with the local reader outside the Android app', async () => {
   Capacitor.isNativePlatform.mockReturnValue(false)
   Capacitor.getPlatform.mockReturnValue('web')
   Capacitor.isPluginAvailable.mockReturnValue(false)
+  vi.stubGlobal('Worker', class {
+    terminate() {}
+    postMessage({ id }) { queueMicrotask(() => this.onmessage({ data: { id, text: '' } })) }
+  })
   render(<CardScanner />)
   fireEvent.click(screen.getByLabelText('Scanner settings'))
-  expect((await screen.findByLabelText('Dual AI')).disabled).toBe(true)
-  expect(screen.getByLabelText('Original').checked).toBe(true)
-  expect(screen.getByText(/needs the Android app/)).toBeTruthy()
+  await screen.findByText('Local reader ready')
+  expect(screen.getByLabelText('Automatic (Dual AI)').checked).toBe(true)
+  expect(screen.getByLabelText('CameraX + Dual AI').disabled).toBe(true)
   expect(getUserMedia).toHaveBeenCalledOnce()
+  expect(getUserMedia).toHaveBeenCalledWith({ video: expect.objectContaining({ facingMode: { ideal: 'environment' } }) })
   expect(CameraPreview.start).not.toHaveBeenCalled()
-  expect(Capacitor.nativePromise).not.toHaveBeenCalled()
+  expect(Capacitor.nativePromise.mock.calls.some(([id]) => id === 'DeckloomCamera')).toBe(false)
 })
 
-it('hides the engine picker and ignores a saved Dual AI preference without admin rights', async () => {
-  isCurrentUserAdmin.mockResolvedValue(false)
-  localStorage.setItem('scanner-mode:tester', 'dual')
+it('opens the chosen browser camera and falls back to the default when it is gone', async () => {
+  Capacitor.isNativePlatform.mockReturnValue(false)
+  Capacitor.getPlatform.mockReturnValue('web')
+  Capacitor.isPluginAvailable.mockReturnValue(false)
+  localStorage.setItem('arcanevault_scanner_camera', 'usb-cam')
+  getUserMedia.mockRejectedValueOnce(Object.assign(new Error('gone'), { name: 'OverconstrainedError' }))
+  render(<CardScanner />)
+  await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2))
+  expect(getUserMedia.mock.calls[0][0].video.deviceId).toEqual({ exact: 'usb-cam' })
+  expect(getUserMedia.mock.calls[1][0].video.facingMode).toEqual({ ideal: 'environment' })
+  expect(getScanLog().some(e => e.line.includes('chosen camera unavailable (OverconstrainedError)'))).toBe(true)
+  expect(localStorage.getItem('arcanevault_scanner_camera')).toBe('usb-cam')
+})
+
+it('lists browser cameras once permission is granted and switches to the picked one', async () => {
+  Capacitor.isNativePlatform.mockReturnValue(false)
+  Capacitor.getPlatform.mockReturnValue('web')
+  Capacitor.isPluginAvailable.mockReturnValue(false)
+  const enumerateDevices = vi.fn(async () => [
+    { kind: 'videoinput', deviceId: 'front', label: 'Front camera' },
+    { kind: 'videoinput', deviceId: 'usb-cam', label: 'USB camera' },
+    { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' },
+  ])
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia, enumerateDevices } })
   render(<CardScanner />)
   fireEvent.click(screen.getByLabelText('Scanner settings'))
-  await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledOnce())
-  expect(screen.queryByLabelText('Dual AI')).toBeNull()
+  await screen.findByText('Camera')
+  fireEvent.click(screen.getByRole('button', { name: 'Automatic' }))
+  fireEvent.click(await screen.findByText('USB camera'))
+  await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2))
+  expect(getUserMedia.mock.calls[1][0].video.deviceId).toEqual({ exact: 'usb-cam' })
+  expect(localStorage.getItem('arcanevault_scanner_camera')).toBe('usb-cam')
+  expect(stop).toHaveBeenCalled()
+})
+
+it('gives every account CameraX without opening the snapshot camera or showing the engine picker', async () => {
+  isCurrentUserAdmin.mockResolvedValue(false)
+  localStorage.setItem('scanner-mode:tester', 'original')
+  Capacitor.nativePromise.mockImplementation(async (id, method) => {
+    if (id === 'DeckloomCollector') return { text: '' }
+    if (method === 'capabilities') return { version: 1 }
+    if (method === 'probe') return { id: 1, width: 256, height: 554 }
+    return {}
+  })
+  render(<CardScanner />)
+  fireEvent.click(screen.getByLabelText('Scanner settings'))
+  await waitFor(() => expect(getScanLog().some(e => e.line.includes('analysis ready'))).toBe(true))
   expect(screen.queryByText('Scanner engine (admin)')).toBeNull()
-  expect(Capacitor.nativePromise).not.toHaveBeenCalled()
+  expect(screen.queryByLabelText('Dual AI')).toBeNull()
+  expect(Capacitor.nativePromise).toHaveBeenCalledWith('DeckloomCollector', 'read', expect.anything())
+  expect(CameraPreview.start).not.toHaveBeenCalled()
+})
+
+it('gives every account Dual AI on an APK without CameraX', async () => {
+  isCurrentUserAdmin.mockResolvedValue(false)
+  render(<CardScanner />)
+  await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledOnce())
+  await waitFor(() => expect(Capacitor.nativePromise).toHaveBeenCalledWith('DeckloomCollector', 'read', expect.anything()))
+  expect(getUserMedia).not.toHaveBeenCalled()
 })
 
 it('opens saved CameraX directly, keeps Dual OCR ready, and waits for release before Original', async () => {
@@ -205,32 +269,29 @@ it('opens saved CameraX directly, keeps Dual OCR ready, and waits for release be
   expect(CameraPreview.start).toHaveBeenCalledOnce()
 })
 
-it('restores Original if CameraX binding fails and never runs two previews', async () => {
+it('falls back to Dual AI if CameraX binding fails and never runs two previews', async () => {
   Capacitor.nativePromise.mockImplementation(async (id, method) => {
     if (id === 'DeckloomCollector') return { text: '' }
     if (method === 'capabilities') return { version: 1 }
-    if (method === 'start') {
-      expect(CameraPreview.stop).toHaveBeenCalledOnce()
-      throw new Error('bind failed')
-    }
+    if (method === 'start') throw new Error('bind failed')
     return {}
   })
   render(<CardScanner />)
   fireEvent.click(screen.getByLabelText('Scanner settings'))
-  fireEvent.click(await screen.findByLabelText('CameraX + Dual AI'))
-  await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledTimes(2))
-  expect(screen.getByLabelText('Original').checked).toBe(true)
-  expect(getScanLog().some(e => e.line.includes('bind failed'))).toBe(true)
+  await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledOnce())
+  expect(Capacitor.nativePromise.mock.calls.filter(([, method]) => method === 'start')).toHaveLength(1)
+  expect(screen.getByLabelText('Automatic (Dual AI)').checked).toBe(true)
+  expect(getScanLog().some(e => e.line.includes('bind failed — using Dual AI'))).toBe(true)
 })
 
-it('keeps old Android APKs on Original even with a persisted CameraX selection', async () => {
+it('steps old Android APKs down to Dual AI even with a persisted CameraX selection', async () => {
   App.getInfo.mockResolvedValueOnce({ id: 'com.arcanevault.app', version: '1.0', build: '1' })
   localStorage.setItem('scanner-mode:tester', 'camerax')
   render(<CardScanner />)
   fireEvent.click(screen.getByLabelText('Scanner settings'))
   expect((await screen.findByLabelText('CameraX + Dual AI')).disabled).toBe(true)
   expect(await screen.findByText(/Android build 1 · CameraX requires Android build 894/)).toBeTruthy()
-  expect(screen.getByLabelText('Original').checked).toBe(true)
+  expect(screen.getByLabelText('Dual AI').checked).toBe(true)
   await waitFor(() => expect(CameraPreview.start).toHaveBeenCalledOnce())
 })
 
@@ -331,9 +392,14 @@ it('releases the failed legacy fragment and retries once when the lens is busy',
 
 it('distinguishes a missing plugin on build 894 and allows a live bridge retry', async () => {
   Capacitor.isPluginAvailable.mockReturnValue(false)
-  Capacitor.nativePromise
-    .mockRejectedValueOnce(new Error('Unable to find plugin : DeckloomCamera'))
-    .mockResolvedValueOnce({ version: 1 })
+  // Pinned, so the retry's CameraX does not take over the open camera.
+  localStorage.setItem('scanner-mode:tester', 'original')
+  let checks = 0
+  Capacitor.nativePromise.mockImplementation(async (id, method) => {
+    if (id === 'DeckloomCollector') return { text: '' }
+    if (method === 'capabilities' && checks++ === 0) throw new Error('Unable to find plugin : DeckloomCamera')
+    return { version: 1 }
+  })
   render(<CardScanner />)
   fireEvent.click(screen.getByLabelText('Scanner settings'))
   await screen.findByText(/Android build 894 · Android couldn’t find the CameraX plugin/)

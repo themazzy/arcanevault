@@ -1303,6 +1303,12 @@
 }
 
 /* ── Numeric stepper (min price setting) ── */
+/* Webcam labels run long ("FaceTime HD Camera (Built-in) (05ac:8514)"). */
+.cameraSelect {
+  flex: 0 1 220px;
+  min-width: 0;
+}
+
 .settingsNumericInput {
   display: flex;
   align-items: center;

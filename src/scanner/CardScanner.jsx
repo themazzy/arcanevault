@@ -42,7 +42,7 @@ import { CameraPreview } from '@capacitor-community/camera-preview'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { databaseService } from './DatabaseService'
 import { visionClient } from './visionClient'
-import { canCheckReader, checkCollectorReader, createLocalReader, readCollector } from './collectorReader'
+import { checkCollectorReader, createLocalReader, readCollector } from './collectorReader'
 import { focusCollector, normalizeStrip } from './collectorStrip'
 import { decideDual, parseCollector, textShape, titleMatches, visuallySupported } from './collectorMatch'
 import { fuseFrameHashes } from './hashFusion'
@@ -52,7 +52,7 @@ import { isCurrentUserAdmin } from '../lib/admin'
 import { useAuth } from '../components/Auth'
 import { useToast } from '../components/ToastContext'
 import { useBottomBarClearance, SCANNER_BAR_HEIGHT } from '../components/bottomBarClearance'
-import { SearchInput } from '../components/UI'
+import { SearchInput, Select } from '../components/UI'
 import { queryClient } from '../lib/queryClient'
 import { invalidateOwnedCollectionQueries, invalidateWishlistQueries } from '../lib/queryInvalidation'
 import { enrichCards, formatPriceMeta, getPriceWithMeta, sfGet } from '../lib/scryfall'
@@ -248,6 +248,7 @@ const NATIVE_PROBE_QUALITY   = NATIVE_CAPTURE_QUALITY
 // exactly the state that needs diagnosing.
 const PROBE_LOG_INTERVAL_MS  = 2500
 const STARTUP_CONFIRMED_KEY = 'arcanevault_scanner_startup_confirmed'
+const CAMERA_CHOICE_KEY = 'arcanevault_scanner_camera'
 const PENDING_KEY         = 'arcanevault_scan_basket'
 const SET_ICON_CACHE_KEY  = 'arcanevault_scan_set_icons'
 const CARD_LANGUAGES = [
@@ -679,25 +680,30 @@ export default function CardScanner({ onMatch, onClose }) {
   // bar it replaces.
   useBottomBarClearance({ height: SCANNER_BAR_HEIGHT })
 
-  // Admin-only scan-log panel. The buffer always fills (it is a few KB of
-  // strings); only the surface for reading it is gated.
+  // Admin-only scan-log panel and engine picker. The buffer always fills (it
+  // is a few KB of strings); only the surface for reading it is gated.
   const [adminId, setAdminId] = useState(null)
   const isAdmin = !!user?.id && user.id === adminId
+  const isAdminRef = useRef(false)
+  isAdminRef.current = isAdmin
+  // The admin's pinned engine ('auto' or none = what everyone gets).
   const [selection, setSelection] = useState(null)
   const [readerStatus, setReaderStatus] = useState(null)
-  const canCheck = isAdmin && canCheckReader()
   const readerReady = readerStatus === 'ready' || readerStatus === 'local'
   const readerFailed = readerStatus === 'error' || readerStatus === 'timeout'
   const [cameraCheck, setCameraCheck] = useState(null)
+  const [cameraXFailed, setCameraXFailed] = useState(false)
   const [apkInfo, setApkInfo] = useState(null)
   const [cameraRetry, setCameraRetry] = useState(0)
-  const hasCameraX = cameraCheck?.status === 'ready'
-  const [waitingForCameraX, setWaitingForCameraX] = useState(() => {
-    try { return isNative && !!user?.id && localStorage.getItem('scanner-mode:' + user.id) === 'camerax' }
-    catch { return false }
-  })
+  const cameraXReady = cameraCheck?.status === 'ready'
+  const hasCameraX = cameraXReady && !cameraXFailed
+  // The Android app opens no camera until it knows whether CameraX can run:
+  // starting the snapshot preview and then swapping to CameraX costs a
+  // camera restart on every open. Browsers use the same video either way.
+  const [resolvingEngine, setResolvingEngine] = useState(() => isNative && !!user?.id)
   const liveCamera = useRef(null)
-  const mode = activeMode(user?.id, adminId, selection, canCheck, hasCameraX)
+  const choice = isAdmin && selection?.owner === user?.id ? selection.mode : null
+  const mode = activeMode({ admin: isAdmin, choice, cameraX: hasCameraX, reader: !readerFailed })
   const cameraX = mode === 'camerax'
   const dual = mode === 'dual' || cameraX
   const experimental = mode !== 'original'
@@ -714,25 +720,29 @@ export default function CardScanner({ onMatch, onClose }) {
     setSelection(null)
     setReaderStatus(null)
     setCameraCheck(null)
+    setCameraXFailed(false)
     setApkInfo(null)
     setCameraRetry(0)
     if (!user?.id) {
-      setWaitingForCameraX(false)
+      setResolvingEngine(false)
       return undefined
     }
-    isCurrentUserAdmin(user.id)
-      .then(async ok => {
+    let saved = null
+    try { saved = localStorage.getItem('scanner-mode:' + user.id) } catch { /* none */ }
+    const admin = isCurrentUserAdmin(user.id)
+      .then(ok => {
         if (cancelled || !ok) return
-        const check = await checkCameraX()
-        if (cancelled) return
-        setCameraCheck(check)
         setAdminId(user.id)
-        try {
-          setSelection({ owner: user.id, mode: localStorage.getItem('scanner-mode:' + user.id) })
-        } catch { /* session-only selection */ }
+        setSelection({ owner: user.id, mode: saved })
       })
-      .catch(() => { /* Keep Original when admin status is unavailable. */ })
-      .finally(() => { if (!cancelled) setWaitingForCameraX(false) })
+      .catch(() => { /* Not an admin: no pinned engine. */ })
+    const camera = checkCameraX().then(check => { if (!cancelled) setCameraCheck(check) })
+    // The CameraX check decides which camera opens. Only a device with a
+    // pinned engine saved (in practice the admin's) also waits for the admin
+    // answer, so everyone else's camera never waits on that network call.
+    Promise.all(saved && saved !== 'auto' ? [camera, admin] : [camera])
+      .catch(() => { /* Fall back to Dual AI on the snapshot camera. */ })
+      .finally(() => { if (!cancelled) setResolvingEngine(false) })
     return () => { cancelled = true }
   }, [user?.id])
 
@@ -754,7 +764,11 @@ export default function CardScanner({ onMatch, onClose }) {
   useEffect(() => {
     if (!isAdmin || !cameraRetry) return
     let cancelled = false
-    checkCameraX().then(check => { if (!cancelled) setCameraCheck(check) })
+    checkCameraX().then(check => {
+      if (cancelled) return
+      setCameraXFailed(false)
+      setCameraCheck(check)
+    })
     return () => { cancelled = true }
   }, [isAdmin, cameraRetry])
 
@@ -789,17 +803,18 @@ export default function CardScanner({ onMatch, onClose }) {
         setReaderStatus('local')
         return
       }
+      // A failed reader drops this session to Original. Nobody else chose an
+      // engine, so only the admin is told.
       setReaderStatus(trial.status === 'timeout' ? 'timeout' : 'error')
-      setSelection({ owner: adminId, mode: 'original' })
-      try { localStorage.setItem('scanner-mode:' + adminId, 'original') } catch { /* session only */ }
-      toast.error('Dual AI could not load either reader. Original is active.')
+      pushScanLog('[reader] unavailable — Original is active')
+      if (isAdminRef.current) toast.error('Dual AI could not load either reader. Original is active.')
     })
     return () => {
       cancelled = true
       localReader.current?.close()
       localReader.current = null
     }
-  }, [dual, adminId, toast])
+  }, [dual, toast])
 
   // Subscribe only while the panel can actually show the log — a scan pushes a
   // line on every attempt and re-rendering the scanner for each one during
@@ -874,9 +889,24 @@ export default function CardScanner({ onMatch, onClose }) {
   const [flashModes, setFlashModes] = useState([])
   const [flashMode, setFlashMode]   = useState('off')
   const [cameraStarted, setCameraStarted] = useState(false)
+  // Browser and PWA only: which camera getUserMedia opens ('' = the rear one
+  // when the device says which that is). Device ids are per browser profile,
+  // so the choice stays on this device rather than in user_settings. The
+  // Android app always uses its main rear camera.
+  const [browserCamera, setBrowserCamera] = useState(() => {
+    try { return localStorage.getItem(CAMERA_CHOICE_KEY) || '' } catch { return '' }
+  })
+  const [browserCameras, setBrowserCameras] = useState([])
+  const chooseBrowserCamera = id => {
+    setBrowserCamera(id)
+    try {
+      if (id) localStorage.setItem(CAMERA_CHOICE_KEY, id)
+      else localStorage.removeItem(CAMERA_CHOICE_KEY)
+    } catch { /* session only */ }
+  }
   const selectScanner = next => {
-    if (!isAdmin || scanningRef.current || next === mode || (next === 'dual' && !canCheck)) return
-    if (next === 'camerax' && (!hasCameraX || !canCheck)) return
+    if (!isAdmin || scanningRef.current || next === (choice ?? 'auto')) return
+    if (next === 'camerax' && !hasCameraX) return
     if (!dual || (next !== 'dual' && next !== 'camerax')) setReaderStatus(null)
     setSelection({ owner: user.id, mode: next })
     try { localStorage.setItem('scanner-mode:' + user.id, next) } catch { /* optional */ }
@@ -887,12 +917,12 @@ export default function CardScanner({ onMatch, onClose }) {
 
   useEffect(() => {
     if (!isAdmin) return
-    pushScanLog('[engine] ' + engine + ' · v6' + (canCheck ? '' : ' reader unavailable'))
+    pushScanLog('[engine] ' + engine + ' · v6' + (choice && choice !== 'auto' ? ' pinned' : ' auto'))
     probeStatsRef.current = {
       count: 0, capMs: 0, detMs: 0, quads: 0, fulls: 0, maxStable: 0,
       maxDcx: 0, maxDarea: 0, lastEmit: performance.now(),
     }
-  }, [engine, isAdmin, canCheck])
+  }, [engine, isAdmin, choice])
 
   const [setIcons, setSetIcons] = useState(() => loadSetIconCache())
   // Live lock-on overlay. Detections land in probeTargetRef (viewport CSS
@@ -1162,19 +1192,18 @@ export default function CardScanner({ onMatch, onClose }) {
     clearTimeout(printingPickerTimerRef.current)
   }, [])
 
+  // CameraX failing to bind steps this session down to Dual AI on the
+  // snapshot camera, the next engine in the chain.
   const fallbackCamera = useCallback(reason => {
-    pushScanLog('[cameraX] ' + reason + ' — restoring Original')
-    setSelection(previous => {
-      if (previous?.mode !== 'camerax') return previous
-      return { ...previous, mode: 'original' }
-    })
-    toast.error('CameraX unavailable. Restoring Original.')
+    pushScanLog('[cameraX] ' + reason + ' — using Dual AI')
+    setCameraXFailed(true)
+    if (isAdminRef.current) toast.error('CameraX unavailable. Using Dual AI.')
   }, [toast])
 
   // ── Camera start/stop ──────────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false
-    if (waitingForCameraX) return undefined
+    if (resolvingEngine) return undefined
     let nativeStarted = false
     let live = null
     let localStream = null
@@ -1224,8 +1253,23 @@ export default function CardScanner({ onMatch, onClose }) {
           setFlashModes(Array.isArray(supported?.result) ? supported.result : [])
           setFlashMode(current => supported?.result?.includes(current) ? current : 'off')
         } else {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          const size = { width: { ideal: 1280 }, height: { ideal: 720 } }
+          let stream = null
+          if (browserCamera) {
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: browserCamera }, ...size } })
+            } catch (e) {
+              // Unplugged, renamed or busy. Keep the choice for when it is back.
+              if (!['OverconstrainedError', 'NotFoundError', 'NotReadableError'].includes(e?.name)) throw e
+              pushScanLog('[camera] chosen camera unavailable (' + e.name + '), using the default')
+            }
+            if (cancelled) {
+              stream?.getTracks().forEach(t => t.stop())
+              return
+            }
+          }
+          stream ??= await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, ...size },
           })
           localStream = stream
           if (videoRef.current && mountedRef.current && !cancelled) {
@@ -1294,7 +1338,27 @@ export default function CardScanner({ onMatch, onClose }) {
         video.srcObject = null
       }
     }
-  }, [isNative, cameraX, waitingForCameraX, fallbackCamera])
+  }, [isNative, cameraX, resolvingEngine, fallbackCamera, browserCamera])
+
+  // Labels are only readable once camera permission is granted, so list the
+  // cameras after the stream starts, and again when one is plugged in.
+  useEffect(() => {
+    const media = navigator.mediaDevices
+    if (isNative || !cameraStarted || !media?.enumerateDevices) return undefined
+    let cancelled = false
+    const list = () => media.enumerateDevices().then(devices => {
+      if (cancelled) return
+      setBrowserCameras(devices
+        .filter(d => d.kind === 'videoinput' && d.deviceId)
+        .map((d, i) => ({ id: d.deviceId, label: d.label || `Camera ${i + 1}` })))
+    }).catch(() => {})
+    list()
+    media.addEventListener?.('devicechange', list)
+    return () => {
+      cancelled = true
+      media.removeEventListener?.('devicechange', list)
+    }
+  }, [isNative, cameraStarted])
 
   useEffect(() => {
     if (!cameraStarted) return
@@ -3257,6 +3321,26 @@ export default function CardScanner({ onMatch, onClose }) {
             <button className={styles.closeBtn} aria-label="Close scanner settings" onClick={() => settingsTgl.hide()}><CloseIcon size={17} /></button>
           </div>
 
+          {!isNative && browserCameras.length > 1 && (
+            <div className={styles.settingsRow}>
+              <div className={styles.settingsRowLabel}>
+                <span className={styles.settingsRowTitle}>Camera</span>
+                <span className={styles.settingsRowDesc}>Automatic uses the rear camera when the device reports one</span>
+              </div>
+              <div className={styles.cameraSelect}>
+                <Select
+                  value={browserCameras.some(c => c.id === browserCamera) ? browserCamera : ''}
+                  onChange={e => chooseBrowserCamera(e.target.value)}
+                  title="Camera"
+                  portal
+                >
+                  <option value="">Automatic</option>
+                  {browserCameras.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                </Select>
+              </div>
+            </div>
+          )}
+
           <div className={styles.settingsRow}>
             <div className={styles.settingsRowLabel}>
               <span className={styles.settingsRowTitle}>Auto-scan</span>
@@ -3376,13 +3460,13 @@ export default function CardScanner({ onMatch, onClose }) {
               {Object.entries(scannerModes).map(([key, label]) => (
                 <label key={key}>
                   <input type="radio" name="scanner-engine" value={key}
-                    disabled={(key === 'dual' && !canCheck) || (key === 'camerax' && (!canCheck || !hasCameraX))}
-                    checked={mode === key} onChange={() => selectScanner(key)} />
-                  {label}
+                    disabled={key === 'camerax' && !hasCameraX}
+                    checked={choice && choice !== 'auto' ? mode === key : key === 'auto'}
+                    onChange={() => selectScanner(key)} />
+                  {key === 'auto' ? `${label} (${scannerModes[mode]})` : label}
                 </label>
               ))}
               {scanning && <span role="status">Finishing the current scan…</span>}
-              {!canCheck && <span role="status">Dual AI needs the Android app.</span>}
               {cameraCheck && <span role="status">
                 {apkInfo?.build ? `Android build ${apkInfo.build} · ` : ''}
                 {cameraXMessage(apkInfo?.build, cameraCheck.status)}

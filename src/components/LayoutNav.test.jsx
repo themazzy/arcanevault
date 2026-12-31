@@ -111,14 +111,14 @@ describe('Layout navbar without a Home menu', () => {
     expect(menu.textContent).toMatch(/Settings/)
   })
 
-  it('keeps Scanner in the mobile menu without promoting it in the desktop navbar', () => {
+  it('offers Scanner in both the desktop navbar and the mobile menu', () => {
     renderLayout('/')
     const nav = document.querySelector('nav')
-    expect([...nav.querySelectorAll('a')].some(link => link.getAttribute('href') === '/scanner')).toBe(false)
+    expect([...nav.querySelectorAll('a')].some(link => link.getAttribute('href') === '/scanner')).toBe(true)
 
     const scannerLinks = screen.getAllByRole('link', { name: /^scanner$/i })
-    expect(scannerLinks).toHaveLength(1)
-    expect(scannerLinks[0].getAttribute('href')).toBe('/scanner')
+    expect(scannerLinks).toHaveLength(2)
+    scannerLinks.forEach(link => expect(link.getAttribute('href')).toBe('/scanner'))
   })
 })
 

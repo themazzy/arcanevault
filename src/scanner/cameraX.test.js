@@ -2,12 +2,14 @@ import { it, expect, vi } from 'vitest'
 import { createCameraX, cropCorners, fromBase64 } from './cameraX'
 import { activeMode } from './scannerModes'
 
-it('requires both the active admin and a compatible Android camera', () => {
-  const saved = { mode: 'camerax', owner: 'a' }
-  expect(activeMode('a', 'a', saved, true, true)).toBe('camerax')
-  expect(activeMode('a', 'a', saved, true, false)).toBe('original')
-  expect(activeMode('b', 'b', saved, true, true)).toBe('original')
-  expect(activeMode('a', null, saved, true, true)).toBe('original')
+it('gives every account CameraX when the Android check passes and steps down when it does not', () => {
+  expect(activeMode({ cameraX: true })).toBe('camerax')
+  expect(activeMode({ cameraX: false })).toBe('dual')
+  expect(activeMode({ cameraX: true, reader: false })).toBe('original')
+  expect(activeMode({ admin: true, choice: 'camerax', cameraX: true })).toBe('camerax')
+  expect(activeMode({ admin: true, choice: 'camerax', cameraX: false })).toBe('dual')
+  // A saved choice on a non-admin account is ignored.
+  expect(activeMode({ choice: 'original', cameraX: true })).toBe('camerax')
 })
 
 it('transfers pixels only for a requested card and skips repeated native frame IDs', async () => {

@@ -40,7 +40,7 @@ const IS_PHONE_BROWSER = typeof navigator !== 'undefined'
   && detectPhonePlatform(navigator.userAgent, { maxTouchPoints: navigator.maxTouchPoints || 0 }) != null
 
 const COLLECTION_NAV = TABS.filter(t => ['/collection', '/decks', '/binders', '/lists'].includes(t.to))
-const DESKTOP_TABS = TABS.filter(t => !['/', '/collection', '/decks', '/binders', '/builder', '/scanner', '/trading', '/stats', '/lists'].includes(t.to))
+const DESKTOP_TABS = TABS.filter(t => !['/', '/collection', '/decks', '/binders', '/builder', '/trading', '/stats', '/lists'].includes(t.to))
 
 export default function Layout({ children }) {
   const { user } = useAuth()

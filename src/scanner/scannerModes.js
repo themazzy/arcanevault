@@ -1,10 +1,23 @@
-export const scannerModes = { original: 'Original', hybrid: 'Hybrid', learned: 'Learned', dual: 'Dual AI', camerax: 'CameraX + Dual AI' }
+export const scannerModes = { auto: 'Automatic', original: 'Original', hybrid: 'Hybrid', learned: 'Learned', dual: 'Dual AI', camerax: 'CameraX + Dual AI' }
 
-export function activeMode(userId, adminId, selection, canRead = false, cameraX = false) {
-  if (!userId || userId !== adminId || selection?.owner !== userId) return 'original'
-  if (selection.mode === 'camerax' && (!canRead || !cameraX)) return 'original'
-  if (selection.mode === 'dual' && !canRead) return 'original'
-  return Object.hasOwn(scannerModes, selection.mode) ? selection.mode : 'original'
+// Every account gets the best engine the device can run, with no choice shown:
+// CameraX + Dual AI in an Android app whose CameraX check passed, otherwise
+// Dual AI (browser, installed PWA, older APKs), and Original only when neither
+// collector reader can load. Simulator, 2,080 scans: CameraX + fallback 81%
+// exact, Dual AI 73%, Original 56%, with Original adding the most wrong cards.
+export function bestMode({ cameraX = false, reader = true } = {}) {
+  if (!reader) return 'original'
+  return cameraX ? 'camerax' : 'dual'
+}
+
+// The admin can still pin an engine to benchmark it. A pinned engine the
+// device can't run steps down the same chain as Automatic.
+export function activeMode({ admin = false, choice = null, cameraX = false, reader = true } = {}) {
+  const best = bestMode({ cameraX, reader })
+  if (!admin || !choice || choice === 'auto' || !Object.hasOwn(scannerModes, choice)) return best
+  if (choice === 'camerax') return best
+  if (choice === 'dual') return reader ? 'dual' : 'original'
+  return choice
 }
 
 export function sameArtwork(a, b) {

@@ -12,11 +12,11 @@ const hit = { card: print, score: .99, frameId: 1 }
 const repeat = { ...hit, frameId: 2 }
 
 describe('Dual AI', () => {
-  it('requires both the active admin and a compatible APK', () => {
-    const saved = { owner: 'a', mode: 'dual' }
-    expect(activeMode('a', 'a', saved)).toBe('original')
-    expect(activeMode('a', null, saved, true)).toBe('original')
-    expect(activeMode('a', 'a', saved, true)).toBe('dual')
+  it('is the default outside CameraX and needs a collector reader', () => {
+    expect(activeMode()).toBe('dual')
+    expect(activeMode({ reader: false })).toBe('original')
+    expect(activeMode({ admin: true, choice: 'dual', reader: false })).toBe('original')
+    expect(activeMode({ admin: true, choice: 'dual', cameraX: true })).toBe('dual')
   })
 
   it('isolates two lines of collector text and skips featureless crops', () => {

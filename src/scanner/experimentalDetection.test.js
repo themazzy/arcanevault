@@ -30,13 +30,12 @@ describe('scanner experiments', () => {
   })
 
   it('only honors a known selection for the confirmed active admin', () => {
-    const choice = { owner: 'a', mode: 'learned' }
-    expect(activeMode('a', 'a', choice)).toBe('learned')
-    expect(activeMode('a', null, choice)).toBe('original')
-    expect(activeMode('b', 'a', choice)).toBe('original')
-    expect(activeMode('b', 'b', choice)).toBe('original')
-    expect(activeMode('a', 'a', { ...choice, mode: 'constructor' })).toBe('original')
-    expect(activeMode(null, null, null)).toBe('original')
+    expect(activeMode({ admin: true, choice: 'learned' })).toBe('learned')
+    expect(activeMode({ admin: false, choice: 'learned' })).toBe('dual')
+    expect(activeMode({ admin: true, choice: 'auto' })).toBe('dual')
+    expect(activeMode({ admin: true, choice: 'constructor' })).toBe('dual')
+    expect(activeMode({ admin: true, choice: 'original' })).toBe('original')
+    expect(activeMode()).toBe('dual')
   })
 
   it('still tries full detection after many empty probes', () => {
