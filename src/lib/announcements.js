@@ -9,7 +9,7 @@ export const ANNOUNCEMENTS = [
     id: 'announce:scanner-android-beta',
     since: '2026-12-31',
     title: 'A sharper scanner, and DeckLoom for Android',
-    body: 'The scanner now reads the collector number as well as the art, so it finds the exact printing more often and copes better with glare and tilted cards. On Android, get the beta app from the menu. On iPhone, tap Share in Safari and choose Add to Home Screen.',
+    body: 'Card scanner improvements: scanning algorithm now finds the exact printing more often and copes better with sleeves, glare, tilted cards, uneven stacks and upside down cards. On Android, get the beta app from the menu. On iPhone, tap Share in Safari and choose Add to Home Screen.',
     href: '/scanner',
   },
   {
