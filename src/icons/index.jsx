@@ -715,6 +715,17 @@ export function InfoIcon(p) {
   )
 }
 
+// iOS's own Share glyph (box with an up arrow) — for "tap Share" instructions.
+export function IosShareIcon(p) {
+  return (
+    <Icon {...p}>
+      <path d="M5.5 6H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-1.5" stroke={p.color ?? 'currentColor'} strokeWidth="1.2" strokeLinecap="round" />
+      <line x1="8" y1="1.8" x2="8" y2="9.5" stroke={p.color ?? 'currentColor'} strokeWidth="1.2" strokeLinecap="round" />
+      <path d="M5.6 4.2 8 1.8l2.4 2.4" stroke={p.color ?? 'currentColor'} strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+    </Icon>
+  )
+}
+
 export function ExternalLinkIcon(p) {
   return (
     <Icon {...p}>

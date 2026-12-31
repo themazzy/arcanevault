@@ -1,5 +1,5 @@
 import { DropdownPanel } from './DropdownMenu'
-import { useState, useEffect, useLayoutEffect, useRef } from 'react'
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import { App as CapApp } from '@capacitor/app'
@@ -10,6 +10,7 @@ import { useToast } from './ToastContext'
 import { SW_UPDATE_EVENT } from '../lib/swUpdate'
 import FeedbackModal from './FeedbackModal'
 import FeedbackNudge from './FeedbackNudge'
+import { detectPhonePlatform } from '../lib/installPrompt'
 import NotificationBell from './community/NotificationBell'
 import BRAND_MARK from '../icons/DeckLoom_logo.png'
 import styles from './Layout.module.css'
@@ -32,6 +33,11 @@ const TABS = [
   { to: '/stats', label: 'Stats',       Icon: StatsIcon },
   { to: '/scanner', label: 'Scanner',    Icon: ScannerIcon },
 ]
+
+// Phones only, so desktops never download it (and the entry chunk stays in budget).
+const InstallAppPrompt = lazy(() => import('./InstallAppPrompt'))
+const IS_PHONE_BROWSER = typeof navigator !== 'undefined'
+  && detectPhonePlatform(navigator.userAgent, { maxTouchPoints: navigator.maxTouchPoints || 0 }) != null
 
 const COLLECTION_NAV = TABS.filter(t => ['/collection', '/decks', '/binders', '/lists'].includes(t.to))
 const DESKTOP_TABS = TABS.filter(t => !['/', '/collection', '/decks', '/binders', '/builder', '/scanner', '/trading', '/stats', '/lists'].includes(t.to))
@@ -69,6 +75,7 @@ export default function Layout({ children }) {
   const [feedbackType, setFeedbackType] = useState('bug')
   const openFeedback = (type = 'bug') => { setFeedbackType(type); setShowFeedback(true) }
   const [scrolled, setScrolled] = useState(false)
+  const [installPromptShowing, setInstallPromptShowing] = useState(false)
 
   const backPressedRef = useRef(false)
   const backTimerRef = useRef(null)
@@ -599,7 +606,12 @@ export default function Layout({ children }) {
         {children}
       </main>
 
-      {user && !showFeedback && !isNativeScannerRoute && (
+      {!isNative && IS_PHONE_BROWSER && (
+        <Suspense fallback={null}>
+          <InstallAppPrompt onVisibleChange={setInstallPromptShowing} />
+        </Suspense>
+      )}
+      {user && !showFeedback && !isNativeScannerRoute && !installPromptShowing && (
         <FeedbackNudge onOpenFeedback={() => openFeedback('feature')} />
       )}
       {showFeedback && !isNativeScannerRoute && (

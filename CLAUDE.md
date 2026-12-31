@@ -195,6 +195,17 @@ Social login under Capacitor cannot use the web `redirectTo` (the browser would 
 
 `isNativeApp()` from `src/lib/nativeAuth.js` is the canonical check for "running under Capacitor" in auth flows.
 
+### Install suggestion on phone browsers
+
+`components/InstallAppPrompt.jsx` (lazy-loaded by `Layout` on phone browsers only, never under Capacitor) shows a bottom card 4 s after load to iPhone and Android **phones** using the website in a browser — not tablets, not an installed web app (`display-mode: standalone` / `navigator.standalone`), not the Android app. Rules in `src/lib/installPrompt.js` (`pickInstallOffer`, tested):
+
+- **Android**: Chrome's own install dialog for the web app, via a `beforeinstallprompt` event captured from `main.jsx` before React renders (the event fires once, early), with a note that a standalone Android app is on its way and, once `ANDROID_APK_URL` is filled in, a link to it. With no install event the APK link alone is offered; with neither, **no popup** — one that leads nowhere is worse than none.
+- **iPhone**: `IOS_APP_URL` if filled in, else "Share → Add to Home Screen" steps. iOS has no install API.
+- **APK hosting**: `build-android.yml` uploads each main build to the `deckloom-downloads` R2 bucket, served at the fixed URL `https://download.deckloom.app/DeckLoom.apk` (the APK is ~47 MB, past the 25 MiB file limit of Workers static assets and Pages; R2 free tier: 10 GB stored, 10M reads/month, no egress fee). Secrets: `CLOUDFLARE_R2_TOKEN` (R2 Object Read & Write on that bucket only) and `CLOUDFLARE_ACCOUNT_ID`. **It uploads only when `ANDROID_DEBUG_KEYSTORE` is set** — without it every build has a fresh key (builds 914 and 915 differ) and an update would need an uninstall that wipes local data. Set `ANDROID_APK_URL` only after that URL serves an APK that installs over the previous one. A Play Store listing later needs a real release key, which is another one-time uninstall.
+- No iPhone app or store listing exists (2026-12-31); `IOS_APP_URL` is empty.
+- Closing snoozes it for 14 days (`av_install_prompt_snoozed_until`); an accepted install or `appinstalled` stops it for good. `FeedbackNudge` is held back while the card shows, since both use the bottom corner.
+- `public/site.webmanifest` carries `start_url`/`scope` `/` so Chrome treats the site as installable.
+
 ### Social share previews (Open Graph) — `deckloom-og` Cloudflare Worker
 
 Deck share links are the direct `https://deckloom.app/d/<id>` URL (built via `getPublicAppUrl` in `src/lib/publicUrl.js`). Rich previews for link crawlers are served by a **Cloudflare Worker** (`cloudflare/og-worker/`) routed at `deckloom.app/d/*` — the domain's DNS is on Cloudflare, so the worker runs on the branded URL itself:

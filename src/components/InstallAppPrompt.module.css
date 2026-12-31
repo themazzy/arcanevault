@@ -1,0 +1,67 @@
+/* Phone-only install suggestion. Same surface and corner as FeedbackNudge,
+   which Layout holds back while this card is showing. */
+.card {
+  composes: surface from './Popup.module.css';
+  position: fixed;
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + var(--toast-bottom-clearance, 0px));
+  z-index: 85;
+  max-width: 420px;
+  margin-inline: auto;
+  max-height: calc(100dvh - 28px - var(--toast-bottom-clearance, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  padding: 20px 16px 14px;
+}
+
+.card h2 { margin: 0 32px 6px 0; }
+
+.close {
+  composes: close from './Popup.module.css';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+}
+
+.note {
+  margin: 10px 0 0;
+  font-size: var(--font-sm);
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.note a { color: var(--gold); }
+
+.steps {
+  margin: 12px 0 0;
+  padding-left: 1.3em;
+  display: grid;
+  gap: 6px;
+  font-size: var(--font-md);
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.steps strong { font-weight: 600; }
+
+.glyph {
+  display: inline-flex;
+  vertical-align: -3px;
+  color: var(--gold);
+}
+
+/* The store link is an <a>; give it the action buttons' box. */
+.card a.link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1.6;
+  min-height: 44px;
+  padding: 8px 10px;
+  font: 600 var(--font-md)/1.25 var(--font-sans);
+  letter-spacing: normal;
+  text-decoration: none;
+  text-align: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+}

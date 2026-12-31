@@ -7,11 +7,13 @@ import { registerNativeAuthDeepLinkHandler } from './lib/nativeAuth'
 import { installRandomUUIDPolyfill } from './lib/uuid'
 import { startServiceWorkerUpdateChecks } from './lib/swUpdate'
 import { initAnalytics } from './lib/analytics'
+import { captureInstallPrompt } from './lib/installPrompt'
 
 installRandomUUIDPolyfill()
 registerNativeAuthDeepLinkHandler()
 startServiceWorkerUpdateChecks()
 initAnalytics()
+captureInstallPrompt()
 
 // Capture recent console errors/warnings for bug reports
 window.__arcaneErrors = []
