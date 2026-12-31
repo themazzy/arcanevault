@@ -10,7 +10,7 @@ import { useToast } from './ToastContext'
 import { SW_UPDATE_EVENT } from '../lib/swUpdate'
 import FeedbackModal from './FeedbackModal'
 import FeedbackNudge from './FeedbackNudge'
-import { detectPhonePlatform } from '../lib/installPrompt'
+import { ANDROID_APK_URL, detectPhonePlatform } from '../lib/installPrompt'
 import NotificationBell from './community/NotificationBell'
 import BRAND_MARK from '../icons/DeckLoom_logo.png'
 import styles from './Layout.module.css'
@@ -18,7 +18,7 @@ import {
   HomeIcon, CollectionIcon, DecksIcon, BuilderIcon, BindersIcon,
   WishlistsIcon, TradingIcon, StatsIcon, LifeIcon, ScannerIcon,
   SettingsIcon, MenuIcon, CloseIcon, BugIcon, InfoIcon, PlayerIcon,
-  ChevronDownIcon, ListViewIcon, TextViewIcon, ShieldIcon,
+  ChevronDownIcon, ListViewIcon, TextViewIcon, ShieldIcon, ImportIcon,
 } from '../icons'
 
 const TABS = [
@@ -36,8 +36,10 @@ const TABS = [
 
 // Phones only, so desktops never download it (and the entry chunk stays in budget).
 const InstallAppPrompt = lazy(() => import('./InstallAppPrompt'))
-const IS_PHONE_BROWSER = typeof navigator !== 'undefined'
-  && detectPhonePlatform(navigator.userAgent, { maxTouchPoints: navigator.maxTouchPoints || 0 }) != null
+const PHONE_PLATFORM = typeof navigator !== 'undefined'
+  ? detectPhonePlatform(navigator.userAgent, { maxTouchPoints: navigator.maxTouchPoints || 0 })
+  : null
+const IS_PHONE_BROWSER = PHONE_PLATFORM != null
 
 const COLLECTION_NAV = TABS.filter(t => ['/collection', '/decks', '/binders', '/lists'].includes(t.to))
 const DESKTOP_TABS = TABS.filter(t => !['/', '/collection', '/decks', '/binders', '/builder', '/trading', '/stats', '/lists'].includes(t.to))
@@ -530,6 +532,14 @@ export default function Layout({ children }) {
               Scanner
             </NavLink>
             <div className={styles.mobileNavFooter}>
+              {/* The standalone app, offered wherever the site runs in an Android
+                  phone's browser or installed web app, never inside the app. */}
+              {!isNative && PHONE_PLATFORM === 'android' && ANDROID_APK_URL && (
+                <a className={styles.mobileNavLink} href={ANDROID_APK_URL} rel="noopener noreferrer" onClick={closeMobile}>
+                  <ImportIcon size={17} />
+                  Android App (Beta)
+                </a>
+              )}
               <NavLink
                 to={profilePath}
                 className={({ isActive }) => `${styles.mobileNavLink}${isActive ? ' ' + styles.mobileNavLinkActive : ''}`}

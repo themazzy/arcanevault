@@ -1262,6 +1262,15 @@ const CL_CACHE_TTL = 60 * 60 * 1000 // 1 hour
 
 const CHANGELOG_DEFAULT = [
   {
+    version: 'December 31, 2026',
+    label: 'Scanner',
+    updates: [
+      '<strong>A sharper card scanner for everyone.</strong> It now reads the collector number as well as the artwork, so it finds the exact printing more often and copes better with glare, tilted cards, uneven stacks and cards held upside down. The <a href="/scanner">Scanner</a> is now on every device, desktop included.',
+      '<strong>DeckLoom for Android (beta).</strong> The app finds cards straight from the live camera, so scanning is fastest there. Open DeckLoom in your phone’s browser and choose <strong>Android App (Beta)</strong> in the menu, or <a href="https://download.deckloom.app/DeckLoom.apk">download it here</a>. Your phone will ask you to allow installs from your browser.',
+      '<strong>On iPhone?</strong> Tap <strong>Share</strong> in Safari, then <strong>Add to Home Screen</strong>. DeckLoom then opens full screen, like an app.',
+    ],
+  },
+  {
     version: 'December 16, 2026',
     label: 'Commander',
     updates: [
