@@ -16,6 +16,7 @@ import { AppBootSkeleton } from './components/Skeletons'
 import Layout from './components/Layout'
 import MilestoneWatcher from './components/MilestoneWatcher'
 import AnnouncementWatcher from './components/AnnouncementWatcher'
+import { useWindowScrollReset } from './hooks/useWindowScrollMemory'
 
 class ChunkErrorBoundary extends Component {
   constructor(props) {
@@ -146,6 +147,7 @@ function SignedOutBuilderDeck({ deckId }) {
 function RouteHeadSync() {
   const { pathname } = useLocation()
   useEffect(() => { applyRouteHead(pathname) }, [pathname])
+  useWindowScrollReset()
   return null
 }
 

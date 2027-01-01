@@ -9,6 +9,7 @@ import { useToast } from '../components/ToastContext'
 import { Button, EmptyState, ErrorBox, SearchInput, Select } from '../components/UI'
 import { CardDetail } from '../components/CardComponents'
 import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
+import { useWindowScrollMemory } from '../hooks/useWindowScrollMemory'
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FilterIcon, SearchIcon, WishlistsIcon } from '../icons'
 import { sb } from '../lib/supabase'
 import { addMissingToWishlist } from '../lib/setCompletion'
@@ -519,6 +520,11 @@ export default function SetSpoilerPage() {
     return c ? cardPeek(spoilerDetailRow(c), c) : null
   }, [cardById])
   const detailNav = useCardDetailNav(visibleOrder, selectedId, setSelectedId, getPeek)
+
+  // A link here always opens at the top (App resets the window on a path
+  // change); Back restores the depth this entry was left at, once the cards
+  // are there to scroll past.
+  useWindowScrollMemory(set === null || cards !== null)
 
   // New mechanics float to the top of the rail: they are the reason to read the
   // list at all, and by raw count they sort below every evergreen keyword.

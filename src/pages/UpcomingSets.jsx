@@ -21,6 +21,7 @@ import {
   countdownLabel,
   todayIso,
 } from '../lib/upcomingSets'
+import { useWindowScrollMemory } from '../hooks/useWindowScrollMemory'
 import styles from './UpcomingSets.module.css'
 
 // Public set index at /sets: the release calendar (default) and, under
@@ -119,6 +120,8 @@ function UpcomingTab({ today }) {
       .catch(() => { if (!cancelled) { setSets([]); setError('Could not load the release calendar. Try again shortly.') } })
     return () => { cancelled = true }
   }, [today])
+  // Back from a set page lands where the list was left, once it has rendered.
+  useWindowScrollMemory(sets !== null)
 
   const grouped = sets ? groupSetsByParent(sets) : []
 
@@ -138,8 +141,19 @@ function UpcomingTab({ today }) {
 function ReleasedTab({ today }) {
   const [sets, setSets] = useState(null)
   const [error, setError] = useState('')
-  const [query, setQuery] = useState('')
-  const [typeFilter, setTypeFilter] = useState('')
+  // Search and type live in the URL (replaced, not pushed), so Back from a set
+  // page returns to the same filtered list the scroll position belongs to.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const query = searchParams.get('q') || ''
+  const typeFilter = searchParams.get('type') || ''
+  const setParam = (name, value) => setSearchParams(prev => {
+    const params = new URLSearchParams(prev)
+    if (value) params.set(name, value)
+    else params.delete(name)
+    return params
+  }, { replace: true })
+  const setQuery = value => setParam('q', value)
+  const setTypeFilter = value => setParam('type', value)
 
   useEffect(() => {
     let cancelled = false
@@ -148,6 +162,7 @@ function ReleasedTab({ today }) {
       .catch(() => { if (!cancelled) { setSets([]); setError('Could not load the released sets. Try again shortly.') } })
     return () => { cancelled = true }
   }, [today])
+  useWindowScrollMemory(sets !== null)
 
   // Filter before nesting, so a Commander product whose parent is filtered out
   // still shows on its own instead of vanishing with it.
@@ -206,6 +221,9 @@ export default function UpcomingSetsPage() {
       const params = new URLSearchParams(prev)
       if (id === 'released') params.set('tab', 'released')
       else params.delete('tab')
+      // A tab starts unfiltered, as it did when the filters were local state.
+      params.delete('q')
+      params.delete('type')
       return params
     }, { replace: true })
   }
