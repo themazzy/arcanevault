@@ -1265,6 +1265,13 @@ const CL_CACHE_TTL = 60 * 60 * 1000 // 1 hour
 
 const CHANGELOG_DEFAULT = [
   {
+    version: 'January 1, 2027',
+    label: 'Sets',
+    updates: [
+      '<strong>Set previews for every set:</strong> every released set now has a full card list, not just upcoming ones. Open <a href="/sets?tab=released">Sets</a> from the menu, or tap the set name in any card’s details to see the whole set.',
+    ],
+  },
+  {
     version: 'December 31, 2026',
     label: 'Scanner',
     updates: [

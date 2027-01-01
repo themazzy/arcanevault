@@ -6,6 +6,13 @@
  */
 export const ANNOUNCEMENTS = [
   {
+    id: 'announce:set-previews',
+    since: '2027-01-01',
+    title: 'Set previews for every set',
+    body: 'Every released set now has a full card list, not just upcoming ones. Open Sets from the menu, or tap the set name in any card’s details to see the whole set.',
+    href: '/sets?tab=released',
+  },
+  {
     id: 'announce:scanner-android-beta',
     since: '2026-12-31',
     title: 'A sharper scanner, and DeckLoom for Android',
