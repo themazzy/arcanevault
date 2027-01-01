@@ -19,19 +19,6 @@ function Icon({ size = 16, className, children, viewBox = '0 0 16 16' }) {
 
 // ─── Navigation ────────────────────────────────────────────────────────────────
 
-// Magic sets — the release calendar and the released-set archive at /sets.
-export function SetsIcon(p) {
-  return (
-    <Icon {...p}>
-      <rect x="2" y="3" width="12" height="11" rx="1.2" stroke={p.color ?? 'currentColor'} strokeWidth="1.2" />
-      <line x1="2" y1="6.5" x2="14" y2="6.5" stroke={p.color ?? 'currentColor'} strokeWidth="1.2" />
-      <line x1="5.5" y1="1.8" x2="5.5" y2="4.2" stroke={p.color ?? 'currentColor'} strokeWidth="1.2" strokeLinecap="round" />
-      <line x1="10.5" y1="1.8" x2="10.5" y2="4.2" stroke={p.color ?? 'currentColor'} strokeWidth="1.2" strokeLinecap="round" />
-      <path d="M8 8.3l.75 1.5 1.65.25-1.2 1.15.3 1.65L8 12.05l-1.5.8.3-1.65-1.2-1.15 1.65-.25z" stroke={p.color ?? 'currentColor'} strokeWidth="0.9" strokeLinejoin="round" />
-    </Icon>
-  )
-}
-
 export function HomeIcon(p) {
   return (
     <Icon {...p}>

@@ -18,7 +18,7 @@ import {
   HomeIcon, CollectionIcon, DecksIcon, BuilderIcon, BindersIcon,
   WishlistsIcon, TradingIcon, StatsIcon, LifeIcon, ScannerIcon,
   SettingsIcon, MenuIcon, CloseIcon, BugIcon, InfoIcon, PlayerIcon,
-  ChevronDownIcon, ListViewIcon, TextViewIcon, ShieldIcon, ImportIcon, SetsIcon,
+  ChevronDownIcon, ListViewIcon, TextViewIcon, ShieldIcon, ImportIcon, StacksViewIcon,
 } from '../icons'
 
 const TABS = [
@@ -417,7 +417,7 @@ export default function Layout({ children }) {
                     className={styles.navSubmenuItem}
                     onClick={releaseMenuFocus}
                   >
-                    <SetsIcon size={14} />
+                    <StacksViewIcon size={14} />
                     Sets
                   </NavLink>
                   <NavLink
@@ -526,6 +526,15 @@ export default function Layout({ children }) {
               <TradingIcon size={17} />
               Trading
             </NavLink>
+            {/* /sets is a public page outside this shell, so it never shows as active. */}
+            <NavLink
+              to="/sets"
+              className={styles.mobileNavLink}
+              onClick={closeMobile}
+            >
+              <StacksViewIcon size={17} />
+              Sets
+            </NavLink>
             <NavLink
               to="/life"
               className={({ isActive }) => `${styles.mobileNavLink}${isActive ? ' ' + styles.mobileNavLinkActive : ''}`}
@@ -575,14 +584,6 @@ export default function Layout({ children }) {
                 <span className={styles.mobileNavIcon}><BugIcon size={17} /></span>
                 <span>Bug / Feature Request</span>
               </button>
-              <NavLink
-                to="/sets"
-                className={styles.mobileNavLink}
-                onClick={closeMobile}
-              >
-                <SetsIcon size={17} />
-                Sets
-              </NavLink>
               <NavLink
                 to="/rules"
                 className={({ isActive }) => `${styles.mobileNavLink}${isActive ? ' ' + styles.mobileNavLinkActive : ''}`}
