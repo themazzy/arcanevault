@@ -78,6 +78,9 @@ beforeEach(() => {
   fetchSpoiledCards.mockReset().mockResolvedValue([])
   fetchMechanicHistory.mockReset().mockResolvedValue(null)
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  // CardDetail fetches the full Scryfall card when it opens; answer "not found"
+  // so it renders from the set list's own data.
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }))
 })
 afterEach(cleanup)
 
@@ -90,8 +93,9 @@ describe('SetSpoilerPage', () => {
     expect(screen.getByRole('heading', { name: 'Star Trek' })).toBeTruthy()
     expect(screen.getByText('Nov 13, 2099')).toBeTruthy()
     // Two distinct cards, one printing each — nothing to disambiguate, so the
-    // printings figure is not shown at all.
-    expect(screen.queryByText(/printings/)).toBeNull()
+    // printings figure is not shown at all (the Printings menu's own label is
+    // the only mention).
+    expect(screen.queryByText(/\d printings/)).toBeNull()
   })
 
   it('tells the visitor nothing is spoiled yet rather than showing an empty grid', async () => {
@@ -158,6 +162,24 @@ describe('SetSpoilerPage', () => {
     expect(screen.getByText(/can't be blocked except by two or more creatures/)).toBeTruthy()
     // Signed out, so the wishlist control is an invitation to sign in.
     expect(screen.getByText(/to add spoiled cards to a wishlist/i)).toBeTruthy()
+  })
+
+  it('opens the full card detail, with its tabs and steps through the grid', async () => {
+    fetchSpoiledCards.mockResolvedValue([
+      card({ collector_number: '1' }),
+      card({ name: 'Shock Wave', id: 'b', collector_number: '2' }),
+    ])
+    renderPage()
+
+    await waitFor(() => expect(tile('General Chang')).toBeTruthy())
+    fireEvent.click(tile('General Chang'))
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'General Chang' })).toBeTruthy())
+    for (const tab of ['Prices', 'Rulings', 'Legality']) {
+      expect(screen.getByRole('button', { name: tab })).toBeTruthy()
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Next card (→)' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Shock Wave' })).toBeTruthy())
   })
 
   it('flags a mechanic with no earlier printing as new, and explains it', async () => {
@@ -343,22 +365,22 @@ describe('printings', () => {
     printing({ id: '275', collector_number: '275', border_color: 'borderless', frame_effects: ['enchantment', 'inverted'] }),
   ]
 
-  it('shows one printing per card by default and counts both figures', async () => {
+  it('shows every printing by default and counts both figures', async () => {
     fetchSpoiledCards.mockResolvedValue(threePrintings)
     renderPage()
 
     await waitFor(() => expect(screen.getByText('1 card revealed')).toBeTruthy())
     expect(screen.getByText('3 printings')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: 'Gleaming Splendor' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Gleaming Splendor' })).toHaveLength(3)
   })
 
-  it('shows every printing when asked', async () => {
+  it('narrows to one printing per card when asked', async () => {
     fetchSpoiledCards.mockResolvedValue(threePrintings)
     renderPage()
     await waitFor(() => expect(screen.getByText('3 printings')).toBeTruthy())
 
-    setPrintingMode('One per card', 'All printings')
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Gleaming Splendor' })).toHaveLength(3))
+    setPrintingMode('All printings', 'One per card')
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Gleaming Splendor' })).toHaveLength(1))
   })
 
   it('separates the special treatments from the base printing', async () => {
@@ -366,7 +388,7 @@ describe('printings', () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('3 printings')).toBeTruthy())
 
-    setPrintingMode('One per card', 'Special printings')
+    setPrintingMode('All printings', 'Special printings')
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Gleaming Splendor' })).toHaveLength(2))
 
     setPrintingMode('Special printings', 'Base printings')

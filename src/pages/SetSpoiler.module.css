@@ -495,102 +495,20 @@
   to   { opacity: 1; transform: none; }
 }
 
-/* ── Card detail modal ────────────────────────────────────────────────────── */
+/* ── Card detail footer ───────────────────────────────────────────────────── */
 
-.detailImgEmpty {
-  aspect-ratio: 63 / 88;
-  display: grid;
-  place-items: center;
-  padding: 14px;
-  text-align: center;
-  border-radius: var(--radius-lg);
-  border: 1px dashed var(--s-border2);
-  color: var(--text-faint);
-  font-size: var(--font-sm);
-}
-
-.detailNameRow {
+/* Rides in CardDetail's footer, under the tabs. Margins come from the gap here
+   rather than from each row, which carry none, so a signed-out note or an absent preview credit
+   leaves no stray space. */
+.detailActions {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
 }
-.faceName {
-  font-family: var(--font-display);
-  font-size: var(--detail-lead);
-  color: var(--text);
-  margin: 0;
-}
-/* Both halves of a split or Adventure card print together, so each half needs
-   a rule between it and the next. */
-.faceBlock + .faceBlock {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--s-border);
-}
-.detailType {
-  margin: 4px 0 12px;
-  font-weight: 550;
-  color: var(--gilt);
-}
-
-.manaCost {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-}
-.manaSymbol {
-  display: inline-block;
-  vertical-align: middle;
-  flex-shrink: 0;
-}
-
-.oracle {
-  font: 400 var(--detail-lead)/1.45 var(--font-serif);
-  color: var(--text);
-}
-.oracle p { margin: 0 0 8px; }
-.reminder { color: var(--text-faint); }
-
-.detailStats {
-  margin: 4px 0 0;
-  font-weight: 600;
-  font-size: var(--detail-body);
-  color: var(--text-dim);
-}
-.flavorText {
-  margin: 12px 0 0;
-  font: italic var(--detail-lead)/1.45 var(--font-serif);
-  color: var(--text-dim);
-}
-
-.detailMeta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-  margin: 0;
-  padding: 12px 0 0;
-  border-top: 1px solid var(--s-border);
-}
-.detailMeta div { display: flex; flex-direction: column; gap: 2px; }
-.metaLabel {
-  font-size: var(--detail-small);
-  color: var(--text-dim);
-}
-.detailMeta dd {
-  margin: 0;
-  font-size: var(--detail-small);
-  font-weight: 600;
-  color: var(--text);
-}
-/* Only the rarity is a lowercase enum needing a capital; an artist name is
-   already cased, and capitalising it mangles names like "van der Berg". */
-.metaRarity { text-transform: capitalize; }
 
 .previewSource {
-  margin: 12px 0 0;
+  margin: 0;
   font-size: var(--font-sm);
   color: var(--text-faint);
 }
@@ -602,7 +520,6 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-top: 16px;
 }
 .wishlistSelect {
   height: var(--control-height);
@@ -616,23 +533,11 @@
   color: var(--red-bright);
 }
 .signedOutNote {
-  margin: 16px 0 0;
+  margin: 0;
   font-size: var(--font-sm);
   color: var(--text-dim);
 }
 .signedOutNote a { color: var(--gold); }
-
-.scryfallLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 14px;
-  font-size: var(--font-sm);
-  color: var(--text-dim);
-  text-decoration: none;
-}
-.scryfallLink:hover { color: var(--gold); }
-.scryfallLink:focus-visible { outline: 1px solid var(--border-hi); outline-offset: 2px; }
 
 .sourceNote {
   margin: 28px 0 0;

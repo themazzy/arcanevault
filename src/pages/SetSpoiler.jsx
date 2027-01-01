@@ -7,10 +7,9 @@ import CardImg from '../components/CardImg'
 import { useAuth } from '../components/Auth'
 import { useToast } from '../components/ToastContext'
 import { Button, EmptyState, ErrorBox, SearchInput, Select } from '../components/UI'
-import CardDetailFrame from '../components/CardDetailFrame'
-import CardLightbox from '../components/CardLightbox'
-import detail from '../components/CardComponents.module.css'
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, FilterIcon, SearchIcon, WishlistsIcon } from '../icons'
+import { CardDetail } from '../components/CardComponents'
+import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FilterIcon, SearchIcon, WishlistsIcon } from '../icons'
 import { sb } from '../lib/supabase'
 import { addMissingToWishlist } from '../lib/setCompletion'
 import { rarityColor } from '../lib/rarity'
@@ -84,87 +83,10 @@ const NON_DRAGGABLE_IMG_PROPS = {
   onContextMenu: e => e.preventDefault(),
 }
 
-function ManaSymbol({ sym, size = 15 }) {
-  const key = sym.replace(/\//g, '').toUpperCase()
-  return (
-    <img
-      className={styles.manaSymbol}
-      style={{ width: size, height: size }}
-      src={`https://svgs.scryfall.io/card-symbols/${key}.svg`}
-      alt={`{${sym}}`}
-    />
-  )
-}
-
-function ManaCost({ cost, size = 15 }) {
-  if (!cost) return null
-  const symbols = [...cost.matchAll(/\{([^}]+)\}/g)].map(m => m[1])
-  if (!symbols.length) return null
-  return <span className={styles.manaCost}>{symbols.map((s, i) => <ManaSymbol key={i} sym={s} size={size} />)}</span>
-}
-
-// Oracle text carries inline symbols and parenthesised reminder text; both read
-// wrong as raw braces, and reminder text is quieter than the rule it explains.
-function OracleText({ text }) {
-  if (!text) return null
-  return (
-    <div className={styles.oracle}>
-      {text.split('\n').map((line, lineIndex) => (
-        <p key={lineIndex}>
-          {line.split(/(\{[^}]+\}|\([^)]*\))/g).map((part, i) => {
-            const symbol = part.match(/^\{([^}]+)\}$/)
-            if (symbol) return <ManaSymbol key={i} sym={symbol[1]} size={14} />
-            if (/^\([^)]*\)$/.test(part)) return <em key={i} className={styles.reminder}>{part}</em>
-            return <span key={i}>{part}</span>
-          })}
-        </p>
-      ))}
-    </div>
-  )
-}
-
 function faceImages(card) {
   if (card?.image_uris?.normal) return [{ label: card.name, url: card.image_uris.normal }]
   const faces = (card?.card_faces || []).filter(f => f.image_uris?.normal)
   return faces.map(f => ({ label: f.name, url: f.image_uris.normal }))
-}
-
-/**
- * Which faces to print text for.
- *
- * Two different kinds of card carry `card_faces`, and they need opposite
- * treatment. A transforming or modal double-faced card has an image per face,
- * so only the face on screen is shown and a flip button swaps it. A split,
- * Adventure or flip card has both halves on *one* image — showing a single face
- * there hides half the card, so both halves are printed together.
- */
-function textFaces(card, faceIndex, hasFaceImages) {
-  const faces = card?.card_faces || []
-  if (!faces.length) return [card]
-  if (hasFaceImages) return [faces[Math.min(faceIndex, faces.length - 1)]]
-  return faces
-}
-
-function faceStats(face) {
-  if (face.power != null && face.toughness != null) return `${face.power}/${face.toughness}`
-  if (face.loyalty != null) return `Loyalty ${face.loyalty}`
-  return null
-}
-
-function CardFaceText({ face, showName }) {
-  const stats = faceStats(face)
-  return (
-    <div className={styles.faceBlock}>
-      <div className={styles.detailNameRow}>
-        {showName && <h3 className={styles.faceName}>{face.name}</h3>}
-        <ManaCost cost={face.mana_cost} size={17} />
-      </div>
-      <p className={styles.detailType}>{face.type_line}</p>
-      <OracleText text={face.oracle_text} />
-      {stats && <p className={styles.detailStats}>{stats}</p>}
-      {face.flavor_text && <p className={styles.flavorText}>{face.flavor_text}</p>}
-    </div>
-  )
 }
 
 // ── Add to wishlist ──────────────────────────────────────────────────────────
@@ -246,49 +168,24 @@ function WishlistAdder({ card }) {
 
 // ── Card detail ──────────────────────────────────────────────────────────────
 
-function SpoilerCardModal({ card, onClose }) {
-  const [zoomed, setZoomed] = useState(false)
-  const [faceIndex, setFaceIndex] = useState(0)
-  const images = faceImages(card)
-  const hasFaceImages = images.length > 1
-  const image = images[Math.min(faceIndex, images.length - 1)]
-  const faces = textFaces(card, faceIndex, hasFaceImages)
-
+// The same read-only CardDetail that Card Lookup and shared decks open, so a
+// card here gets Prices, Rulings and Legality tabs, printing and artist facts
+// and Prev/Next through the grid — not a cut-down popup of its own. It fetches
+// the full Scryfall card when opened (one request per card, cached for the
+// session), which is what the slimmed set list leaves out. Prices stay the
+// card_prices overlay the tile showed. The wishlist action and Scryfall's
+// preview credit ride along in the footer.
+function SpoilerCardModal({ card, priceSource, nav, onClose }) {
   return (
-    <CardDetailFrame name={card.name} label="Set preview" image={image?.url}
-      artwork={card.image_uris?.art_crop} onClose={onClose}>
-      <div className={detail.detailHero}>
-        <div className={detail.detailArtCol}>
-          {image
-            ? (
-              <button type="button" className={detail.detailArtWrap} aria-label={`Enlarge ${card.name}`} onClick={() => setZoomed(true)}>
-                <img className={detail.detailCardImg} src={image.url} alt={card.name} />
-              </button>
-            )
-            : <div className={styles.detailImgEmpty}>No image revealed yet</div>}
-          {hasFaceImages && (
-            <Button size="sm" variant="secondary" onClick={() => setFaceIndex(i => (i + 1) % images.length)}>
-              Flip to {images[(faceIndex + 1) % images.length].label}
-            </Button>
-          )}
-        </div>
-
-        <div className={detail.detailSummary}>
-          <h2 className={detail.detailName}>{card.name}</h2>
-          <dl className={styles.detailMeta}>
-            <div>
-              <dt className={styles.metaLabel}>Rarity</dt>
-              <dd className={styles.metaRarity} style={{ color: rarityColor(card.rarity) }}>{card.rarity}</dd>
-            </div>
-            <div><dt className={styles.metaLabel}>Number</dt><dd>{card.collector_number}</dd></div>
-            {card.artist && <div><dt className={styles.metaLabel}>Artist</dt><dd>{card.artist}</dd></div>}
-          </dl>
-        </div>
-        <div className={detail.detailBody}>
-          {faces.map((face, i) => (
-            <CardFaceText key={face.name || i} face={face} showName={faces.length > 1 || face.name !== card.name} />
-          ))}
-
+    <CardDetail
+      {...nav}
+      card={spoilerDetailRow(card)}
+      sfCard={card}
+      priceSource={priceSource}
+      readOnly
+      onClose={onClose}
+      actions={(
+        <div className={styles.detailActions}>
           {card.preview?.source && (
             <p className={styles.previewSource}>
               Previewed by{' '}
@@ -298,21 +195,27 @@ function SpoilerCardModal({ card, onClose }) {
               {card.preview.previewed_at ? ` on ${formatReleaseDate(card.preview.previewed_at)}` : ''}
             </p>
           )}
-
           <WishlistAdder card={card} />
-
-          {card.scryfall_uri && (
-            <a className={styles.scryfallLink} href={card.scryfall_uri} target="_blank" rel="noopener noreferrer">
-              View on Scryfall <ExternalLinkIcon size={12} />
-            </a>
-          )}
         </div>
-      </div>
-      {zoomed && image && <CardLightbox image={image.url} name={card.name} onClose={() => setZoomed(false)} />}
-    </CardDetailFrame>
-
+      )}
+    />
   )
 }
+
+// CardDetail takes an owned-card row plus its Scryfall card; a set card is only
+// the latter, so this is the row it would have if it were in a collection.
+function spoilerDetailRow(card) {
+  return {
+    name: card.name,
+    scryfall_id: card.id,
+    set_code: card.set,
+    collector_number: card.collector_number,
+    qty: 1,
+    foil: false,
+    language: card.lang || 'en',
+  }
+}
+
 // ── Card grid ────────────────────────────────────────────────────────────────
 
 function SpoilerCardTile({ card, onOpen, previewProps, priceSource }) {
@@ -408,7 +311,7 @@ function MechanicRules({ cards, name }) {
   return null
 }
 
-function NewMechanics({ mechanics, cards, printingMode, active }) {
+function NewMechanics({ mechanics, cards, countsPrintings, active }) {
   const [expanded, setExpanded] = useState('')
   const [params] = useSearchParams()
   if (!mechanics.length) return null
@@ -418,7 +321,9 @@ function NewMechanics({ mechanics, cards, printingMode, active }) {
       <div className={styles.mechanicList}>
         {mechanics.map(({ name, count }) => {
           const open = expanded === name
-          const unit = printingMode === 'unique' ? 'card' : 'printing'
+          // "printing" only when the counts really are printings: with every
+          // printing shown, a set with no variants still counts cards.
+          const unit = countsPrintings ? 'printing' : 'card'
           const next = new URLSearchParams(params)
           if (active === name) next.delete('mechanic')
           else next.set('mechanic', name)
@@ -465,7 +370,7 @@ export default function SetSpoilerPage() {
   const [cards, setCards] = useState(null)
   const [error, setError] = useState('')
   const [mechanicHistory, setMechanicHistory] = useState({})
-  const [selected, setSelected] = useState(null)
+  const [selectedId, setSelectedId] = useState(null)
   // The app's shared card preview. It positions via a transform written
   // straight to the DOM rather than setState per pointer frame — see the header
   // of useCardPreview.js for the regression that shape exists to prevent.
@@ -478,7 +383,7 @@ export default function SetSpoilerPage() {
   // not loaded yet. A released set reads best in collector-number order; for
   // one still in previews, the newest reveals are the point.
   const [sortChoice, setSort] = useState(null)
-  const [printingMode, setPrintingMode] = useState('unique')
+  const [printingMode, setPrintingMode] = useState('all')
   const [railOpen, setRailOpen] = useState(false)
   const [showAllMechanics, setShowAllMechanics] = useState(false)
   const today = todayIso()
@@ -550,6 +455,7 @@ export default function SetSpoilerPage() {
   // always describe what clicking them would actually give you.
   const pool = useMemo(() => applyPrintingMode(pricedCards, printingMode), [pricedCards, printingMode])
   const mechanics = useMemo(() => extractMechanics(pool), [pool])
+  const poolHasVariants = useMemo(() => pool.length !== countUniqueCards(pool), [pool])
 
   // Novelty resolves after the cards are on screen; the rows render with their
   // counts immediately and grow a "New" flag as each answer lands.
@@ -602,6 +508,18 @@ export default function SetSpoilerPage() {
     [pool, filters, mechanicParam, sort, price_source],
   )
 
+  // The open card is held by id and read from the priced list, so it keeps its
+  // prices when they land after it opened, and survives a filter change that
+  // drops it from the grid (Prev/Next then hides rather than jumping).
+  const cardById = useMemo(() => new Map((pricedCards || []).map(c => [c.id, c])), [pricedCards])
+  const selectedCard = selectedId ? cardById.get(selectedId) || null : null
+  const visibleOrder = useMemo(() => visible.map(c => c.id), [visible])
+  const getPeek = useCallback(id => {
+    const c = cardById.get(id)
+    return c ? cardPeek(spoilerDetailRow(c), c) : null
+  }, [cardById])
+  const detailNav = useCardDetailNav(visibleOrder, selectedId, setSelectedId, getPeek)
+
   // New mechanics float to the top of the rail: they are the reason to read the
   // list at all, and by raw count they sort below every evergreen keyword.
   const rankedMechanics = useMemo(() => {
@@ -617,7 +535,7 @@ export default function SetSpoilerPage() {
   const clearFilters = () => { setFilters(EMPTY_SPOILER_FILTERS); setMechanic('') }
   // The preview sits above the modal in the stacking order, so it has to go
   // before the card opens.
-  const openCard = (card) => { clearPreview(); setSelected(card) }
+  const openCard = (card) => { clearPreview(); setSelectedId(card.id) }
   const toggleFilter = (key, value) => setFilters(f => ({ ...f, [key]: f[key] === value ? '' : value }))
 
   if (set === null) {
@@ -697,7 +615,7 @@ export default function SetSpoilerPage() {
           key={setCode}
           mechanics={newMechanics}
           cards={cards}
-          printingMode={printingMode}
+          countsPrintings={poolHasVariants}
           active={mechanicParam}
         />
 
@@ -878,7 +796,9 @@ export default function SetSpoilerPage() {
         document.body,
       )}
 
-      {selected && <SpoilerCardModal card={selected} onClose={() => setSelected(null)} />}
+      {selectedCard && (
+        <SpoilerCardModal card={selectedCard} priceSource={price_source} nav={detailNav} onClose={() => setSelectedId(null)} />
+      )}
 
       <p className={styles.sourceNote}>
         Card data from <a href="https://scryfall.com" target="_blank" rel="noopener noreferrer">Scryfall</a>.
