@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { formatAttractionLights } from '../lib/attractions'
 import { cardDetailImageUrl, getImageUri, getPrice, formatPrice, getScryfallKey } from '../lib/scryfall'
 import CardImg from './CardImg'
@@ -1191,7 +1191,13 @@ function CardDetailContent({ card, sfCard, onClose, onDelete, deleteQty = null, 
           {/* Separators are drawn by CSS on every span after the first, so a
               missing field can't leave a dangling bullet. */}
           <div className={styles.detailMetaLine}>
-            <span>{setName || setCode}</span>
+            <span>
+              {setCode
+                // Every set Scryfall knows has a page at /sets/<code>, released
+                // or not, so the name always leads to the whole set.
+                ? <Link to={`/sets/${setCode.toLowerCase()}`} className={styles.detailSetLink} title={`See every card in ${setName || setCode}`}>{setName || setCode}</Link>
+                : setName}
+            </span>
             {setName && setCode && <span>{setCode}</span>}
             {(card.collector_number || fc.collector_number) && <span>#{card.collector_number || fc.collector_number}</span>}
             {(displayFace.artist || fc.artist) && <span>{displayFace.artist || fc.artist}</span>}

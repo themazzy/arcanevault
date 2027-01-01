@@ -18,7 +18,7 @@ import {
   HomeIcon, CollectionIcon, DecksIcon, BuilderIcon, BindersIcon,
   WishlistsIcon, TradingIcon, StatsIcon, LifeIcon, ScannerIcon,
   SettingsIcon, MenuIcon, CloseIcon, BugIcon, InfoIcon, PlayerIcon,
-  ChevronDownIcon, ListViewIcon, TextViewIcon, ShieldIcon, ImportIcon,
+  ChevronDownIcon, ListViewIcon, TextViewIcon, ShieldIcon, ImportIcon, SetsIcon,
 } from '../icons'
 
 const TABS = [
@@ -409,6 +409,17 @@ export default function Layout({ children }) {
                     <BugIcon size={14} />
                     Bug / Feature Request
                   </button>
+                  {/* /sets is a public page outside this shell: the release
+                      calendar plus every released set (Released tab). */}
+                  <NavLink
+                    to="/sets"
+                    role="menuitem"
+                    className={styles.navSubmenuItem}
+                    onClick={releaseMenuFocus}
+                  >
+                    <SetsIcon size={14} />
+                    Sets
+                  </NavLink>
                   <NavLink
                     to="/rules"
                     role="menuitem"
@@ -564,6 +575,14 @@ export default function Layout({ children }) {
                 <span className={styles.mobileNavIcon}><BugIcon size={17} /></span>
                 <span>Bug / Feature Request</span>
               </button>
+              <NavLink
+                to="/sets"
+                className={styles.mobileNavLink}
+                onClick={closeMobile}
+              >
+                <SetsIcon size={17} />
+                Sets
+              </NavLink>
               <NavLink
                 to="/rules"
                 className={({ isActive }) => `${styles.mobileNavLink}${isActive ? ' ' + styles.mobileNavLinkActive : ''}`}

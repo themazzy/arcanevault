@@ -16,6 +16,8 @@ const SETS_URL = 'https://api.scryfall.com/sets'
 // 1,068, Commander Masters 1,067) without letting a bad query walk forever.
 const SCRYFALL_PAGE_SIZE = 175
 const MAX_SPOILER_PAGES = 8
+/** The most printings one set page loads; a bigger set shows this many. */
+export const MAX_SET_PRINTINGS = MAX_SPOILER_PAGES * SCRYFALL_PAGE_SIZE
 const SEARCH_URL = 'https://api.scryfall.com/cards/search'
 
 // Set types a collector plans around. Token, memorabilia, art-series, promo and
@@ -112,7 +114,7 @@ export function selectReleasedSets(sets, today) {
       && set.card_count > 0
       // The List (5,700+ printings) is a reprint sheet, not a set, and would
       // load cut short anyway.
-      && set.card_count <= MAX_SPOILER_PAGES * SCRYFALL_PAGE_SIZE)
+      && set.card_count <= MAX_SET_PRINTINGS)
     .sort((a, b) => b.released_at.localeCompare(a.released_at) || a.name.localeCompare(b.name))
 }
 
@@ -135,6 +137,17 @@ export function groupSetsByYear(sets) {
     else groups.push({ year, sets: [set] })
   }
   return groups
+}
+
+/**
+ * True when the page loaded fewer printings than the set has because it hit the
+ * page cap (Secret Lair, The List, big promo sets). Those sets are reachable
+ * from a card's set name even though the Released tab leaves them out, so the
+ * page says it is showing part of the set rather than passing it off as whole.
+ */
+export function isCardListCut(set, cards) {
+  if (!set || !Array.isArray(cards)) return false
+  return cards.length >= MAX_SET_PRINTINGS && (set.card_count || 0) > cards.length
 }
 
 export function isReleased(set, today = todayIso()) {

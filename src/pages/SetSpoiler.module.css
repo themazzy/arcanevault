@@ -42,6 +42,17 @@
 .crumbLink:hover { color: var(--gold); }
 .crumbLink:focus-visible { outline: 1px solid var(--border-hi); outline-offset: 2px; }
 
+/* A set bigger than one page loads (Secret Lair, The List) shows part of itself. */
+.cutNote {
+  margin: 0 0 14px;
+  padding: 9px 12px;
+  border: 1px solid var(--s-border);
+  border-radius: var(--radius-md);
+  background: var(--s1);
+  color: var(--text-dim);
+  font-size: var(--font-sm);
+}
+
 /* ── Header ───────────────────────────────────────────────────────────────── */
 
 .header {

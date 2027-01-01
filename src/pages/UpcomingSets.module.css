@@ -8,6 +8,18 @@
   background-size: 28px 28px;
 }
 
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  color: var(--text-dim);
+  font-size: var(--font-sm);
+  text-decoration: none;
+}
+.back:hover { color: var(--gold); }
+.back:focus-visible { outline: 1px solid var(--border-hi); outline-offset: 2px; }
+
 .header {
   display: flex;
   align-items: flex-end;

@@ -6,7 +6,7 @@ import { useAuth } from '../components/Auth'
 import { EmptyState, ErrorBox, SearchInput, Select } from '../components/UI'
 import detail from '../components/CardComponents.module.css'
 import uiStyles from '../components/UI.module.css'
-import { ChevronRightIcon, SearchIcon } from '../icons'
+import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from '../icons'
 import {
   RELEASED_SET_FILTERS,
   fetchReleasedSets,
@@ -212,6 +212,9 @@ export default function UpcomingSetsPage() {
 
   return (
     <div className={styles.page}>
+      {/* The page sits outside the app shell, and the app menu now links here,
+          so it needs its own way back. */}
+      <Link to="/" className={styles.back}><ChevronLeftIcon size={12} /> Home</Link>
       <header className={styles.header}>
         <div>
           <div className={styles.eyebrow}>{tab === 'released' ? 'Set archive' : 'Release calendar'}</div>

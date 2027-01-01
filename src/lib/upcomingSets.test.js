@@ -18,6 +18,8 @@ import {
   groupSetsByYear,
   matchesReleasedFilter,
   isReleased,
+  isCardListCut,
+  MAX_SET_PRINTINGS,
   groupSetsByParent,
   daysUntil,
   countdownLabel,
@@ -135,6 +137,21 @@ describe('matchesReleasedFilter', () => {
     expect(matchesReleasedFilter({ set_type: 'duel_deck' }, 'other')).toBe(true)
     expect(matchesReleasedFilter({ set_type: 'masters' }, 'other')).toBe(false)
     expect(matchesReleasedFilter({ set_type: 'funny' }, '')).toBe(true)
+  })
+})
+
+describe('isCardListCut', () => {
+  const cards = n => Array.from({ length: n }, (_, i) => ({ id: String(i) }))
+  it('flags a set bigger than one page can load', () => {
+    expect(isCardListCut({ card_count: 2400 }, cards(MAX_SET_PRINTINGS))).toBe(true)
+  })
+  it('leaves a set that loaded whole alone, even a large one', () => {
+    expect(isCardListCut({ card_count: 1178 }, cards(1178))).toBe(false)
+    expect(isCardListCut({ card_count: MAX_SET_PRINTINGS }, cards(MAX_SET_PRINTINGS))).toBe(false)
+  })
+  it('says nothing before the cards arrive', () => {
+    expect(isCardListCut({ card_count: 5742 }, null)).toBe(false)
+    expect(isCardListCut(undefined, cards(10))).toBe(false)
   })
 })
 

@@ -35,6 +35,7 @@ import {
   countUniqueCards,
   filterSpoilerCards,
   formatReleaseDate,
+  isCardListCut,
   isNewMechanic,
   isReleased,
   mechanicReminderText,
@@ -564,7 +565,10 @@ export default function SetSpoilerPage() {
         <Link to="/" className={styles.back}><ChevronLeftIcon size={12} /> Home</Link>
         <Link to="/sets" className={styles.crumbLink}>Upcoming sets</Link>
       </nav>
-        <EmptyState>No set with the code “{setCode}”. It may not have been announced yet.</EmptyState>
+        <EmptyState>
+          Scryfall has no set with the code “{setCode}”. It may not have been announced yet, or the
+          code may be one only an older import used.
+        </EmptyState>
         <PublicPageFooter />
       </div>
     )
@@ -613,6 +617,12 @@ export default function SetSpoilerPage() {
       )}
 
       {error && <ErrorBox>{error}</ErrorBox>}
+      {isCardListCut(set, cards) && (
+        <p className={styles.cutNote}>
+          This set has {set.card_count.toLocaleString('en')} printings. The first{' '}
+          {cards.length.toLocaleString('en')} are shown here, and the filters and search work within them.
+        </p>
+      )}
 
       <div className={styles.layout}>
         <aside className={styles.rail} aria-label={released ? 'Filter the cards' : 'Filter the revealed cards'}>

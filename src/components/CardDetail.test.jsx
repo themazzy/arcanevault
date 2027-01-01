@@ -87,6 +87,11 @@ describe('CardDetail', () => {
     expect(screen.getByText('#1')).toBeTruthy()
   })
 
+  it('links the set name to that set\'s full card list', () => {
+    render(<Detail card={CARD} />)
+    expect(screen.getByRole('link', { name: 'Test Set' }).getAttribute('href')).toBe('/sets/tst')
+  })
+
   it('does not repeat the set code as the name when the set name is unknown', () => {
     // sfCard with no set_name — the first field falls back to the code, and the
     // dedicated code field is dropped rather than rendering "TST • TST".

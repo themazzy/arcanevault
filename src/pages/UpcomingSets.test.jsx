@@ -65,6 +65,13 @@ describe('UpcomingSetsPage', () => {
     expect(screen.getAllByRole('article')).toHaveLength(1)
   })
 
+  it('has its own way back home, since it sits outside the app shell', async () => {
+    fetchUpcomingSets.mockResolvedValue([set()])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Star Trek')).toBeTruthy())
+    expect(screen.getByRole('link', { name: /Home/ }).getAttribute('href')).toBe('/')
+  })
+
   it('says so plainly when nothing is announced', async () => {
     fetchUpcomingSets.mockResolvedValue([])
     renderPage()

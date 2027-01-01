@@ -1508,6 +1508,14 @@
 
 /* Keep the dot in the gap so it falls outside the line when a field wraps. */
 .detailMetaLine > span { position: relative; }
+.detailSetLink {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--s-border2);
+  text-underline-offset: 2px;
+}
+.detailSetLink:hover { color: var(--gold); text-decoration-color: var(--gold-dim); }
+.detailSetLink:focus-visible { outline: 1px solid var(--border-hi); outline-offset: 2px; border-radius: 2px; }
 .detailMetaLine > span + span::before {
   content: '\2022';
   position: absolute;
