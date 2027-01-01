@@ -173,7 +173,57 @@ describe('SetSpoilerPage', () => {
     renderPage()
 
     await waitFor(() => expect(screen.getByText('New')).toBeTruthy())
+    const station = screen.getByRole('button', { name: 'Station, 1 card' })
+    expect(station.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('Tap another creature you control.')).toBeNull()
+    fireEvent.click(station)
     expect(screen.getByText('Tap another creature you control.')).toBeTruthy()
+    expect(station.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(station)
+    expect(screen.queryByText('Tap another creature you control.')).toBeNull()
+  })
+
+  it('discloses one mechanic at a time and uses a named example for an ability word', async () => {
+    fetchSpoiledCards.mockResolvedValue([
+      card({ name: 'Foolish Fate', keywords: ['Infusion'], oracle_text: 'Destroy target creature.\nInfusion — If you gained life this turn, draw a card.' }),
+      card({ name: 'Copy', keywords: ['Infusion'] }),
+      card({ name: 'Other', keywords: ['Repartee'] }),
+    ])
+    fetchMechanicHistory.mockImplementation(async keyword => ({ keyword, priorCount: 0 }))
+    renderPage('/sets/trk?from=home')
+    const infusion = await screen.findByRole('button', { name: 'Infusion, 2 cards' })
+    const repartee = await screen.findByRole('button', { name: 'Repartee, 1 card' })
+    fireEvent.click(repartee)
+    expect(screen.queryByText('New to this set.')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Show cards with Repartee' })).toBeTruthy()
+    fireEvent.click(infusion)
+    expect(repartee.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByText('Example from Foolish Fate')).toBeTruthy()
+    expect(screen.getByText(/Infusion — If you gained life/)).toBeTruthy()
+    const link = screen.getByRole('link', { name: 'Show cards with Infusion' })
+    expect(link.getAttribute('href')).toBe('/sets/trk?from=home&mechanic=Infusion')
+    fireEvent.click(link)
+    expect(maybeTile('Other')).toBeNull()
+    expect(screen.getByText('2 of 3')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Infusion filter' }))
+    expect(tile('Other')).toBeTruthy()
+  })
+
+  it('keeps related products together and opens a released set in number order', async () => {
+    fetchAllSets.mockResolvedValue([
+      { ...trk, released_at: '2021-06-01' },
+      { ...trk, name: 'Related tokens', code: 'ttrk', parent_set_code: 'trk' },
+    ])
+    fetchSpoiledCards.mockResolvedValue([
+      card({ name: 'Second', collector_number: '2' }), card({ name: 'First', collector_number: '1' }),
+    ])
+    renderPage()
+    await screen.findByText('2 cards')
+    expect(screen.getByRole('link', { name: 'Released sets' }).getAttribute('href')).toBe('/sets?tab=released')
+    const summary = screen.getByText('Related sets')
+    fireEvent.click(summary)
+    expect(screen.getByRole('link', { name: /Related tokens/ }).getAttribute('href')).toBe('/sets/ttrk')
+    expect(tile('First').compareDocumentPosition(tile('Second')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   // The cards are the point of the page, so the filters sit in a rail beside

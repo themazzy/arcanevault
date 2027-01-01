@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import PublicPageFooter from '../components/PublicPageFooter'
@@ -10,7 +10,7 @@ import { Button, EmptyState, ErrorBox, SearchInput, Select } from '../components
 import CardDetailFrame from '../components/CardDetailFrame'
 import CardLightbox from '../components/CardLightbox'
 import detail from '../components/CardComponents.module.css'
-import { ChevronLeftIcon, ExternalLinkIcon, FilterIcon, SearchIcon, WishlistsIcon } from '../icons'
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, FilterIcon, SearchIcon, WishlistsIcon } from '../icons'
 import { sb } from '../lib/supabase'
 import { addMissingToWishlist } from '../lib/setCompletion'
 import { rarityColor } from '../lib/rarity'
@@ -23,6 +23,7 @@ import {
   RARITIES,
   PRINTING_MODES,
   SPOILER_SORTS,
+  cardOracleText,
   countdownLabel,
   daysUntil,
   extractMechanics,
@@ -390,6 +391,67 @@ function RailRow({ label, count, active, onClick, dotColor = null, badge = null,
   )
 }
 
+// Some ability words only appear on an individual card's ability line. Quote
+// that line as an example, never as the general definition of the mechanic.
+function MechanicRules({ cards, name }) {
+  const reminder = mechanicReminderText(cards, name)
+  if (reminder) return <p>{reminder}</p>
+
+  for (const card of cards) {
+    if (!card.keywords?.includes(name)) continue
+    const example = cardOracleText(card).split('\n').find(line =>
+      line.toLowerCase().startsWith(`${name.toLowerCase()} — `))
+    if (example) return (
+      <p><strong>Example from {card.name}</strong>{example}</p>
+    )
+  }
+  return null
+}
+
+function NewMechanics({ mechanics, cards, printingMode, active }) {
+  const [expanded, setExpanded] = useState('')
+  const [params] = useSearchParams()
+  if (!mechanics.length) return null
+  return (
+    <section className={styles.newMechanics} aria-label="New mechanics">
+      <h2>New mechanics</h2>
+      <div className={styles.mechanicList}>
+        {mechanics.map(({ name, count }) => {
+          const open = expanded === name
+          const unit = printingMode === 'unique' ? 'card' : 'printing'
+          const next = new URLSearchParams(params)
+          if (active === name) next.delete('mechanic')
+          else next.set('mechanic', name)
+          return (
+            <Fragment key={name}>
+              <button
+                type="button"
+                className={styles.mechanicToggle}
+                aria-label={`${name}, ${count} ${unit}${count === 1 ? '' : 's'}`}
+                aria-expanded={open}
+                onClick={() => setExpanded(open ? '' : name)}
+              >
+                <span>{name}</span>
+                <span className={styles.mechanicCount}>{count}</span>
+                <ChevronDownIcon size={14} />
+              </button>
+              {open && (
+                <div className={styles.mechanicDetail}>
+                  <MechanicRules cards={cards} name={name} />
+                  <Link to={{ search: next.toString() }} replace>
+                    {active === name ? 'Clear mechanic filter' : `Show cards with ${name}`}
+                    <ChevronRightIcon size={14} />
+                  </Link>
+                </div>
+              )}
+            </Fragment>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function SetSpoilerPage() {
@@ -438,7 +500,7 @@ export default function SetSpoilerPage() {
 
   useEffect(() => {
     let cancelled = false
-    setSet(undefined); setCards(null); setError(''); setMechanicHistory({})
+    setSet(undefined); setSiblings([]); setCards(null); setError(''); setMechanicHistory({})
     fetchAllSets()
       .then(all => {
         if (cancelled) return
@@ -586,34 +648,40 @@ export default function SetSpoilerPage() {
       </nav>
 
       <header className={styles.header}>
-        {set?.icon_svg_uri && <img className={styles.setSymbol} src={set.icon_svg_uri} alt="" aria-hidden="true" />}
         <div className={styles.headerCopy}>
-          <div className={styles.eyebrow}>{set ? setTypeLabel(set.set_type) : 'Set'}</div>
+          <div className={styles.eyebrow}>
+            {set ? <><span>{set.code.toUpperCase()}</span>{setTypeLabel(set.set_type)}</> : 'Set'}
+          </div>
           <h1 className={styles.title}>{set?.name || '…'}</h1>
-          {set && (
-            <p className={styles.headerMeta}>
-              <span>{formatReleaseDate(set.released_at)}</span>
-              {days != null && <span>{countdownLabel(days)}</span>}
-              {cards && (
-                <span>
-                  {uniqueCardCount} {released
-                    ? (uniqueCardCount === 1 ? 'card' : 'cards')
-                    : (uniqueCardCount === 1 ? 'card revealed' : 'cards revealed')}
-                </span>
-              )}
-              {cards && cards.length > uniqueCardCount && <span>{cards.length} printings</span>}
-            </p>
-          )}
         </div>
+        {set?.icon_svg_uri && <img className={styles.setSymbol} src={set.icon_svg_uri} alt="" />}
+        {set && (
+          <p className={styles.headerMeta}>
+            <span>{formatReleaseDate(set.released_at)}</span>
+            {days != null && days >= 0 && <span>{countdownLabel(days)}</span>}
+            {cards && (
+              <span>
+                {uniqueCardCount} {released
+                  ? (uniqueCardCount === 1 ? 'card' : 'cards')
+                  : (uniqueCardCount === 1 ? 'card revealed' : 'cards revealed')}
+              </span>
+            )}
+            {cards && cards.length > uniqueCardCount && <span>{cards.length} printings</span>}
+          </p>
+        )}
       </header>
 
       {siblings.length > 0 && (
-        <nav className={styles.siblings} aria-label="Products that ship with this set">
-          <span className={styles.siblingsLabel}>Ships with</span>
-          {siblings.map(s => (
-            <Link key={s.code} to={`/sets/${s.code}`} className={styles.siblingLink}>{s.name}</Link>
-          ))}
-        </nav>
+        <details key={setCode} className={styles.siblings}>
+          <summary>Related sets <span>{siblings.length}</span><ChevronDownIcon size={16} /></summary>
+          <nav aria-label="Products that ship with this set">
+            {siblings.map(s => (
+              <Link key={s.code} to={`/sets/${s.code}`} className={styles.siblingLink}>
+                <span>{s.code.toUpperCase()}</span>{s.name}<ChevronRightIcon size={14} />
+              </Link>
+            ))}
+          </nav>
+        </details>
       )}
 
       {error && <ErrorBox>{error}</ErrorBox>}
@@ -625,134 +693,136 @@ export default function SetSpoilerPage() {
       )}
 
       <div className={styles.layout}>
-        <aside className={styles.rail} aria-label={released ? 'Filter the cards' : 'Filter the revealed cards'}>
-          <button
-            type="button"
-            className={styles.railToggle}
-            aria-expanded={railOpen}
-            onClick={() => setRailOpen(open => !open)}
-          >
-            <FilterIcon size={13} />
-            <span>Filters</span>
-            {activeFilterCount > 0 && <span className={styles.railToggleCount}>{activeFilterCount}</span>}
-          </button>
+        <NewMechanics
+          key={setCode}
+          mechanics={newMechanics}
+          cards={cards}
+          printingMode={printingMode}
+          active={mechanicParam}
+        />
 
-          <div className={`${styles.railBody} ${railOpen ? styles.railBodyOpen : ''}`}>
-            {rankedMechanics.length > 0 && (
-              <RailGroup
-                title="Mechanics"
-                action={rankedMechanics.length > MECHANICS_BEFORE_FOLD ? (
-                  <button type="button" className={styles.railMore} onClick={() => setShowAllMechanics(v => !v)}>
-                    {showAllMechanics ? 'Show fewer' : `Show all ${rankedMechanics.length}`}
-                  </button>
-                ) : null}
-              >
-                {shownMechanics.map(m => {
-                  const history = mechanicHistory[m.name]
-                  return (
-                    <RailRow
-                      key={m.name}
-                      label={m.name}
-                      count={m.count}
-                      active={mechanicParam === m.name}
-                      onClick={() => setMechanic(mechanicParam === m.name ? '' : m.name)}
-                      badge={isNewMechanic(history) ? <span className={styles.newFlag}>New</span> : null}
-                      title={history && !isNewMechanic(history)
-                        ? `Also on ${history.priorCount} earlier card${history.priorCount === 1 ? '' : 's'}`
-                        : undefined}
-                    />
-                  )
-                })}
-              </RailGroup>
-            )}
-
-            {summary.total > 0 && (
-              <>
-                <RailGroup title="Rarity">
-                  {RARITIES.filter(r => summary.rarity[r]).map(r => (
-                    <RailRow
-                      key={r}
-                      label={r}
-                      count={summary.rarity[r]}
-                      dotColor={rarityColor(r)}
-                      active={filters.rarity === r}
-                      onClick={() => toggleFilter('rarity', r)}
-                    />
-                  ))}
-                </RailGroup>
-
-                <RailGroup title="Colour">
-                  {summary.colors.filter(c => c.count > 0).map(c => (
-                    <RailRow
-                      key={c.id}
-                      label={c.label}
-                      count={c.count}
-                      active={filters.color === c.id}
-                      onClick={() => toggleFilter('color', c.id)}
-                    />
-                  ))}
-                </RailGroup>
-
-                <RailGroup title="Card type">
-                  {summary.types.map(t => (
-                    <RailRow
-                      key={t.type}
-                      label={t.type}
-                      count={t.count}
-                      active={filters.type === t.type}
-                      onClick={() => toggleFilter('type', t.type)}
-                    />
-                  ))}
-                </RailGroup>
-              </>
-            )}
-
-            {filtersActive && (
-              <Button size="sm" variant="ghost" block onClick={clearFilters}>Clear filters</Button>
-            )}
-          </div>
-        </aside>
-
-        <div className={styles.content}>
-          {newMechanics.length > 0 && (
-            <section className={styles.newMechanics} aria-label="New in this set">
-              {newMechanics.map(m => {
-                const reminder = mechanicReminderText(cards, m.name)
-                return (
-                  <div key={m.name} className={styles.newMechanic}>
-                    <span className={styles.newMechanicName}>{m.name}</span>
-                    <span className={styles.newMechanicText}>{reminder || 'New to this set.'}</span>
-                  </div>
-                )
-              })}
-            </section>
-          )}
-
-          <div className={styles.toolbar}>
+        <div className={styles.toolbar}>
+          <div className={styles.searchRow}>
             <SearchInput
               value={filters.search}
               onChange={e => setFilters(f => ({ ...f, search: e.target.value }))}
-              placeholder="Search name or rules text"
+              placeholder="Search cards"
+              aria-label="Search name or rules text"
               className={styles.search}
               wrapClassName={styles.searchWrap}
               leadingIcon={<SearchIcon size={13} />}
             />
-            <Select
-              value={printingMode}
-              onChange={e => setPrintingMode(e.target.value)}
-              title="Printings"
-              className={styles.sortSelect}
+            <button
+              type="button"
+              className={styles.railToggle}
+              aria-expanded={railOpen}
+              aria-controls="set-filters"
+              onClick={() => setRailOpen(open => !open)}
             >
-              {PRINTING_MODES.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </Select>
-            <Select value={sort} onChange={e => setSort(e.target.value)} title="Sort" className={styles.sortSelect}>
-              {sortOptions.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
-            </Select>
-            {filtersActive && cards && (
-              <span className={styles.resultCount}>{visible.length} of {summary.total}</span>
-            )}
+              <FilterIcon size={13} />
+              <span>Filters</span>
+              {activeFilterCount > 0 && <span className={styles.railToggleCount}>{activeFilterCount}</span>}
+            </button>
           </div>
+          <Select
+            value={printingMode}
+            onChange={e => setPrintingMode(e.target.value)}
+            title="Printings"
+            className={styles.sortSelect}
+          >
+            {PRINTING_MODES.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </Select>
+          <Select value={sort} onChange={e => setSort(e.target.value)} title="Sort" className={styles.sortSelect}>
+            {sortOptions.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </Select>
+          {filtersActive && cards && (
+            <div className={styles.results}>
+              {mechanicParam && (
+                <button type="button" onClick={() => setMechanic('')} aria-label={`Remove ${mechanicParam} filter`}>
+                  {mechanicParam}<CloseIcon size={14} />
+                </button>
+              )}
+              <span className={styles.resultCount} role="status">{visible.length} of {summary.total}</span>
+            </div>
+          )}
+        </div>
 
+        <aside id="set-filters" className={`${styles.rail} ${railOpen ? styles.railOpen : ''}`} aria-label={released ? 'Filter the cards' : 'Filter the revealed cards'}>
+          {rankedMechanics.length > 0 && (
+            <RailGroup
+              title="Mechanics"
+              action={rankedMechanics.length > MECHANICS_BEFORE_FOLD ? (
+                <button type="button" className={styles.railMore} onClick={() => setShowAllMechanics(v => !v)}>
+                  {showAllMechanics ? 'Show fewer' : `Show all ${rankedMechanics.length}`}
+                </button>
+              ) : null}
+            >
+              {shownMechanics.map(m => {
+                const history = mechanicHistory[m.name]
+                return (
+                  <RailRow
+                    key={m.name}
+                    label={m.name}
+                    count={m.count}
+                    active={mechanicParam === m.name}
+                    onClick={() => setMechanic(mechanicParam === m.name ? '' : m.name)}
+                    badge={isNewMechanic(history) ? <span className={styles.newFlag}>New</span> : null}
+                    title={history && !isNewMechanic(history)
+                      ? `Also on ${history.priorCount} earlier card${history.priorCount === 1 ? '' : 's'}`
+                      : undefined}
+                  />
+                )
+              })}
+            </RailGroup>
+          )}
+
+          {summary.total > 0 && (
+            <>
+              <RailGroup title="Rarity">
+                {RARITIES.filter(r => summary.rarity[r]).map(r => (
+                  <RailRow
+                    key={r}
+                    label={r}
+                    count={summary.rarity[r]}
+                    dotColor={rarityColor(r)}
+                    active={filters.rarity === r}
+                    onClick={() => toggleFilter('rarity', r)}
+                  />
+                ))}
+              </RailGroup>
+
+              <RailGroup title="Colour">
+                {summary.colors.filter(c => c.count > 0).map(c => (
+                  <RailRow
+                    key={c.id}
+                    label={c.label}
+                    count={c.count}
+                    active={filters.color === c.id}
+                    onClick={() => toggleFilter('color', c.id)}
+                  />
+                ))}
+              </RailGroup>
+
+              <RailGroup title="Card type">
+                {summary.types.map(t => (
+                  <RailRow
+                    key={t.type}
+                    label={t.type}
+                    count={t.count}
+                    active={filters.type === t.type}
+                    onClick={() => toggleFilter('type', t.type)}
+                  />
+                ))}
+              </RailGroup>
+            </>
+          )}
+
+          {filtersActive && (
+            <Button size="sm" variant="ghost" block onClick={clearFilters}>Clear filters</Button>
+          )}
+        </aside>
+
+        <div className={styles.content}>
           {!cards ? (
             <div className={styles.grid}>
               {Array.from({ length: 12 }).map((_, i) => <div key={i} className={styles.tileSkeleton} />)}
