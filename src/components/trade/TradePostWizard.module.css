@@ -198,15 +198,9 @@
 .toggleSub { font-size: 0.8rem; color: var(--text-faint); }
 
 /* ── Step 2: trading away ───────────────────────────────────────────────── */
-.stepBar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
 /* Layout goes on the wrapper, field styling on the input itself — SearchInput
    renders the input unstyled. */
-.stepSearchWrap { flex: 1; min-width: 180px; }
+.stepSearchWrap { flex: 0 0 auto; width: 100%; }
 .stepSearchInput {
   width: 100%;
   min-height: 32px;
@@ -220,13 +214,6 @@
   outline: none;
 }
 .stepSearchInput:focus { border-color: var(--gold); }
-.manageLink {
-  font-size: 0.82rem;
-  color: var(--gold);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.manageLink:hover { text-decoration: underline; }
 
 .haveList { display: flex; flex-direction: column; gap: 8px; }
 .haveRow {
@@ -300,52 +287,121 @@
 }
 .noteBtn:hover { color: var(--text); border-color: var(--s-border3); }
 
-/* Every binder and deck, tick to offer it whole, above the card list. A long
-   list scrolls on its own so the offered cards stay reachable. */
-.markedFolders {
+/* Views of the Trading away step — underline tabs per DESIGN.md (reference:
+   .detailTabs in CardComponents.module.css), one sliding indicator. */
+.viewTabs {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 12px;
-  max-height: 260px;
-  overflow-y: auto;
+  flex-shrink: 0;
+  position: relative;
+  min-height: 34px;
+  background: color-mix(in srgb, var(--bg2) 28%, transparent);
+  border-radius: 6px;
+  overflow: hidden;
 }
-.markedFoldersLabel {
-  composes: labelSm from '../../styles/typography.module.css';
-  color: var(--text-faint);
+.viewTabs::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  width: calc(100% / var(--tab-count, 1));
+  transform: translateX(calc(var(--tab-index, 0) * 100%));
+  background: var(--gold);
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.markedFolder {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  background: var(--s2);
-  border: 1px solid var(--s-border);
-  border-radius: 8px;
-  color: var(--gold);
-}
-.markedFolderName {
+.viewTab {
+  position: relative;
   flex: 1;
   min-width: 0;
+  min-height: 34px;
+  padding: 6px 8px;
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-family: var(--font-display);
+  font-size: var(--control-font-size);
+  letter-spacing: var(--control-letter-spacing);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-  font-size: 0.84rem;
-  font-weight: 600;
-}
-.markedFolderType { font-size: 0.7rem; color: var(--text-faint); }
-.folderToggle {
-  width: 100%;
-  text-align: left;
   cursor: pointer;
-  font: inherit;
-  flex-shrink: 0;
+  transition: color 0.15s, background 0.15s;
 }
-.folderToggle:hover { border-color: var(--s-border2); }
+.viewTab + .viewTab::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 25%;
+  bottom: 25%;
+  width: 1px;
+  background: var(--s-border);
+}
+.viewTab:hover { color: var(--text); }
+.viewTab:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.viewTabOn {
+  color: var(--gold);
+  background: linear-gradient(to top, color-mix(in srgb, var(--gold) 10%, transparent), transparent);
+}
+
+/* Every binder and deck, one tap to offer it whole. */
+.folderList { display: flex; flex-direction: column; gap: 8px; }
+.folderToggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--bg2);
+  border: 1px solid var(--s-border);
+  color: var(--text); /* a <button> doesn't inherit color */
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s;
+}
+.folderToggle:hover { border-color: var(--s-border3); }
 .folderToggle:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .folderToggleOn { border-color: var(--gold); }
 .folderToggleOn .wishCheck { background: var(--gold); border-color: var(--gold); }
+
+/* A card in the whole-collection list; gold once any copy is offered. */
+.cardRow { align-items: center; }
+.cardRowOn { border-color: var(--gold); }
+.copyStepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--s-border2);
+  border-radius: 999px;
+  padding: 2px;
+}
+.stepBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.stepBtn:hover:not(:disabled) { color: var(--text); background: var(--s3); }
+.stepBtn:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.stepBtn:disabled { opacity: 0.35; cursor: default; }
+.stepCount {
+  min-width: 30px;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.noteBtnOn { color: var(--gold); border-color: var(--gold); }
+.noteBtnOn:hover { color: var(--gold); border-color: var(--gold); }
 .haveMore {
   padding: 6px 2px;
   font-size: 0.76rem;

@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { sb } from '../../lib/supabase'
 import { useAuth } from '../Auth'
 import { useSettings } from '../SettingsContext'
 import { useToast } from '../ToastContext'
 import { Button, Modal, EmptyState, SearchInput } from '../UI'
 import CardImg from '../CardImg'
-import { isGroupFolder, loadOwnedCardsByIds } from '../../lib/collectionFetchers'
+import {
+  fetchCollectionCards, fetchFolderPlacements, isGroupFolder, loadOwnedCardsByIds,
+} from '../../lib/collectionFetchers'
 import { getPublicAppUrl } from '../../lib/publicUrl'
 import { getTradeSettings, setTradeSettings } from '../../lib/tradePost'
 import {
-  getMyTradeHaves, setFolderForTrade, setTradeAll as saveTradeAll, setTradeNote, stopOfferingCards,
+  buildTradePlacementRows, getMyTradeHaves, setFolderForTrade, setTradeAll as saveTradeAll, setTradeMarks,
+  setTradeNote, stopOfferingCards, tradeQtyForCount,
 } from '../../lib/tradeMarks'
 import { queryClient } from '../../lib/queryClient'
-import { CheckIcon, EditIcon } from '../../icons'
+import { AddIcon, CheckIcon, EditIcon, RemoveIcon } from '../../icons'
 import styles from './TradePostWizard.module.css'
 
 // Guided setup for a Trade Post, modelled on the deck Build Assistant: a node
@@ -32,6 +36,8 @@ const STEPS = [
 // The list is for notes and a quick check; the public post itself pages past
 // this, so a whole collection doesn't render thousands of rows here.
 const HAVES_SHOWN = 200
+// Same for the whole-collection list: search narrows it.
+const CARDS_SHOWN = 200
 
 // Offered card rows with display fields, sorted by name.
 async function loadHaves(userId) {
@@ -65,6 +71,17 @@ export default function TradePostWizard({ onClose, onSaved }) {
   const [tradeAll, setTradeAll] = useState(false)
   const [tradeFolders, setTradeFolders] = useState([])
   const [haveQuery, setHaveQuery] = useState('')
+  // The Trading away step has three views: what's on offer, whole binders and
+  // decks, and every owned card.
+  const [haveView, setHaveView] = useState('offer')
+  const [folderQuery, setFolderQuery] = useState('')
+  const [cardQuery, setCardQuery] = useState('')
+  // Placement key → trade_qty written this session, so a card row shows what
+  // was just saved without refetching every placement after each tap.
+  const [overrides, setOverrides] = useState(() => new Map())
+  const writeChain = useRef(Promise.resolve())
+  const havesTimer = useRef(null)
+  const placementsDirty = useRef(false)
   const [editingNote, setEditingNote] = useState(null)
   const [copied, setCopied] = useState(false)
   const stepperRef = useRef(null)
@@ -159,6 +176,7 @@ export default function TradePostWizard({ onClose, onSaved }) {
       toast.error('Could not save trade settings.')
       return
     }
+    if (next) clearCountsWhere(() => true)
     queryClient.invalidateQueries({ queryKey: ['tradeSettings', user.id] })
     queryClient.invalidateQueries({ queryKey: ['folderPlacements', user.id] })
     refreshHaves()
@@ -171,6 +189,7 @@ export default function TradePostWizard({ onClose, onSaved }) {
     setTradeFolders(prev => prev.map(f => (f.id === folder.id ? { ...f, for_trade: next } : f)))
     try {
       await setFolderForTrade(folder.id, next)
+      if (next) clearCountsWhere(r => r.folderId === folder.id)
       onSaved?.()
       queryClient.invalidateQueries({ queryKey: ['folderPlacements', user.id] })
       refreshHaves()
@@ -181,10 +200,99 @@ export default function TradePostWizard({ onClose, onSaved }) {
   }
   const markedFolderCount = tradeFolders.filter(f => f.for_trade).length
 
+  // The collection and its placements load once the Trading away step opens;
+  // both share Collection's cache keys, so a visit there usually fills them.
+  const onHavesStep = STEPS[stepIndex].id === 'haves'
+  const cardsQuery = useQuery({
+    queryKey: ['cards', user?.id],
+    queryFn: () => fetchCollectionCards(user.id),
+    staleTime: 5 * 60 * 1000,
+    enabled: !!user?.id && onHavesStep,
+  })
+  const placementsQuery = useQuery({
+    queryKey: ['folderPlacements', user?.id],
+    queryFn: fetchFolderPlacements,
+    staleTime: 10 * 60 * 1000,
+    enabled: !!user?.id && onHavesStep,
+  })
+  const placementRows = useMemo(() => buildTradePlacementRows({
+    cards: cardsQuery.data,
+    folders: tradeFolders,
+    folderCards: placementsQuery.data?.folderCards,
+    deckAllocations: placementsQuery.data?.deckAllocations,
+    tradeAll,
+    overrides,
+  }), [cardsQuery.data, placementsQuery.data, tradeFolders, tradeAll, overrides])
+  const placementsReady = !!cardsQuery.data && !!placementsQuery.data
+  const folderCopies = useMemo(() => {
+    const m = new Map()
+    for (const r of placementRows) m.set(r.folderId, (m.get(r.folderId) || 0) + r.qty)
+    return m
+  }, [placementRows])
+
+  // Collection reads the same placements, so refetch them once on close rather
+  // than after every tap.
+  useEffect(() => () => {
+    clearTimeout(havesTimer.current)
+    if (placementsDirty.current && user?.id) {
+      queryClient.invalidateQueries({ queryKey: ['folderPlacements', user.id] })
+    }
+  }, [user?.id])
+
+  const scheduleHavesRefresh = () => {
+    clearTimeout(havesTimer.current)
+    havesTimer.current = setTimeout(() => { refreshHaves() }, 700)
+  }
+
+  // Mirrors set_trade_scope: turning a scope on drops the copy counts inside
+  // it (the scope covers them) and keeps exclusions.
+  const clearCountsWhere = (match) => {
+    setOverrides(prev => {
+      const next = new Map(prev)
+      for (const r of placementRows) if (match(r) && (r.tradeQty ?? 0) > 0) next.set(r.key, null)
+      return next
+    })
+  }
+
+  // Offer `count` copies of one placement. Writes run one after another, so a
+  // quick − + − can't land out of order.
+  const setCardOffered = (row, count) => {
+    const value = tradeQtyForCount(row, count, tradeAll)
+    setOverrides(prev => new Map(prev).set(row.key, value))
+    placementsDirty.current = true
+    writeChain.current = writeChain.current
+      .then(() => setTradeMarks([{ folderId: row.folderId, cardId: row.cardId, qty: value }]))
+      .then(() => { onSaved?.(); scheduleHavesRefresh() })
+      .catch(() => {
+        setOverrides(prev => { const next = new Map(prev); next.delete(row.key); return next })
+        toast.error('Could not update the trade mark.')
+      })
+  }
+
+  const shownFolders = useMemo(() => {
+    const q = folderQuery.trim().toLowerCase()
+    return q ? tradeFolders.filter(f => (f.name || '').toLowerCase().includes(q)) : tradeFolders
+  }, [tradeFolders, folderQuery])
+
+  const filteredCards = useMemo(() => {
+    const q = cardQuery.trim().toLowerCase()
+    if (!q) return placementRows
+    return placementRows.filter(r =>
+      `${r.name} ${r.set_code || ''} ${r.collector_number || ''} ${r.folderName}`.toLowerCase().includes(q))
+  }, [placementRows, cardQuery])
+  const shownCards = filteredCards.slice(0, CARDS_SHOWN)
+
   // Drops the card from the post without touching where it is: an exclusion
   // inside a marked binder, deck or whole collection, else the mark cleared.
   const stopOfferingCard = async (have) => {
     setHaves(prev => prev.filter(h => h.cardId !== have.cardId))
+    setOverrides(prev => {
+      const next = new Map(prev)
+      for (const r of placementRows) {
+        if (r.cardId === have.cardId) next.set(r.key, tradeAll || r.folderForTrade ? 0 : null)
+      }
+      return next
+    })
     try {
       await stopOfferingCards([have.cardId], { tradeAll })
       onSaved?.()
@@ -310,10 +418,8 @@ export default function TradePostWizard({ onClose, onSaved }) {
           ) : step.id === 'haves' ? (
             <>
               <p className={styles.stepDesc}>
-                Marking a card for trade never moves it. Tick a binder or deck below to offer everything in it,
-                cards you add later included, or mark single copies in Collection or any binder or deck
-                (<strong>Select → Trade…</strong>). <strong>Stop</strong> on a card takes it off your post and
-                leaves it where it is.
+                Marking a card for trade never moves it. Offer your whole collection, tick binders and decks to
+                offer everything in them (cards added later included), or pick single cards.
               </p>
 
               <button
@@ -333,108 +439,240 @@ export default function TradePostWizard({ onClose, onSaved }) {
                 </span>
               </button>
 
-              {!tradeAll && tradeFolders.length > 0 && (
-                <div className={styles.markedFolders}>
-                  <span className={styles.markedFoldersLabel}>
-                    Binders and decks{markedFolderCount ? ` · ${markedFolderCount} offered` : ''}
-                  </span>
-                  {tradeFolders.map(f => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      className={`${styles.markedFolder} ${styles.folderToggle}${f.for_trade ? ' ' + styles.folderToggleOn : ''}`}
-                      aria-pressed={!!f.for_trade}
-                      onClick={() => toggleFolder(f)}
+              {(() => {
+                const views = [
+                  { id: 'offer', label: `On offer · ${haves.length}` },
+                  ...(tradeAll ? [] : [{ id: 'folders', label: markedFolderCount ? `Binders & decks · ${markedFolderCount}` : 'Binders & decks' }]),
+                  { id: 'cards', label: 'All cards' },
+                ]
+                const current = views.some(v => v.id === haveView) ? haveView : 'offer'
+                const index = views.findIndex(v => v.id === current)
+                return (
+                  <>
+                    <div
+                      className={styles.viewTabs}
+                      role="tablist"
+                      aria-label="What you trade away"
+                      style={{ '--tab-count': views.length, '--tab-index': index }}
                     >
-                      <span className={styles.wishCheck}>{f.for_trade ? <CheckIcon size={12} /> : null}</span>
-                      <span className={styles.markedFolderName}>{f.name}</span>
-                      <span className={styles.markedFolderType}>{f.type === 'deck' ? 'Deck' : 'Binder'}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className={styles.stepBar}>
-                {/* SearchInput puts `className` on a bare <input> with no base
-                    styles — the field look and the flex sizing are separate. */}
-                <SearchInput
-                  wrapClassName={styles.stepSearchWrap}
-                  className={styles.stepSearchInput}
-                  value={haveQuery}
-                  onChange={e => setHaveQuery(e.target.value)}
-                  onClear={() => setHaveQuery('')}
-                  placeholder={`Filter ${haves.length} card${haves.length === 1 ? '' : 's'}…`}
-                />
-                <Link className={styles.manageLink} to="/collection">Mark in Collection →</Link>
-              </div>
-
-              {!haves.length ? (
-                <EmptyState>
-                  Nothing is marked for trade yet. Mark cards in Collection, a binder or a deck, or offer your whole
-                  collection above.
-                </EmptyState>
-              ) : !filteredHaves.length ? (
-                <EmptyState>No cards match “{haveQuery}”.</EmptyState>
-              ) : (
-                <div className={styles.haveList}>
-                  {shownHaves.map(h => (
-                    <div key={h.cardId} className={styles.haveRow}>
-                      {h.image_uri
-                        ? <CardImg className={styles.haveThumb} url={h.image_uri} forceTier="small" loading="lazy" />
-                        : <div className={styles.haveThumbEmpty} />}
-                      <div className={styles.haveMain}>
-                        <div className={styles.haveName}>{h.name || 'Card'}{h.foil ? ' ✦' : ''}</div>
-                        <div className={styles.haveSet}>
-                          {(h.set_code || '').toUpperCase()} #{h.collector_number}{h.qty > 1 ? ` · ×${h.qty}` : ''}
-                        </div>
-                        {editingNote === h.cardId ? (
-                          <input
-                            className={styles.haveNote}
-                            autoFocus
-                            defaultValue={h.note}
-                            maxLength={500}
-                            placeholder="Condition, language…"
-                            onBlur={e => saveNote(h.cardId, e.target.value.trim())}
-                            onKeyDown={e => {
-                              if (e.key === 'Enter') e.currentTarget.blur()
-                              if (e.key === 'Escape') setEditingNote(null)
-                            }}
-                          />
-                        ) : h.note ? (
-                          <button type="button" className={styles.noteText} onClick={() => setEditingNote(h.cardId)}>
-                            “{h.note}”
-                          </button>
-                        ) : null}
-                      </div>
-                      <div className={styles.haveActions}>
-                        {editingNote !== h.cardId && !h.note && (
-                          <button
-                            type="button"
-                            className={styles.noteBtn}
-                            onClick={() => setEditingNote(h.cardId)}
-                            aria-label={`Add a note to ${h.name || 'this card'}`}
-                          >
-                            <EditIcon size={12} /> Note
-                          </button>
-                        )}
+                      {views.map(v => (
                         <button
+                          key={v.id}
                           type="button"
-                          className={styles.noteBtn}
-                          onClick={() => stopOfferingCard(h)}
-                          aria-label={`Stop offering ${h.name || 'this card'}`}
+                          role="tab"
+                          aria-selected={v.id === current}
+                          className={`${styles.viewTab}${v.id === current ? ' ' + styles.viewTabOn : ''}`}
+                          onClick={() => setHaveView(v.id)}
                         >
-                          Stop
+                          {v.label}
                         </button>
-                      </div>
+                      ))}
                     </div>
-                  ))}
-                  {filteredHaves.length > shownHaves.length && (
-                    <div className={styles.haveMore}>
-                      Showing {shownHaves.length} of {filteredHaves.length}. Filter to find a card.
-                    </div>
-                  )}
-                </div>
-              )}
+
+                    {current === 'folders' ? (
+                      <>
+                        <SearchInput
+                          wrapClassName={styles.stepSearchWrap}
+                          className={styles.stepSearchInput}
+                          value={folderQuery}
+                          onChange={e => setFolderQuery(e.target.value)}
+                          onClear={() => setFolderQuery('')}
+                          placeholder={`Search ${tradeFolders.length} binders and decks…`}
+                        />
+                        {!tradeFolders.length ? (
+                          <EmptyState>You have no binders or collection decks yet.</EmptyState>
+                        ) : !shownFolders.length ? (
+                          <EmptyState>No binders or decks match “{folderQuery}”.</EmptyState>
+                        ) : (
+                          <div className={styles.folderList}>
+                            {shownFolders.map(f => {
+                              const copies = folderCopies.get(f.id) || 0
+                              return (
+                                <button
+                                  key={f.id}
+                                  type="button"
+                                  className={`${styles.folderToggle}${f.for_trade ? ' ' + styles.folderToggleOn : ''}`}
+                                  aria-pressed={!!f.for_trade}
+                                  onClick={() => toggleFolder(f)}
+                                >
+                                  <span className={styles.wishCheck}>{f.for_trade ? <CheckIcon size={12} /> : null}</span>
+                                  <span className={styles.wishMain}>
+                                    <span className={styles.wishName}>{f.name}</span>
+                                    <span className={styles.wishCount}>
+                                      {f.type === 'deck' ? 'Deck' : 'Binder'}
+                                      {placementsReady ? ` · ${copies} card${copies === 1 ? '' : 's'}` : ''}
+                                      {f.for_trade ? ' · all offered' : ''}
+                                    </span>
+                                  </span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </>
+                    ) : current === 'cards' ? (
+                      <>
+                        <SearchInput
+                          wrapClassName={styles.stepSearchWrap}
+                          className={styles.stepSearchInput}
+                          value={cardQuery}
+                          onChange={e => setCardQuery(e.target.value)}
+                          onClear={() => setCardQuery('')}
+                          placeholder={placementsReady ? `Search ${placementRows.length} cards…` : 'Search your cards…'}
+                        />
+                        {!placementsReady ? (
+                          (cardsQuery.isError || placementsQuery.isError)
+                            ? <EmptyState>Could not load your collection.</EmptyState>
+                            : <EmptyState>Loading your collection…</EmptyState>
+                        ) : !placementRows.length ? (
+                          <EmptyState>Your binders and decks are empty.</EmptyState>
+                        ) : !filteredCards.length ? (
+                          <EmptyState>No cards match “{cardQuery}”.</EmptyState>
+                        ) : (
+                          <div className={styles.haveList}>
+                            {shownCards.map(r => (
+                              <div key={r.key} className={`${styles.haveRow} ${styles.cardRow}${r.offered ? ' ' + styles.cardRowOn : ''}`}>
+                                {r.image_uri
+                                  ? <CardImg className={styles.haveThumb} url={r.image_uri} forceTier="small" loading="lazy" />
+                                  : <div className={styles.haveThumbEmpty} />}
+                                <div className={styles.haveMain}>
+                                  <div className={styles.haveName}>{r.name || 'Card'}{r.foil ? ' ✦' : ''}</div>
+                                  <div className={styles.haveSet}>
+                                    {(r.set_code || '').toUpperCase()} #{r.collector_number}
+                                    {r.qty > 1 ? ` · ×${r.qty}` : ''}
+                                  </div>
+                                  <div className={styles.haveSet}>
+                                    In {r.folderName} {r.folderType === 'deck' ? '(deck)' : ''}
+                                  </div>
+                                </div>
+                                <div className={styles.haveActions}>
+                                  {r.qty > 1 ? (
+                                    <div className={styles.copyStepper} aria-label={`${r.offered} of ${r.qty} copies offered`}>
+                                      <button
+                                        type="button"
+                                        className={styles.stepBtn}
+                                        disabled={r.offered <= 0}
+                                        onClick={() => setCardOffered(r, r.offered - 1)}
+                                        aria-label={`Offer one fewer ${r.name}`}
+                                      >
+                                        <RemoveIcon size={12} />
+                                      </button>
+                                      <span className={styles.stepCount}>{r.offered}/{r.qty}</span>
+                                      <button
+                                        type="button"
+                                        className={styles.stepBtn}
+                                        disabled={r.offered >= r.qty}
+                                        onClick={() => setCardOffered(r, r.offered + 1)}
+                                        aria-label={`Offer one more ${r.name}`}
+                                      >
+                                        <AddIcon size={12} />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className={`${styles.noteBtn}${r.offered ? ' ' + styles.noteBtnOn : ''}`}
+                                      aria-pressed={r.offered > 0}
+                                      onClick={() => setCardOffered(r, r.offered ? 0 : 1)}
+                                    >
+                                      {r.offered ? <><CheckIcon size={12} /> Offered</> : 'Offer'}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                            {filteredCards.length > shownCards.length && (
+                              <div className={styles.haveMore}>
+                                Showing {shownCards.length} of {filteredCards.length}. Search to find a card.
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {haves.length > 0 && (
+                          <SearchInput
+                            wrapClassName={styles.stepSearchWrap}
+                            className={styles.stepSearchInput}
+                            value={haveQuery}
+                            onChange={e => setHaveQuery(e.target.value)}
+                            onClear={() => setHaveQuery('')}
+                            placeholder={`Filter ${haves.length} card${haves.length === 1 ? '' : 's'}…`}
+                          />
+                        )}
+                      {!haves.length ? (
+                        <EmptyState>
+                          Nothing is marked for trade yet. Tick binders and decks, pick cards, or offer your whole
+                          collection above.
+                        </EmptyState>
+                      ) : !filteredHaves.length ? (
+                        <EmptyState>No cards match “{haveQuery}”.</EmptyState>
+                      ) : (
+                        <div className={styles.haveList}>
+                          {shownHaves.map(h => (
+                            <div key={h.cardId} className={styles.haveRow}>
+                              {h.image_uri
+                                ? <CardImg className={styles.haveThumb} url={h.image_uri} forceTier="small" loading="lazy" />
+                                : <div className={styles.haveThumbEmpty} />}
+                              <div className={styles.haveMain}>
+                                <div className={styles.haveName}>{h.name || 'Card'}{h.foil ? ' ✦' : ''}</div>
+                                <div className={styles.haveSet}>
+                                  {(h.set_code || '').toUpperCase()} #{h.collector_number}{h.qty > 1 ? ` · ×${h.qty}` : ''}
+                                </div>
+                                {editingNote === h.cardId ? (
+                                  <input
+                                    className={styles.haveNote}
+                                    autoFocus
+                                    defaultValue={h.note}
+                                    maxLength={500}
+                                    placeholder="Condition, language…"
+                                    onBlur={e => saveNote(h.cardId, e.target.value.trim())}
+                                    onKeyDown={e => {
+                                      if (e.key === 'Enter') e.currentTarget.blur()
+                                      if (e.key === 'Escape') setEditingNote(null)
+                                    }}
+                                  />
+                                ) : h.note ? (
+                                  <button type="button" className={styles.noteText} onClick={() => setEditingNote(h.cardId)}>
+                                    “{h.note}”
+                                  </button>
+                                ) : null}
+                              </div>
+                              <div className={styles.haveActions}>
+                                {editingNote !== h.cardId && !h.note && (
+                                  <button
+                                    type="button"
+                                    className={styles.noteBtn}
+                                    onClick={() => setEditingNote(h.cardId)}
+                                    aria-label={`Add a note to ${h.name || 'this card'}`}
+                                  >
+                                    <EditIcon size={12} /> Note
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className={styles.noteBtn}
+                                  onClick={() => stopOfferingCard(h)}
+                                  aria-label={`Stop offering ${h.name || 'this card'}`}
+                                >
+                                  Stop
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                          {filteredHaves.length > shownHaves.length && (
+                            <div className={styles.haveMore}>
+                              Showing {shownHaves.length} of {filteredHaves.length}. Filter to find a card.
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      </>
+                    )}
+                  </>
+                )
+              })()}
             </>
           ) : step.id === 'wants' ? (
             <>

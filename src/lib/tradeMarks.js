@@ -171,3 +171,44 @@ export function tileTradeQty(card, placement, tradeAll) {
   }
   return tradeAll ? Math.max(0, Number(card?.qty) || 0) : 0
 }
+
+// One row per placement of an owned card (its copies in one binder or
+// collection deck) with how many of them the post offers, for the Trade Post
+// wizard's card list. `overrides` (placement key → trade_qty) holds writes made
+// in this session, so a row shows what was just saved before the placements
+// refetch lands. Folders carry `for_trade`; placements in a folder not passed
+// (a wishlist, a group) are left out.
+export function buildTradePlacementRows({ cards, folders, folderCards, deckAllocations, tradeAll = false, overrides = null }) {
+  const cardById = new Map((cards || []).map(c => [c.id, c]))
+  const folderById = new Map((folders || []).map(f => [f.id, f]))
+  const rows = []
+  const add = (folderId, p) => {
+    const card = cardById.get(p?.card_id)
+    const folder = folderById.get(folderId)
+    const qty = Math.max(0, Number(p?.qty) || 0)
+    if (!card || !folder || !qty) return
+    const key = `${folderId}:${p.card_id}`
+    const tradeQty = overrides?.has(key) ? overrides.get(key) : (p.trade_qty ?? null)
+    const folderForTrade = !!folder.for_trade
+    rows.push({
+      key, folderId, cardId: p.card_id, qty, tradeQty, folderForTrade,
+      folderName: folder.name || '', folderType: folder.type,
+      name: card.name || '', set_code: card.set_code, collector_number: card.collector_number,
+      foil: !!card.foil, image_uri: card.image_uri,
+      offered: placementTradeQty({ qty, tradeQty, folderForTrade, tradeAll }),
+    })
+  }
+  for (const p of folderCards || []) add(p.folder_id, p)
+  for (const p of deckAllocations || []) add(p.deck_id, p)
+  rows.sort((a, b) => a.name.localeCompare(b.name) || a.folderName.localeCompare(b.folderName))
+  return rows
+}
+
+// The trade_qty to store so a placement offers `count` of its copies.
+export function tradeQtyForCount(row, count, tradeAll = false) {
+  const n = Math.max(0, Math.min(row.qty, Math.floor(Number(count) || 0)))
+  return tradeOverrideFor({
+    forTrade: n > 0, selectedQty: n, placementQty: row.qty,
+    scopeActive: tradeAll || !!row.folderForTrade,
+  })
+}

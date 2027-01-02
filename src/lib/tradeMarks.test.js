@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   stopOfferingRows,
   buildTradeMarkRows, canMarkFolderForTrade, isFolderForTrade, placementTradeQty, tileTradeQty,
-  tradeOverrideFor,
+  tradeOverrideFor, buildTradePlacementRows, tradeQtyForCount,
 } from './tradeMarks'
 
 describe('placementTradeQty', () => {
@@ -90,5 +90,52 @@ describe('stopOfferingRows', () => {
   it('excludes everywhere while the whole collection is offered', () => {
     const rows = stopOfferingRows([{ folderId: 'plain', cardId: 'c1', folderForTrade: false }], true)
     expect(rows[0].qty).toBe(0)
+  })
+})
+
+describe('buildTradePlacementRows', () => {
+  const cards = [
+    { id: 'c1', name: 'Sol Ring', set_code: 'cmm', collector_number: '1' },
+    { id: 'c2', name: 'Arcane Signet', set_code: 'cmm', collector_number: '2', foil: true },
+  ]
+  const folders = [
+    { id: 'b1', name: 'Binder', type: 'binder', for_trade: false },
+    { id: 'd1', name: 'Deck', type: 'deck', for_trade: true },
+  ]
+  const folderCards = [
+    { folder_id: 'b1', card_id: 'c1', qty: 3, trade_qty: 2 },
+    { folder_id: 'b1', card_id: 'c2', qty: 1, trade_qty: null },
+    { folder_id: 'list', card_id: 'c1', qty: 1, trade_qty: null },
+  ]
+  const deckAllocations = [{ deck_id: 'd1', card_id: 'c1', qty: 1, trade_qty: null }]
+
+  it('lists each binder and deck placement with its offered copies, by name', () => {
+    const rows = buildTradePlacementRows({ cards, folders, folderCards, deckAllocations })
+    expect(rows.map(r => [r.name, r.folderName, r.offered])).toEqual([
+      ['Arcane Signet', 'Binder', 0],
+      ['Sol Ring', 'Binder', 2],
+      ['Sol Ring', 'Deck', 1],
+    ])
+  })
+
+  it('offers everything under trade_all, and session overrides win', () => {
+    const overrides = new Map([['b1:c1', 0]])
+    const rows = buildTradePlacementRows({ cards, folders, folderCards, deckAllocations, tradeAll: true, overrides })
+    expect(rows.map(r => r.offered)).toEqual([1, 0, 1])
+  })
+})
+
+describe('tradeQtyForCount', () => {
+  const row = { qty: 3, folderForTrade: false }
+  it('stores a count outside a scope, and clears at zero', () => {
+    expect(tradeQtyForCount(row, 2)).toBe(2)
+    expect(tradeQtyForCount(row, 0)).toBeNull()
+  })
+  it('follows the scope inside one: all copies is null, zero is an exclusion', () => {
+    const inScope = { qty: 3, folderForTrade: true }
+    expect(tradeQtyForCount(inScope, 3)).toBeNull()
+    expect(tradeQtyForCount(inScope, 1)).toBe(1)
+    expect(tradeQtyForCount(inScope, 0)).toBe(0)
+    expect(tradeQtyForCount(row, 0, true)).toBe(0)
   })
 })
