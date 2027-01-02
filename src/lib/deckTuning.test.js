@@ -325,6 +325,15 @@ describe('planDeckTuning — stronger and move up', () => {
         .toEqual(['Dear GC', 'Cheap GC A', 'Cheap GC B', 'Cheap GC C'])
     })
 
+    it('the upgrade pass keeps a Game Changer the deck already had when the route counts on it', () => {
+      const rows = [...deck(), row('Old GC', 'Ramp', 5, GC)]
+      const pools = { Ramp: [cand('Arcane Signet', 'Ramp', 99), cand('GC A', 'Ramp', 90, GC), cand('GC B', 'Ramp', 85, GC), cand('GC C', 'Ramp', 80, GC)] }
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 3, target: 4, rows, pools })
+      expect(p.swaps.some(s => s.out.name === 'Old GC')).toBe(false)
+      const left = [...rows.filter(r => !p.swaps.some(s => s.id === r.id)), ...p.swaps.map(s => ({ name: s.in.name, facts: s.in.facts }))]
+      expect(bracketOf(tuneTotals(left))).toBe(4)
+    })
+
     it('an upgrade never swaps out the card that holds the deck in its bracket', () => {
       const rows = [row('Mana Vault', 'Ramp', 40, PFM), row('Weak Ramp', 'Ramp', 30)]
       const pools = { Ramp: [cand('Mind Stone', 'Ramp', 90), cand('Fellwar Stone', 'Ramp', 85)] }
