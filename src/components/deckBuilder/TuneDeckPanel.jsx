@@ -240,9 +240,9 @@ export default function TuneDeckPanel({
   const goalHint = {
     stronger: `Find upgrades that fit Bracket ${chosen}.`,
     softer: 'Trim fast mana, tutors and combo pieces for a slower game.',
-    up: after && after.bracket === measured
-      ? `These upgrades fit B${effectiveTarget}. The estimate stays at B${measured}.`
-      : 'Find upgrades within the higher bracket’s limits.',
+    up: after && after.bracket < effectiveTarget
+      ? `With these picks the estimate is B${after.bracket}, below B${effectiveTarget}.`
+      : `Add the Game Changers Bracket ${effectiveTarget} needs, then upgrades within its limits.`,
     down: 'Replace cards that exceed the lower bracket’s limits.',
   }
   const swapCount = plan?.swaps.length || 0

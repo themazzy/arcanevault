@@ -15,6 +15,7 @@ import {
   TUNE_GOALS,
   tuneTargetsFor,
   tuneTotals,
+  bracketFromTotals as bracketOf,
 } from './deckTuning'
 
 const NO = { gc: false, pfm: false, mld: false, extraTurn: false, multiTurn: false }
@@ -246,6 +247,116 @@ describe('planDeckTuning — stronger and move up', () => {
     expect(p.swaps[0].in.name).toBe('Rhystic Study')
   })
 
+  describe('Raise bracket reaches the target', () => {
+    const deck = () => Array.from({ length: 10 }, (_, i) => row(`Filler ${i}`, i % 2 ? 'Draw' : 'Ramp', 10 + i))
+    const gcPool = () => ({
+      Draw: [cand('Swords-grade Draw', 'Draw', 99), cand('Rhystic Study', 'Draw', 95, GC), cand('Necropotence', 'Draw', 70, GC)],
+      Ramp: [cand('Arcane Signet', 'Ramp', 98), cand('Smothering Tithe', 'Ramp', 90, GC), cand('Mana Vault', 'Ramp', 80, PFM),
+        cand('Chrome Mox', 'Ramp', 75, PFM), cand('Mox Diamond', 'Ramp', 72, PFM), cand('Mox Opal', 'Ramp', 71, PFM),
+        cand('Jeska Will', 'Ramp', 66, GC), cand('Extra GC A', 'Ramp', 60, GC), cand('Extra GC B', 'Ramp', 59, GC)],
+    })
+    const after = p => bracketOf(tuneTotals([...deck().filter(r => !p.swaps.some(s => s.id === r.id)), ...p.swaps.map(s => ({ name: s.in.name, facts: s.in.facts }))]))
+
+    it('B2 → B3 adds the strongest Game Changer first, in place of the weakest same-role card', () => {
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 3, rows: deck(), pools: gcPool() })
+      expect(p.swaps[0]).toMatchObject({ out: { name: 'Filler 1' }, in: { name: 'Rhystic Study' }, reason: 'Reach Bracket 3' })
+      expect(p.swaps.filter(s => s.in.facts?.pfm)).toHaveLength(0)
+      expect(after(p)).toBe(3)
+    })
+
+    it('B2 → B4 takes the shorter route: one Permanent Fast Mana rather than four Game Changers', () => {
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 4, rows: deck(), pools: gcPool() })
+      expect(p.swaps.filter(s => s.reason === 'Reach Bracket 4').map(s => s.in.name)).toEqual(['Mana Vault'])
+      expect(after(p)).toBe(4)
+    })
+
+    it('B2 → B4 without fast mana uses four Game Changers, even past the batch size', () => {
+      const pools = gcPool()
+      pools.Ramp = pools.Ramp.filter(c => !c.facts.pfm)
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 4, rows: deck(), pools, limit: 3 })
+      expect(p.swaps.filter(s => s.in.facts?.gc)).toHaveLength(4)
+      expect(after(p)).toBe(4)
+    })
+
+    it('B2 → B5 reaches seven Game Changers or four fast mana, whichever is fewer swaps', () => {
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 5, rows: deck(), pools: gcPool() })
+      expect(p.swaps.filter(s => s.reason === 'Reach Bracket 5').map(s => s.in.name))
+        .toEqual(['Mana Vault', 'Chrome Mox', 'Mox Diamond', 'Mox Opal'])
+      expect(after(p)).toBe(5)
+    })
+
+    it('never adds land destruction or extra turns to climb', () => {
+      const pools = { Ramp: [cand('Armageddon', 'Ramp', 99, MLD)], Draw: [cand('Time Warp', 'Draw', 99, TURN)] }
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 5, rows: deck(), pools })
+      expect(p.swaps.some(s => s.reason === 'Reach Bracket 5')).toBe(false)
+      expect(p.message).toMatch(/Not enough Game Changers/)
+    })
+
+    it('says so when the spending limit holds the Game Changers back', () => {
+      const p = planDeckTuning({
+        goal: TUNE_GOALS.UP, current: 2, target: 3, rows: deck(),
+        pools: { Draw: [cand('Rhystic Study', 'Draw', 95, GC, { owned: false })] }, spendLimit: 5, priceOf: () => 30,
+      })
+      expect(p.swaps).toHaveLength(0)
+      expect(p.message).toMatch(/spending limit/)
+    })
+
+    it('keeps budget back for the rest of the route instead of spending it on one card', () => {
+      const pools = { Ramp: [cand('Dear GC', 'Ramp', 99, GC, { owned: false }),
+        ...['A', 'B', 'C', 'D'].map((x, i) => cand(`Cheap GC ${x}`, 'Ramp', 80 - i, GC, { owned: false }))] }
+      const p = planDeckTuning({
+        goal: TUNE_GOALS.UP, current: 2, target: 4, rows: deck(), pools, spendLimit: 10,
+        priceOf: c => (c.name === 'Dear GC' ? 10 : 2),
+      })
+      expect(p.swaps.filter(s => s.reason === 'Reach Bracket 4').map(s => s.in.name))
+        .toEqual(['Cheap GC A', 'Cheap GC B', 'Cheap GC C', 'Cheap GC D'])
+      expect(p.spent).toBe(8)
+      expect(after(p)).toBe(4)
+    })
+
+    it('still takes the strongest card when the budget covers the whole route', () => {
+      const pools = { Ramp: [cand('Dear GC', 'Ramp', 99, GC, { owned: false }),
+        ...['A', 'B', 'C', 'D'].map((x, i) => cand(`Cheap GC ${x}`, 'Ramp', 80 - i, GC, { owned: false }))] }
+      const p = planDeckTuning({
+        goal: TUNE_GOALS.UP, current: 2, target: 4, rows: deck(), pools, spendLimit: 16,
+        priceOf: c => (c.name === 'Dear GC' ? 10 : 2),
+      })
+      expect(p.swaps.filter(s => s.reason === 'Reach Bracket 4').map(s => s.in.name))
+        .toEqual(['Dear GC', 'Cheap GC A', 'Cheap GC B', 'Cheap GC C'])
+    })
+
+    it('the upgrade pass keeps a Game Changer the deck already had when the route counts on it', () => {
+      const rows = [...deck(), row('Old GC', 'Ramp', 5, GC)]
+      const pools = { Ramp: [cand('Arcane Signet', 'Ramp', 99), cand('GC A', 'Ramp', 90, GC), cand('GC B', 'Ramp', 85, GC), cand('GC C', 'Ramp', 80, GC)] }
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 3, target: 4, rows, pools })
+      expect(p.swaps.some(s => s.out.name === 'Old GC')).toBe(false)
+      const left = [...rows.filter(r => !p.swaps.some(s => s.id === r.id)), ...p.swaps.map(s => ({ name: s.in.name, facts: s.in.facts }))]
+      expect(bracketOf(tuneTotals(left))).toBe(4)
+    })
+
+    it('an upgrade never swaps out the card that holds the deck in its bracket', () => {
+      const rows = [row('Mana Vault', 'Ramp', 40, PFM), row('Weak Ramp', 'Ramp', 30)]
+      const pools = { Ramp: [cand('Mind Stone', 'Ramp', 90), cand('Fellwar Stone', 'Ramp', 85)] }
+      const p = planDeckTuning({ goal: TUNE_GOALS.STRONGER, current: 4, rows, pools })
+      expect(p.swaps.map(s => s.out.name)).toEqual(['Weak Ramp'])
+      const swapGc = planDeckTuning({ goal: TUNE_GOALS.STRONGER, current: 4, rows: [rows[0]], pools: { Ramp: [cand('Chrome Mox', 'Ramp', 90, PFM)] } })
+      expect(swapGc.swaps.map(s => `${s.out.name}>${s.in.name}`)).toEqual(['Mana Vault>Chrome Mox'])
+    })
+
+    it('a deck already at the target gets plain upgrades only', () => {
+      const rows = [...deck(), row('Demonic Tutor', 'Draw', 96, GC)]
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 3, rows, pools: gcPool() })
+      expect(p.swaps.some(s => s.reason === 'Reach Bracket 3')).toBe(false)
+    })
+
+    it('more suggestions do not add a second set once the target is reached', () => {
+      const args = { goal: TUNE_GOALS.UP, current: 2, target: 3, rows: deck(), pools: gcPool() }
+      const p = planDeckTuning(args)
+      const more = nextTuneSuggestions(args, { ...p, kept: new Set(), rejected: new Set() })
+      expect(more.some(s => s.reason === 'Reach Bracket 3')).toBe(false)
+    })
+  })
+
   it('a focus role only takes swaps into that role, rebalancing from an over-full role', () => {
     const rows = [row('Weak Draw', 'Draw', 20), row('Extra Ramp', 'Ramp', 25), row('Ramp 2', 'Ramp', 90)]
     const pools = { Draw: [cand('Great Draw', 'Draw', 80)], Removal: [cand('Swords', 'Removal', 95)] }
@@ -375,6 +486,17 @@ describe('reviewing a tune', () => {
   })
 })
 
+describe('planDeckTuning — move down replacements', () => {
+  it('prefers a plain card over a tutor or fast mana that ranks higher', () => {
+    const rows = [row('Mana Vault', 'Ramp', 60, PFM)]
+    const pools = { Ramp: [cand('Dark Ritual', 'Ramp', 95, NO, { fastMana: true }), cand('Fellwar Stone', 'Ramp', 80)] }
+    const p = planDeckTuning({ goal: TUNE_GOALS.DOWN, current: 4, target: 3, rows, pools })
+    expect(p.swaps.map(s => s.in.name)).toEqual(['Fellwar Stone'])
+    const only = planDeckTuning({ goal: TUNE_GOALS.DOWN, current: 4, target: 3, rows, pools: { Ramp: [pools.Ramp[0]] } })
+    expect(only.swaps.map(s => s.in.name)).toEqual(['Dark Ritual'])
+  })
+})
+
 describe('planDeckTuning — spending limit', () => {
   const prices = new Map([['Pricey Draw', 30], ['Cheap Draw', 4], ['Cheap Ramp', 5], ['Unpriced Ramp', null]])
   const priceOf = c => prices.get(c.name)
@@ -411,6 +533,14 @@ describe('planDeckTuning — spending limit', () => {
 })
 
 describe('planDeckTuning — softer', () => {
+  it('swaps an extra turn that is one of the last win conditions for a plain win condition', () => {
+    const W = 'Game Plan / Win Cons'
+    const rows = [row('Time Stretch', W, 70, MULTI), row('Finisher', W, 50), row('Sol Ring', 'Ramp', 95, NO, { fastMana: true })]
+    const pools = { [W]: [cand('Blood Artist', W, 60)], Ramp: [cand('Arcane Signet', 'Ramp', 85)] }
+    const p = planDeckTuning({ goal: TUNE_GOALS.SOFTER, current: 4, rows, pools })
+    expect(p.swaps.map(s => `${s.out.name}>${s.in.name}`)).toEqual(['Time Stretch>Blood Artist', 'Sol Ring>Arcane Signet'])
+  })
+
   it('replaces explosive cards with plain ones, combo pieces first, one per pair', () => {
     const rows = [
       row('Demonic Tutor', 'Synergy', 90, GC, { tutor: true }),

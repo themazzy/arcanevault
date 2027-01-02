@@ -435,7 +435,12 @@ export function planDeckTuning({
       // A move down never spends an allowance it just freed: swapping one
       // Game Changer for another leaves the deck at the cap it was asked to
       // leave behind (plan §6.5: Consultation → non-GC selection).
-      const pick = poolFor(row).find(c => candidateOk(c, { forRow: row, preCounted: true, noFacts: true }))
+      // A plain card first, so a move down doesn't bring in what Power down
+      // would take out next (Mana Vault → Dark Ritual 17 times in the
+      // 2027-01-02 simulation); any card without a bracket marker after that.
+      const pool = poolFor(row)
+      const pick = pool.find(c => isPlainCandidate(c) && candidateOk(c, { forRow: row, preCounted: true, noFacts: true }))
+        || pool.find(c => candidateOk(c, { forRow: row, preCounted: true, noFacts: true }))
       if (pick) {
         take(row, pick, reason, { preCounted: true, inReason: sameRoleReason(row, pick) })
         continue
@@ -479,11 +484,15 @@ export function planDeckTuning({
         const pk = pairList.filter(p => p.keys.includes(keyOfName(row.name)))
         if (pk.every(p => brokenPairs.has(p.keys.join('|')))) continue
       }
-      if (row.role === ROLE_WINCON && winconsLeft <= 2) continue
       const pick = poolFor(row).find(c => candidateOk(c, { forRow: row, plainOnly: true }))
       if (!pick) { base.skipped.push({ name: row.name, reason: `No plain ${row.isLand ? 'land' : row.role} replacement in your pool` }); continue }
+      // A plain win condition in its place keeps the plan. Skipping every
+      // win-condition cut left Time Stretch in a deck it kept at B4 while
+      // Power down cut only Sol Ring (2027-01-02 simulation, 13 of 188 runs).
+      const losesWincon = row.role === ROLE_WINCON && pick.role !== ROLE_WINCON
+      if (losesWincon && winconsLeft <= 2) continue
       take(row, pick, soft.reason, { inReason: sameRoleReason(row, pick) })
-      if (row.role === ROLE_WINCON) winconsLeft--
+      if (losesWincon) winconsLeft--
       for (const p of pairList) if (p.keys.includes(keyOfName(row.name))) brokenPairs.add(p.keys.join('|'))
     }
     return finish(base, totals, 'No more swaps for tutors, fast mana, extra turns or combo pieces with these picks.')
@@ -497,6 +506,41 @@ export function planDeckTuning({
     && r.hasData !== false && r.strength != null
     && !pairKeys.has(keyOfName(r.name)) && !comboPieceNames?.has(keyOfName(r.name))
     && !(r.isLand && isBasicName(r.name)))
+  const cutIds = new Set()
+
+  // Raise bracket: first bring in the Game Changers the destination needs,
+  // so the estimate lands there. Upgrades by strength alone never got there:
+  // the biggest gains are staples, and a 2027-01-02 run over 19 precons
+  // needed 7–40 accepted swaps before the number moved (0 of 102 first
+  // batches did). The bracket cards are one indivisible set, like a move
+  // down's cuts; upgrades fill whatever the batch has left.
+  let anchorNote = null
+  if (goal === TUNE_GOALS.UP) {
+    const anchors = planBracketAnchors({
+      target, pairCount: pairList.length, totals, rows: cuttable, pools, spent: base.spent, spendLimit, costOf,
+      nameOk: c => {
+        const k = keyOfName(c.name)
+        return !!k && !deckKeys.has(k) && !used.has(k) && !rejected.has(k) && !(blockCompleters && comboCompleters.has(k))
+      },
+    })
+    if (anchors.overBudget) base.overBudget = true
+    for (const { row, cand } of anchors.picks) {
+      cutIds.add(row.id)
+      take(row, cand, `Reach Bracket ${target}`, { inReason: anchorReason(cand, target) })
+    }
+    if (anchors.short) {
+      anchorNote = base.overBudget
+        ? `Your spending limit holds back the Game Changers Bracket ${target} needs. These upgrades fit its limits.`
+        : `Not enough Game Changers in your pool to reach Bracket ${target}. These upgrades fit its limits.`
+    }
+  }
+  const upgradeLimit = Math.max(0, limit - base.swaps.length)
+  // An upgrade never lowers the estimate. Swapping the deck's own Mana Vault
+  // for a higher-ranked Mind Stone reads as an upgrade by rank, but it takes
+  // the deck out of the bracket it was raised to (2027-01-02 simulation: a
+  // B5 deck fell back to B4 after the eighth batch of more suggestions).
+  const keepsBracket = (row, c) => !hasAnyFact(row.facts)
+    || bracketFromTotals(withFacts(withoutFacts(totals, row.facts), c.facts), pairList.length) >= bracketFromTotals(totals, pairList.length)
   // Rows in roles over their target can give a slot to the focus role.
   const roleCounts = new Map()
   for (const r of rows) if (!r.isCommander) roleCounts.set(r.isLand ? ROLE_LANDS : r.role, (roleCounts.get(r.isLand ? ROLE_LANDS : r.role) || 0) + (r.qty || 1))
@@ -504,12 +548,13 @@ export function planDeckTuning({
 
   const options = []
   for (const row of cuttable) {
+    if (cutIds.has(row.id)) continue
     const role = row.isLand ? ROLE_LANDS : row.role
     if (focusRole && role !== focusRole && !(surplus(role) > 0 && !row.isLand)) continue
     if (row.isLand) continue // lands are judged by fixing, not rank (see planFixing)
     const pool = focusRole ? (pools[focusRole] || []) : poolFor(row)
     // The best upgrade this row could get, to order the greedy pass below.
-    const best = pool.find(c => c.hasData !== false && c.strength != null && candidateOk(c, { forRow: row }))
+    const best = pool.find(c => c.hasData !== false && c.strength != null && keepsBracket(row, c) && candidateOk(c, { forRow: row }))
     const gain = best ? best.strength - row.strength : -Infinity
     if (gain >= MIN_STRENGTH_GAIN) options.push({ row, gain })
   }
@@ -517,12 +562,13 @@ export function planDeckTuning({
   // pass re-checks the candidate against the running totals, since an earlier
   // pick may have spent the allowance it needed.
   const rowsByGain = options.sort((a, b) => (b.gain - a.gain) || a.row.name.localeCompare(b.row.name)).map(o => o.row)
+  const anchorCount = base.swaps.length
   for (const row of rowsByGain) {
-    if (base.swaps.length >= limit) break
+    if (base.swaps.length - anchorCount >= upgradeLimit) break
     const role = row.role
     const pool = focusRole ? (pools[focusRole] || []) : poolFor(row)
     const pick = pool.find(c => c.hasData !== false && c.strength != null
-      && c.strength - row.strength >= MIN_STRENGTH_GAIN && candidateOk(c, { forRow: row }))
+      && c.strength - row.strength >= MIN_STRENGTH_GAIN && keepsBracket(row, c) && candidateOk(c, { forRow: row }))
     if (!pick) continue
     const rebalance = focusRole && role !== focusRole
     // A donor role gives slots only while it is still over its target: the
@@ -541,9 +587,95 @@ export function planDeckTuning({
         : `${pick.name} ranks higher than ${row.name} for this commander.`
     take(row, { ...pick, role: newRole }, reason, { inReason })
   }
-  return finish(base, totals, goal === TUNE_GOALS.UP
-    ? `No upgrades found for Bracket ${target} with these cards.`
+  const done = finish(base, totals, goal === TUNE_GOALS.UP
+    ? (anchorNote || `No upgrades found for Bracket ${target} with these cards.`)
     : 'No upgrades found. Try another role or change your card pool.')
+  return anchorNote && done.status === 'ready' ? { ...done, message: anchorNote } : done
+}
+
+// The bracket the estimator reads from these totals alone (analyzeBracket's
+// thresholds; combos count through `pairs`).
+export function bracketFromTotals(t, pairCount = 0) {
+  if (t.mld > 0 || t.gc >= 7 || t.pfm >= 4) return 5
+  if (t.gc >= 4 || t.pfm >= 1 || t.multiTurn > 0 || t.extraTurns >= 2 || pairCount > 0) return 4
+  if (t.gc >= 1) return 3
+  return 2
+}
+
+// Raise bracket climbs by Game Changers only. Land denial and extra turns
+// also raise the estimate, but they change how the deck plays rather than how
+// strong it is, so Tune never adds them to climb. Two routes reach 4 and 5:
+// enough Game Changers (4 / 7), or enough Permanent Fast Mana (1 / 4, each also
+// a Game Changer). The route with fewer swaps wins, the stronger set on a tie,
+// so a deck changes as little as the bracket allows.
+const ANCHOR_ROUTES = {
+  3: [{ key: 'gc', need: 1 }],
+  4: [{ key: 'gc', need: 4 }, { key: 'pfm', need: 1 }],
+  5: [{ key: 'gc', need: 7 }, { key: 'pfm', need: 4 }],
+}
+
+// Each pick replaces the weakest cuttable nonland card with no bracket marker,
+// same role first. Every pick is checked against the target's caps and the
+// spending limit as a running total, so the set is valid as a whole.
+function planBracketAnchors({ target, pairCount, totals, rows, pools, spent, spendLimit, costOf, nameOk }) {
+  const none = { picks: [], short: false, overBudget: false }
+  if (bracketFromTotals(totals, pairCount) >= target) return none
+  const free = rows.filter(r => !r.isLand && !hasAnyFact(r.facts))
+    .sort((a, b) => (a.strength - b.strength) || a.name.localeCompare(b.name))
+  const seen = new Set()
+  const candidates = Object.values(pools).flat()
+    .filter(c => c?.facts?.gc && !c.isLand && nameOk(c))
+    .sort((a, b) => ((b.strength ?? -1) - (a.strength ?? -1)) || a.name.localeCompare(b.name))
+    .filter(c => { const k = keyOfName(c.name); if (seen.has(k)) return false; seen.add(k); return true })
+  let overBudget = false
+  const routes = []
+  for (const route of ANCHOR_ROUTES[target] || []) {
+    let t = { ...totals }
+    let money = spent
+    const picks = []
+    const open = [...free]
+    const eligible = candidates.filter(c => route.key !== 'pfm' || c.facts.pfm)
+    const costs = new Map(eligible.map(c => [c, costOf(c)]))
+    for (let i = 0; i < eligible.length; i++) {
+      const c = eligible[i]
+      if (bracketFromTotals(t, pairCount) >= target) break
+      if (breachesBracketTarget(target, t, c.facts)) continue
+      const cost = costs.get(c)
+      if (!fitsSpendLimit(spendLimit, money, cost)) { overBudget = true; continue }
+      // Strongest first, but never so dear that the rest of the route can't be
+      // paid for: keep back what the cheapest remaining picks would cost.
+      if (spendLimit != null) {
+        const after = { ...t, gc: t.gc + 1, pfm: t.pfm + (c.facts.pfm ? 1 : 0) }
+        const still = bracketFromTotals(after, pairCount) >= target ? 0 : Math.max(0, route.need - after[route.key])
+        if (still > 0) {
+          const rest = eligible.slice(i + 1).map(x => costs.get(x))
+            .filter(v => v != null && Number.isFinite(v)).sort((a, b) => a - b)
+          if (rest.length < still || !fitsSpendLimit(spendLimit, money + cost, rest.slice(0, still).reduce((s, v) => s + v, 0))) {
+            overBudget = true
+            continue
+          }
+        }
+      }
+      const at = open.findIndex(r => r.role === c.role)
+      const idx = at >= 0 ? at : (open.length ? 0 : -1)
+      if (idx < 0) break
+      const [row] = open.splice(idx, 1)
+      picks.push({ row, cand: c })
+      money += cost || 0
+      t = { ...t, gc: t.gc + 1, pfm: t.pfm + (c.facts.pfm ? 1 : 0) }
+    }
+    if (bracketFromTotals(t, pairCount) >= target) routes.push(picks)
+  }
+  if (!routes.length) return { picks: [], short: true, overBudget }
+  const strength = picks => picks.reduce((s, p) => s + (p.cand.strength ?? 0), 0)
+  routes.sort((a, b) => (a.length - b.length) || (strength(b) - strength(a)))
+  return { picks: routes[0], short: false, overBudget: false }
+}
+
+function anchorReason(cand, target) {
+  return cand.facts?.pfm
+    ? `${cand.name} is Permanent Fast Mana, which Bracket ${target} allows.`
+    : `${cand.name} is a Game Changer, which Bracket ${target} allows.`
 }
 
 function finish(base, totals, emptyMessage) {
