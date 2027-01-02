@@ -325,6 +325,15 @@ describe('planDeckTuning — stronger and move up', () => {
         .toEqual(['Dear GC', 'Cheap GC A', 'Cheap GC B', 'Cheap GC C'])
     })
 
+    it('an upgrade never swaps out the card that holds the deck in its bracket', () => {
+      const rows = [row('Mana Vault', 'Ramp', 40, PFM), row('Weak Ramp', 'Ramp', 30)]
+      const pools = { Ramp: [cand('Mind Stone', 'Ramp', 90), cand('Fellwar Stone', 'Ramp', 85)] }
+      const p = planDeckTuning({ goal: TUNE_GOALS.STRONGER, current: 4, rows, pools })
+      expect(p.swaps.map(s => s.out.name)).toEqual(['Weak Ramp'])
+      const swapGc = planDeckTuning({ goal: TUNE_GOALS.STRONGER, current: 4, rows: [rows[0]], pools: { Ramp: [cand('Chrome Mox', 'Ramp', 90, PFM)] } })
+      expect(swapGc.swaps.map(s => `${s.out.name}>${s.in.name}`)).toEqual(['Mana Vault>Chrome Mox'])
+    })
+
     it('a deck already at the target gets plain upgrades only', () => {
       const rows = [...deck(), row('Demonic Tutor', 'Draw', 96, GC)]
       const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 3, rows, pools: gcPool() })
@@ -468,6 +477,17 @@ describe('reviewing a tune', () => {
   })
 })
 
+describe('planDeckTuning — move down replacements', () => {
+  it('prefers a plain card over a tutor or fast mana that ranks higher', () => {
+    const rows = [row('Mana Vault', 'Ramp', 60, PFM)]
+    const pools = { Ramp: [cand('Dark Ritual', 'Ramp', 95, NO, { fastMana: true }), cand('Fellwar Stone', 'Ramp', 80)] }
+    const p = planDeckTuning({ goal: TUNE_GOALS.DOWN, current: 4, target: 3, rows, pools })
+    expect(p.swaps.map(s => s.in.name)).toEqual(['Fellwar Stone'])
+    const only = planDeckTuning({ goal: TUNE_GOALS.DOWN, current: 4, target: 3, rows, pools: { Ramp: [pools.Ramp[0]] } })
+    expect(only.swaps.map(s => s.in.name)).toEqual(['Dark Ritual'])
+  })
+})
+
 describe('planDeckTuning — spending limit', () => {
   const prices = new Map([['Pricey Draw', 30], ['Cheap Draw', 4], ['Cheap Ramp', 5], ['Unpriced Ramp', null]])
   const priceOf = c => prices.get(c.name)
@@ -504,6 +524,14 @@ describe('planDeckTuning — spending limit', () => {
 })
 
 describe('planDeckTuning — softer', () => {
+  it('swaps an extra turn that is one of the last win conditions for a plain win condition', () => {
+    const W = 'Game Plan / Win Cons'
+    const rows = [row('Time Stretch', W, 70, MULTI), row('Finisher', W, 50), row('Sol Ring', 'Ramp', 95, NO, { fastMana: true })]
+    const pools = { [W]: [cand('Blood Artist', W, 60)], Ramp: [cand('Arcane Signet', 'Ramp', 85)] }
+    const p = planDeckTuning({ goal: TUNE_GOALS.SOFTER, current: 4, rows, pools })
+    expect(p.swaps.map(s => `${s.out.name}>${s.in.name}`)).toEqual(['Time Stretch>Blood Artist', 'Sol Ring>Arcane Signet'])
+  })
+
   it('replaces explosive cards with plain ones, combo pieces first, one per pair', () => {
     const rows = [
       row('Demonic Tutor', 'Synergy', 90, GC, { tutor: true }),

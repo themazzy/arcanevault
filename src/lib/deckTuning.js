@@ -435,7 +435,12 @@ export function planDeckTuning({
       // A move down never spends an allowance it just freed: swapping one
       // Game Changer for another leaves the deck at the cap it was asked to
       // leave behind (plan §6.5: Consultation → non-GC selection).
-      const pick = poolFor(row).find(c => candidateOk(c, { forRow: row, preCounted: true, noFacts: true }))
+      // A plain card first, so a move down doesn't bring in what Power down
+      // would take out next (Mana Vault → Dark Ritual 17 times in the
+      // 2027-01-02 simulation); any card without a bracket marker after that.
+      const pool = poolFor(row)
+      const pick = pool.find(c => isPlainCandidate(c) && candidateOk(c, { forRow: row, preCounted: true, noFacts: true }))
+        || pool.find(c => candidateOk(c, { forRow: row, preCounted: true, noFacts: true }))
       if (pick) {
         take(row, pick, reason, { preCounted: true, inReason: sameRoleReason(row, pick) })
         continue
@@ -479,11 +484,15 @@ export function planDeckTuning({
         const pk = pairList.filter(p => p.keys.includes(keyOfName(row.name)))
         if (pk.every(p => brokenPairs.has(p.keys.join('|')))) continue
       }
-      if (row.role === ROLE_WINCON && winconsLeft <= 2) continue
       const pick = poolFor(row).find(c => candidateOk(c, { forRow: row, plainOnly: true }))
       if (!pick) { base.skipped.push({ name: row.name, reason: `No plain ${row.isLand ? 'land' : row.role} replacement in your pool` }); continue }
+      // A plain win condition in its place keeps the plan. Skipping every
+      // win-condition cut left Time Stretch in a deck it kept at B4 while
+      // Power down cut only Sol Ring (2027-01-02 simulation, 13 of 188 runs).
+      const losesWincon = row.role === ROLE_WINCON && pick.role !== ROLE_WINCON
+      if (losesWincon && winconsLeft <= 2) continue
       take(row, pick, soft.reason, { inReason: sameRoleReason(row, pick) })
-      if (row.role === ROLE_WINCON) winconsLeft--
+      if (losesWincon) winconsLeft--
       for (const p of pairList) if (p.keys.includes(keyOfName(row.name))) brokenPairs.add(p.keys.join('|'))
     }
     return finish(base, totals, 'No more swaps for tutors, fast mana, extra turns or combo pieces with these picks.')
@@ -526,6 +535,12 @@ export function planDeckTuning({
     }
   }
   const upgradeLimit = Math.max(0, limit - base.swaps.length)
+  // An upgrade never lowers the estimate. Swapping the deck's own Mana Vault
+  // for a higher-ranked Mind Stone reads as an upgrade by rank, but it takes
+  // the deck out of the bracket it was raised to (2027-01-02 simulation: a
+  // B5 deck fell back to B4 after the eighth batch of more suggestions).
+  const keepsBracket = (row, c) => !hasAnyFact(row.facts)
+    || bracketFromTotals(withFacts(withoutFacts(totals, row.facts), c.facts), pairList.length) >= bracketFromTotals(totals, pairList.length)
   // Rows in roles over their target can give a slot to the focus role.
   const roleCounts = new Map()
   for (const r of rows) if (!r.isCommander) roleCounts.set(r.isLand ? ROLE_LANDS : r.role, (roleCounts.get(r.isLand ? ROLE_LANDS : r.role) || 0) + (r.qty || 1))
@@ -539,7 +554,7 @@ export function planDeckTuning({
     if (row.isLand) continue // lands are judged by fixing, not rank (see planFixing)
     const pool = focusRole ? (pools[focusRole] || []) : poolFor(row)
     // The best upgrade this row could get, to order the greedy pass below.
-    const best = pool.find(c => c.hasData !== false && c.strength != null && candidateOk(c, { forRow: row }))
+    const best = pool.find(c => c.hasData !== false && c.strength != null && keepsBracket(row, c) && candidateOk(c, { forRow: row }))
     const gain = best ? best.strength - row.strength : -Infinity
     if (gain >= MIN_STRENGTH_GAIN) options.push({ row, gain })
   }
@@ -553,7 +568,7 @@ export function planDeckTuning({
     const role = row.role
     const pool = focusRole ? (pools[focusRole] || []) : poolFor(row)
     const pick = pool.find(c => c.hasData !== false && c.strength != null
-      && c.strength - row.strength >= MIN_STRENGTH_GAIN && candidateOk(c, { forRow: row }))
+      && c.strength - row.strength >= MIN_STRENGTH_GAIN && keepsBracket(row, c) && candidateOk(c, { forRow: row }))
     if (!pick) continue
     const rebalance = focusRole && role !== focusRole
     // A donor role gives slots only while it is still over its target: the
