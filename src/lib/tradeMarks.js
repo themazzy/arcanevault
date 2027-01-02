@@ -87,6 +87,22 @@ export async function setFolderForTrade(folderId, forTrade) {
   if (!folderId) return
   const { error } = await sb.rpc('set_trade_scope', { p_folder_id: folderId, p_on: !!forTrade })
   if (error) throw error
+  if (forTrade) await clearFolderExclusions(folderId)
+}
+
+// A fresh tick offers everything in the folder (Jan, 2027-01-02): cards stopped
+// one by one earlier stay excluded otherwise, so re-ticking a binder whose
+// cards were all stopped offered nothing. set_trade_scope keeps exclusions, so
+// this clears them afterwards; Stop still excludes while the folder stays on.
+export async function clearFolderExclusions(folderId) {
+  const [fc, da] = await Promise.all([
+    sb.from('folder_cards').select('card_id').eq('folder_id', folderId).eq('trade_qty', 0),
+    sb.from('deck_allocations').select('card_id').eq('deck_id', folderId).eq('trade_qty', 0),
+  ])
+  if (fc.error) throw fc.error
+  if (da.error) throw da.error
+  const rows = [...(fc.data || []), ...(da.data || [])].map(r => ({ folderId, cardId: r.card_id, qty: null }))
+  return setTradeMarks(rows)
 }
 
 export async function setTradeAll(forTrade) {

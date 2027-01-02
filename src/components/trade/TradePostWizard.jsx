@@ -189,7 +189,14 @@ export default function TradePostWizard({ onClose, onSaved }) {
     setTradeFolders(prev => prev.map(f => (f.id === folder.id ? { ...f, for_trade: next } : f)))
     try {
       await setFolderForTrade(folder.id, next)
-      if (next) clearCountsWhere(r => r.folderId === folder.id)
+      // A fresh tick offers everything in it, exclusions included.
+      if (next) {
+        setOverrides(prev => {
+          const m = new Map(prev)
+          for (const r of placementRows) if (r.folderId === folder.id && r.tradeQty != null) m.set(r.key, null)
+          return m
+        })
+      }
       onSaved?.()
       queryClient.invalidateQueries({ queryKey: ['folderPlacements', user.id] })
       refreshHaves()
@@ -444,7 +451,7 @@ export default function TradePostWizard({ onClose, onSaved }) {
 
               {(() => {
                 const views = [
-                  { id: 'offer', label: `On offer · ${haves.length}` },
+                  { id: 'offer', label: `On offer · ${offeredCopies}` },
                   ...(tradeAll ? [] : [{ id: 'folders', label: markedFolderCount ? `Binders & decks · ${markedFolderCount}` : 'Binders & decks' }]),
                   { id: 'cards', label: 'All cards' },
                 ]
@@ -605,7 +612,7 @@ export default function TradePostWizard({ onClose, onSaved }) {
                             value={haveQuery}
                             onChange={e => setHaveQuery(e.target.value)}
                             onClear={() => setHaveQuery('')}
-                            placeholder={`Filter ${haves.length} card${haves.length === 1 ? '' : 's'}…`}
+                            placeholder={`Filter ${offeredCopies} card${offeredCopies === 1 ? '' : 's'}…`}
                           />
                         )}
                       {!haves.length ? (
