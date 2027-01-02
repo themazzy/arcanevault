@@ -12,6 +12,7 @@ const STATUS_OPTIONS = ['pending', 'in_review', 'completed', 'rejected']
 const ADMIN_TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'traffic', label: 'Traffic' },
+  { id: 'android', label: 'Android App' },
   { id: 'feedback', label: 'Feedback' },
   { id: 'users', label: 'Users' },
   { id: 'deletions', label: 'Deletions' },
@@ -868,6 +869,142 @@ function CohortTable({ rows }) {
   )
 }
 
+function personLabel(row) {
+  if (row.nickname && row.email) return `${row.nickname} · ${row.email}`
+  return row.nickname || row.email || row.user_id
+}
+
+// Downloads from /android and opens of the Android app itself
+// (src/lib/androidAppStats.js). Downloads are counted for everyone, with the
+// account when signed in; app use is per account with its build.
+function AndroidAppSection() {
+  const [rangeDays, setRangeDays] = useState(30)
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async (days) => {
+    setLoading(true)
+    setError('')
+    try {
+      const { fetchAndroidAppSummary } = await import('../lib/androidAppStats')
+      setData(await fetchAndroidAppSummary(days))
+    } catch (err) {
+      setData(null)
+      setError(err?.message || 'Could not load Android app stats.')
+    }
+    setLoading(false)
+  }, [])
+
+  useEffect(() => { load(rangeDays) }, [load, rangeDays])
+
+  const totals = data?.totals || {}
+  const builds = (data?.builds || []).map(b => ({ label: `Build ${b.build}`, users: b.users }))
+
+  return (
+    <div className={styles.sectionBlock}>
+      <div className={styles.sectionTitleRow}>
+        <div>
+          <div className={styles.sectionTitle}>Android App</div>
+          <div className={styles.panelSub}>Downloads from deckloom.app/android and who uses the app</div>
+        </div>
+        <div className={styles.trafficControls}>
+          <UISelect value={String(rangeDays)} onChange={e => setRangeDays(Number(e.target.value))} title="Date range">
+            {TRAFFIC_RANGES.map(d => <option key={d} value={String(d)}>Last {d} days</option>)}
+          </UISelect>
+          <Button variant="secondary" onClick={() => load(rangeDays)} disabled={loading}>
+            {loading ? 'Loading…' : 'Refresh'}
+          </Button>
+        </div>
+      </div>
+
+      {error ? <div className={styles.errorBox}>{error}</div> : null}
+
+      {loading && !data ? (
+        <div className={styles.emptyState}>Loading Android app stats...</div>
+      ) : !data ? null : (
+        <>
+          <div className={styles.summaryGrid}>
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryLabel}>Downloads</div>
+              <div className={styles.summaryValue}>{formatCount(totals.downloads)}</div>
+              <div className={styles.summaryMeta}>{formatCount(totals.downloads_range)} in the last {rangeDays} days</div>
+            </div>
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryLabel}>Downloaded, Signed In</div>
+              <div className={styles.summaryValue}>{formatCount(totals.download_accounts)}</div>
+              <div className={styles.summaryMeta}>Accounts that tapped Download</div>
+            </div>
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryLabel}>App Users</div>
+              <div className={styles.summaryValue}>{formatCount(totals.app_users)}</div>
+              <div className={styles.summaryMeta}>Accounts seen in the app</div>
+            </div>
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryLabel}>Active 7d</div>
+              <div className={styles.summaryValue}>{formatCount(totals.active_7d)}</div>
+              <div className={styles.summaryMeta}>{formatCount(totals.active_30d)} in 30 days</div>
+            </div>
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryLabel}>On Newest Build</div>
+              <div className={styles.summaryValue}>{formatCount(totals.on_latest)}</div>
+              <div className={styles.summaryMeta}>{data.latest_build ? `Build ${data.latest_build}, the newest seen` : 'No app opens yet'}</div>
+            </div>
+          </div>
+
+          <div className={styles.trafficPanels}>
+            <TrafficPanel title="Downloads" sub="Taps on Download, signed in or not" section={{ available: true }}>
+              <TrafficChart data={data.daily} dataKey="downloads" label="Downloads" gradientId="androidDownloadsFill" />
+            </TrafficPanel>
+            <TrafficPanel title="Builds in use" sub="Accounts by the build they last opened" section={{ available: true }}>
+              <TrafficRanks rows={builds} valueKey="users" emptyLabel="No app opens recorded yet." />
+            </TrafficPanel>
+          </div>
+
+          <div className={styles.trafficPanels}>
+            <TrafficPanel title="Who uses the app" sub="Newest activity first" section={{ available: true }}>
+              {(data.app_users || []).length ? (
+                <div className={styles.androidTableWrap}><table className={`${styles.cohortTable} ${styles.androidTable}`}>
+                  <thead><tr><th>Account</th><th>Build</th><th>First seen</th><th>Last seen</th><th>Days</th></tr></thead>
+                  <tbody>
+                    {data.app_users.map(row => (
+                      <tr key={row.user_id}>
+                        <td>{personLabel(row)}</td>
+                        <td>{row.build}</td>
+                        <td>{formatDate(row.first_seen_at)}</td>
+                        <td>{formatDate(row.last_seen_at)}</td>
+                        <td>{row.days_seen}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table></div>
+              ) : <div className={styles.emptyInline}>No app opens recorded yet.</div>}
+            </TrafficPanel>
+            <TrafficPanel title="Who downloaded" sub="Signed-in accounts only; signed-out downloads are in the totals" section={{ available: true }}>
+              {(data.downloaders || []).length ? (
+                <div className={styles.androidTableWrap}><table className={`${styles.cohortTable} ${styles.androidTable}`}>
+                  <thead><tr><th>Account</th><th>From</th><th>First</th><th>Last</th><th>Taps</th></tr></thead>
+                  <tbody>
+                    {data.downloaders.map(row => (
+                      <tr key={row.user_id}>
+                        <td>{personLabel(row)}</td>
+                        <td>{row.last_source}</td>
+                        <td>{formatDate(row.first_at)}</td>
+                        <td>{formatDate(row.last_at)}</td>
+                        <td>{row.taps}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table></div>
+              ) : <div className={styles.emptyInline}>No signed-in downloads yet.</div>}
+            </TrafficPanel>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function TrafficPanel({ title, sub, section, children }) {
   return (
     <div className={styles.trafficPanel}>
@@ -1684,6 +1821,8 @@ export default function AdminPage() {
       ) : null}
 
       {activeTab === 'traffic' ? <TrafficSection /> : null}
+
+      {activeTab === 'android' ? <AndroidAppSection /> : null}
 
       {activeTab === 'content' ? <ChangelogEditorSection /> : null}
 

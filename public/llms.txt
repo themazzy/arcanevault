@@ -17,6 +17,7 @@ The app is a single-page web app and an Android app; most of it requires an acco
 
 - [Home](https://deckloom.app/): what DeckLoom does and how to sign up
 - [Upcoming sets](https://deckloom.app/sets): release calendar for upcoming Magic sets, with a spoiler page per set at https://deckloom.app/sets/<set-code>
+- [Android app](https://deckloom.app/android): the beta Android app, what it adds and its download
 - [Legal overview](https://deckloom.app/legal)
 - [Terms of Service](https://deckloom.app/terms)
 - [Privacy Policy](https://deckloom.app/privacy)

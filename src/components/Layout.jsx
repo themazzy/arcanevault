@@ -36,6 +36,9 @@ const TABS = [
 
 // Phones only, so desktops never download it (and the entry chunk stays in budget).
 const InstallAppPrompt = lazy(() => import('./InstallAppPrompt'))
+// Android app only: the "new version is ready" card and the app-open report.
+const AppUpdateNotice = lazy(() => import('./AppUpdateNotice'))
+const IS_ANDROID_APP = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
 const PHONE_PLATFORM = typeof navigator !== 'undefined'
   ? detectPhonePlatform(navigator.userAgent, { maxTouchPoints: navigator.maxTouchPoints || 0 })
   : null
@@ -78,6 +81,13 @@ export default function Layout({ children }) {
   const openFeedback = (type = 'bug') => { setFeedbackType(type); setShowFeedback(true) }
   const [scrolled, setScrolled] = useState(false)
   const [installPromptShowing, setInstallPromptShowing] = useState(false)
+  const [appUpdateAvailable, setAppUpdateAvailable] = useState(false)
+  const [updateNoticeShowing, setUpdateNoticeShowing] = useState(false)
+  // Every Android entry opens /android first (what the beta is, then the
+  // download). Inside the Android app it only appears when an update is out.
+  const androidEntry = !isNative
+    ? 'Android App (Beta)'
+    : (IS_ANDROID_APP && appUpdateAvailable ? 'Update the App' : null)
 
   const backPressedRef = useRef(false)
   const backTimerRef = useRef(null)
@@ -420,6 +430,17 @@ export default function Layout({ children }) {
                     <StacksViewIcon size={14} />
                     Sets
                   </NavLink>
+                  {androidEntry && (
+                    <NavLink
+                      to="/android"
+                      role="menuitem"
+                      className={styles.navSubmenuItem}
+                      onClick={releaseMenuFocus}
+                    >
+                      <ImportIcon size={14} />
+                      {androidEntry}
+                    </NavLink>
+                  )}
                   <NavLink
                     to="/rules"
                     role="menuitem"
@@ -553,12 +574,17 @@ export default function Layout({ children }) {
             </NavLink>
             <div className={styles.mobileNavFooter}>
               {/* The standalone app, offered wherever the site runs in an Android
-                  phone's browser or installed web app, never inside the app. */}
-              {!isNative && PHONE_PLATFORM === 'android' && ANDROID_APK_URL && (
-                <a className={styles.mobileNavLink} href={ANDROID_APK_URL} rel="noopener noreferrer" onClick={closeMobile}>
+                  phone's browser or installed web app; inside the app only when
+                  a newer build is out. */}
+              {androidEntry && (PHONE_PLATFORM === 'android' || isNative) && ANDROID_APK_URL && (
+                <NavLink
+                  to="/android"
+                  className={styles.mobileNavLink}
+                  onClick={closeMobile}
+                >
                   <ImportIcon size={17} />
-                  Android App (Beta)
-                </a>
+                  {androidEntry}
+                </NavLink>
               )}
               <NavLink
                 to={profilePath}
@@ -641,7 +667,12 @@ export default function Layout({ children }) {
           <InstallAppPrompt onVisibleChange={setInstallPromptShowing} />
         </Suspense>
       )}
-      {user && !showFeedback && !isNativeScannerRoute && !installPromptShowing && (
+      {IS_ANDROID_APP && (
+        <Suspense fallback={null}>
+          <AppUpdateNotice userId={user?.id} hidden={isNativeScannerRoute} onStatus={setAppUpdateAvailable} onVisibleChange={setUpdateNoticeShowing} />
+        </Suspense>
+      )}
+      {user && !showFeedback && !isNativeScannerRoute && !installPromptShowing && !updateNoticeShowing && (
         <FeedbackNudge onOpenFeedback={() => openFeedback('feature')} />
       )}
       {showFeedback && !isNativeScannerRoute && (

@@ -53,7 +53,7 @@ export default function PrivacyPage() {
             <Link to="/delete-account" className={styles.inlineLink}>Delete Account</Link> page submits a
             deletion request directly, and the in-app feedback form reaches the same operator.
           </p>
-          <p><em>Last updated: 2026-10-11.</em></p>
+          <p><em>Last updated: 2027-01-02.</em></p>
         </section>
 
         <section className={styles.section}>
@@ -112,6 +112,11 @@ export default function PrivacyPage() {
                   <td>Shared deck view counts</td>
                   <td>A running total per public deck, plus a per-day total. No record of who viewed it</td>
                   <td>To show deck owners how often their shared deck link has been opened.</td>
+                </tr>
+                <tr>
+                  <td>Android app use</td>
+                  <td>For a signed-in account: that you tapped Download on the Android app page (first and last time, and from which kind of device), and, if you use the Android app, its build number, the first and last time you opened it and on how many days. Signed-out downloads are only counted per day</td>
+                  <td>To know how many people download and use the beta Android app and which versions are still in use, so we know when it is safe to change or retire one. See &quot;Traffic measurement&quot; below.</td>
                 </tr>
                 <tr>
                   <td>Payment data (premium only)</td>
@@ -225,8 +230,16 @@ export default function PrivacyPage() {
             back to a person — including by us. Private decks are never counted.
           </p>
           <p>
-            Both rely on legitimate interests. If you object to either, contact us using the channels in
-            this policy.
+            For the beta Android app, DeckLoom counts taps on Download on the Android app page per day.
+            If you are signed in, that tap is also recorded against your account (first and last time,
+            and whether it came from a phone or a computer). When you use the Android app while signed
+            in, it reports its build number once a day, so we keep the build you last opened, the first
+            and last time you opened it, and on how many days. Nothing else about the phone is sent. These
+            records are deleted with your account.
+          </p>
+          <p>
+            All of these rely on legitimate interests. If you object to any of them, contact us using the
+            channels in this policy.
           </p>
         </section>
 
