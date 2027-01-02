@@ -15,6 +15,7 @@ import {
   TUNE_GOALS,
   tuneTargetsFor,
   tuneTotals,
+  bracketFromTotals as bracketOf,
 } from './deckTuning'
 
 const NO = { gc: false, pfm: false, mld: false, extraTurn: false, multiTurn: false }
@@ -244,6 +245,74 @@ describe('planDeckTuning — stronger and move up', () => {
     const pools = { Draw: [cand('Rhystic Study', 'Draw', 95, GC), cand('Phyrexian Arena', 'Draw', 60)] }
     const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 3, rows: [row('Weak Draw', 'Draw', 20)], pools })
     expect(p.swaps[0].in.name).toBe('Rhystic Study')
+  })
+
+  describe('Raise bracket reaches the target', () => {
+    const deck = () => Array.from({ length: 10 }, (_, i) => row(`Filler ${i}`, i % 2 ? 'Draw' : 'Ramp', 10 + i))
+    const gcPool = () => ({
+      Draw: [cand('Swords-grade Draw', 'Draw', 99), cand('Rhystic Study', 'Draw', 95, GC), cand('Necropotence', 'Draw', 70, GC)],
+      Ramp: [cand('Arcane Signet', 'Ramp', 98), cand('Smothering Tithe', 'Ramp', 90, GC), cand('Mana Vault', 'Ramp', 80, PFM),
+        cand('Chrome Mox', 'Ramp', 75, PFM), cand('Mox Diamond', 'Ramp', 72, PFM), cand('Mox Opal', 'Ramp', 71, PFM),
+        cand('Jeska Will', 'Ramp', 66, GC), cand('Extra GC A', 'Ramp', 60, GC), cand('Extra GC B', 'Ramp', 59, GC)],
+    })
+    const after = p => bracketOf(tuneTotals([...deck().filter(r => !p.swaps.some(s => s.id === r.id)), ...p.swaps.map(s => ({ name: s.in.name, facts: s.in.facts }))]))
+
+    it('B2 → B3 adds the strongest Game Changer first, in place of the weakest same-role card', () => {
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 3, rows: deck(), pools: gcPool() })
+      expect(p.swaps[0]).toMatchObject({ out: { name: 'Filler 1' }, in: { name: 'Rhystic Study' }, reason: 'Reach Bracket 3' })
+      expect(p.swaps.filter(s => s.in.facts?.pfm)).toHaveLength(0)
+      expect(after(p)).toBe(3)
+    })
+
+    it('B2 → B4 takes the shorter route: one Permanent Fast Mana rather than four Game Changers', () => {
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 4, rows: deck(), pools: gcPool() })
+      expect(p.swaps.filter(s => s.reason === 'Reach Bracket 4').map(s => s.in.name)).toEqual(['Mana Vault'])
+      expect(after(p)).toBe(4)
+    })
+
+    it('B2 → B4 without fast mana uses four Game Changers, even past the batch size', () => {
+      const pools = gcPool()
+      pools.Ramp = pools.Ramp.filter(c => !c.facts.pfm)
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 4, rows: deck(), pools, limit: 3 })
+      expect(p.swaps.filter(s => s.in.facts?.gc)).toHaveLength(4)
+      expect(after(p)).toBe(4)
+    })
+
+    it('B2 → B5 reaches seven Game Changers or four fast mana, whichever is fewer swaps', () => {
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 5, rows: deck(), pools: gcPool() })
+      expect(p.swaps.filter(s => s.reason === 'Reach Bracket 5').map(s => s.in.name))
+        .toEqual(['Mana Vault', 'Chrome Mox', 'Mox Diamond', 'Mox Opal'])
+      expect(after(p)).toBe(5)
+    })
+
+    it('never adds land destruction or extra turns to climb', () => {
+      const pools = { Ramp: [cand('Armageddon', 'Ramp', 99, MLD)], Draw: [cand('Time Warp', 'Draw', 99, TURN)] }
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 5, rows: deck(), pools })
+      expect(p.swaps.some(s => s.reason === 'Reach Bracket 5')).toBe(false)
+      expect(p.message).toMatch(/Not enough Game Changers/)
+    })
+
+    it('says so when the spending limit holds the Game Changers back', () => {
+      const p = planDeckTuning({
+        goal: TUNE_GOALS.UP, current: 2, target: 3, rows: deck(),
+        pools: { Draw: [cand('Rhystic Study', 'Draw', 95, GC, { owned: false })] }, spendLimit: 5, priceOf: () => 30,
+      })
+      expect(p.swaps).toHaveLength(0)
+      expect(p.message).toMatch(/spending limit/)
+    })
+
+    it('a deck already at the target gets plain upgrades only', () => {
+      const rows = [...deck(), row('Demonic Tutor', 'Draw', 96, GC)]
+      const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 3, rows, pools: gcPool() })
+      expect(p.swaps.some(s => s.reason === 'Reach Bracket 3')).toBe(false)
+    })
+
+    it('more suggestions do not add a second set once the target is reached', () => {
+      const args = { goal: TUNE_GOALS.UP, current: 2, target: 3, rows: deck(), pools: gcPool() }
+      const p = planDeckTuning(args)
+      const more = nextTuneSuggestions(args, { ...p, kept: new Set(), rejected: new Set() })
+      expect(more.some(s => s.reason === 'Reach Bracket 3')).toBe(false)
+    })
   })
 
   it('a focus role only takes swaps into that role, rebalancing from an over-full role', () => {
