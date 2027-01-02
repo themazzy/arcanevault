@@ -7,7 +7,7 @@ import {
   pickPrintingForReceive,
   receiveCardNames,
   sortProposals,
-  countActionable,
+  countActionable, groupOwnedByName, ownedCopies, pickOfferRow,
 } from './tradeProposals'
 
 const BOLT = { name: 'Lightning Bolt', set_code: 'lea', collector_number: '161', foil: false }
@@ -215,5 +215,27 @@ describe('receiveCardNames', () => {
   it('dedupes, trims and drops blanks', () => {
     expect(receiveCardNames([{ name: ' Sol Ring ' }, { name: 'Sol Ring' }, { name: '' }, {}]))
       .toEqual(['Sol Ring'])
+  })
+})
+
+describe('offering owned copies of the post owner\'s wants', () => {
+  const rows = [
+    { id: 'a', name: 'Sol Ring', set_code: 'cmm', collector_number: '1', scryfall_id: 's1', foil: false, qty: 1 },
+    { id: 'b', name: 'Sol Ring', set_code: 'c21', collector_number: '2', scryfall_id: 's2', foil: true, qty: 3 },
+    { id: 'c', name: 'Sol Ring', set_code: 'c21', collector_number: '2', scryfall_id: 's2', foil: false, qty: 2 },
+  ]
+  const owned = groupOwnedByName(rows)
+
+  it('groups by name, most copies first, and counts every printing', () => {
+    expect(owned['sol ring'].map(r => r.id)).toEqual(['b', 'c', 'a'])
+    expect(ownedCopies(owned, 'SOL RING')).toBe(6)
+    expect(ownedCopies(owned, 'Mana Crypt')).toBe(0)
+  })
+
+  it('prefers the exact printing and finish, then the printing, then the biggest pile', () => {
+    expect(pickOfferRow({ name: 'Sol Ring', scryfall_id: 's2', foil: false }, owned['sol ring']).id).toBe('c')
+    expect(pickOfferRow({ name: 'Sol Ring', set_code: 'cmm', collector_number: '1', foil: true }, owned['sol ring']).id).toBe('a')
+    expect(pickOfferRow({ name: 'Sol Ring', scryfall_id: 'other' }, owned['sol ring']).id).toBe('b')
+    expect(pickOfferRow({ name: 'Sol Ring' }, [])).toBeNull()
   })
 })

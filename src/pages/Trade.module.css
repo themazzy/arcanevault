@@ -148,6 +148,10 @@
 }
 .chipX { background: none; border: none; color: var(--text-faint); cursor: pointer; padding: 0; display: inline-flex; }
 .chipX:hover { color: var(--text); }
+.chipX:disabled { opacity: 0.35; cursor: default; }
+.chipQty { display: inline-flex; align-items: center; gap: 3px; }
+.chipQtyNum { font-size: 0.72rem; color: var(--text-dim); min-width: 20px; text-align: center; }
+.cardOwned { font-size: 0.68rem; color: var(--green); font-weight: 600; }
 
 .offerAdd { display: flex; gap: 8px; margin-bottom: 10px; }
 .offerInput, .noteInput {

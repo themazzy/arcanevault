@@ -13,7 +13,7 @@ import {
   getMyTradeHaves, setFolderForTrade, setTradeAll as saveTradeAll, setTradeNote, stopOfferingCards,
 } from '../../lib/tradeMarks'
 import { queryClient } from '../../lib/queryClient'
-import { CheckIcon, EditIcon, TradingIcon } from '../../icons'
+import { CheckIcon, EditIcon } from '../../icons'
 import styles from './TradePostWizard.module.css'
 
 // Guided setup for a Trade Post, modelled on the deck Build Assistant: a node
@@ -78,8 +78,8 @@ export default function TradePostWizard({ onClose, onSaved }) {
         const [{ trade_open, trade_wants, trade_all }, listRes, markedRes, offered] = await Promise.all([
           getTradeSettings(user.id),
           sb.from('folders').select('id,name,type,description').eq('user_id', user.id).eq('type', 'list'),
-          sb.from('folders').select('id,name,type,description').eq('user_id', user.id)
-            .in('type', ['binder', 'deck']).eq('for_trade', true).order('name'),
+          sb.from('folders').select('id,name,type,description,for_trade').eq('user_id', user.id)
+            .in('type', ['binder', 'deck']).order('name'),
           loadHaves(user.id),
         ])
         if (cancelled) return
@@ -164,16 +164,22 @@ export default function TradePostWizard({ onClose, onSaved }) {
     refreshHaves()
   }
 
-  const stopOfferingFolder = async (folder) => {
+  // Every binder and collection deck, each one tap from being offered whole,
+  // cards added later included. Nothing moves.
+  const toggleFolder = async (folder) => {
+    const next = !folder.for_trade
+    setTradeFolders(prev => prev.map(f => (f.id === folder.id ? { ...f, for_trade: next } : f)))
     try {
-      await setFolderForTrade(folder.id, false)
-      setTradeFolders(prev => prev.filter(f => f.id !== folder.id))
+      await setFolderForTrade(folder.id, next)
       onSaved?.()
+      queryClient.invalidateQueries({ queryKey: ['folderPlacements', user.id] })
       refreshHaves()
     } catch {
+      setTradeFolders(prev => prev.map(f => (f.id === folder.id ? { ...f, for_trade: !next } : f)))
       toast.error('Could not update the trade mark.')
     }
   }
+  const markedFolderCount = tradeFolders.filter(f => f.for_trade).length
 
   // Drops the card from the post without touching where it is: an exclusion
   // inside a marked binder, deck or whole collection, else the mark cleared.
@@ -304,9 +310,9 @@ export default function TradePostWizard({ onClose, onSaved }) {
           ) : step.id === 'haves' ? (
             <>
               <p className={styles.stepDesc}>
-                Marking a card for trade never moves it. Mark single copies in Collection or any binder or
-                deck (<strong>Select → Trade…</strong>), or a whole binder or deck from its menu — cards you add
-                to it later are offered too. <strong>Stop</strong> on a card below takes it off your post and
+                Marking a card for trade never moves it. Tick a binder or deck below to offer everything in it,
+                cards you add later included, or mark single copies in Collection or any binder or deck
+                (<strong>Select → Trade…</strong>). <strong>Stop</strong> on a card takes it off your post and
                 leaves it where it is.
               </p>
 
@@ -329,14 +335,21 @@ export default function TradePostWizard({ onClose, onSaved }) {
 
               {!tradeAll && tradeFolders.length > 0 && (
                 <div className={styles.markedFolders}>
-                  <span className={styles.markedFoldersLabel}>Marked binders and decks</span>
+                  <span className={styles.markedFoldersLabel}>
+                    Binders and decks{markedFolderCount ? ` · ${markedFolderCount} offered` : ''}
+                  </span>
                   {tradeFolders.map(f => (
-                    <div key={f.id} className={styles.markedFolder}>
-                      <TradingIcon size={12} />
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`${styles.markedFolder} ${styles.folderToggle}${f.for_trade ? ' ' + styles.folderToggleOn : ''}`}
+                      aria-pressed={!!f.for_trade}
+                      onClick={() => toggleFolder(f)}
+                    >
+                      <span className={styles.wishCheck}>{f.for_trade ? <CheckIcon size={12} /> : null}</span>
                       <span className={styles.markedFolderName}>{f.name}</span>
                       <span className={styles.markedFolderType}>{f.type === 'deck' ? 'Deck' : 'Binder'}</span>
-                      <button type="button" className={styles.noteBtn} onClick={() => stopOfferingFolder(f)}>Stop</button>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}

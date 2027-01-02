@@ -6,9 +6,10 @@ import { useAuth } from '../components/Auth'
 import { useToast } from '../components/ToastContext'
 import { useSettings } from '../components/SettingsContext'
 import { EmptyState, Button, SearchInput } from '../components/UI'
-import { getTradePost, getTradePostPrices, proposeTrade } from '../lib/tradePost'
+import { getMyCardsByNames, getTradePost, getTradePostPrices, proposeTrade } from '../lib/tradePost'
+import { groupOwnedByName, ownedCopies, pickOfferRow } from '../lib/tradeProposals'
 import { formatPrice, getPrice } from '../lib/scryfall'
-import { CloseIcon, AddIcon } from '../icons'
+import { CloseIcon, AddIcon, RemoveIcon } from '../icons'
 import styles from './Trade.module.css'
 
 // Public, per-user Trade Post at /trade/:username. Anyone can view the owner's
@@ -21,7 +22,30 @@ function cardKey(c) {
   return `${c.scryfall_id || `${c.set_code}-${c.collector_number}`}-${c.foil ? 'f' : 'n'}`
 }
 
-function CardTile({ card, price, priceSource, selectable, selected, onToggle }) {
+// A picked card in the composer: its name and, when more than one copy is
+// possible, a - n + stepper. Removing is the x; - at 1 does nothing.
+function QtyChip({ label, qty, max, onChange, onRemove }) {
+  const canStep = max == null || max > 1
+  return (
+    <span className={styles.chip}>
+      {label}
+      {canStep && (
+        <span className={styles.chipQty}>
+          <button type="button" className={styles.chipX} onClick={() => onChange(Math.max(1, qty - 1))}
+            disabled={qty <= 1} aria-label={`One fewer ${label}`}><RemoveIcon size={12} /></button>
+          <span className={styles.chipQtyNum}>×{qty}</span>
+          <button type="button" className={styles.chipX} onClick={() => onChange(max == null ? qty + 1 : Math.min(max, qty + 1))}
+            disabled={max != null && qty >= max} aria-label={`One more ${label}`}><AddIcon size={12} /></button>
+        </span>
+      )}
+      <button type="button" className={styles.chipX} onClick={onRemove} aria-label={`Remove ${label}`}><CloseIcon size={10} /></button>
+    </span>
+  )
+}
+
+const FREE_OFFER_MAX = 99
+
+function CardTile({ card, price, priceSource, ownedQty = 0, selectable, selected, onToggle }) {
   return (
     <button
       type="button"
@@ -41,6 +65,7 @@ function CardTile({ card, price, priceSource, selectable, selected, onToggle }) 
           {price != null ? ` · ${formatPrice(price, priceSource)}` : ''}
         </span>
         {card.note ? <span className={styles.cardNote}>{card.note}</span> : null}
+        {ownedQty > 0 ? <span className={styles.cardOwned}>You own {ownedQty}</span> : null}
       </div>
       {selectable && <span className={styles.cardCheck}>{selected ? '✓' : '+'}</span>}
     </button>
@@ -51,19 +76,23 @@ export default function TradePage() {
   const { username } = useParams()
   const { user } = useAuth()
   // Signed-in visitors get their own settings (SignedInSettings in App.jsx);
-  // signed-out ones the defaults, i.e. Cardmarket in euros.
-  const { price_source, nickname: myNickname } = useSettings()
+  // signed-out ones the defaults. The visitor's price source values only the
+  // cards they offer; the post's own cards use the owner's (post.price_source).
+  const { price_source: myPriceSource, nickname: myNickname } = useSettings()
   const toast = useToast()
 
   const [post, setPost] = useState(undefined) // undefined = loading, null = not found
   const [error, setError] = useState('')
 
-  // key -> card, so a requested card survives the list changing under a search.
+  // key -> { card, qty }, so a requested card survives the list changing under a search.
   const [requested, setRequested] = useState(() => new Map())
   const [haveQuery, setHaveQuery] = useState('')
   const [searched, setSearched] = useState(null) // { query, haves, total } while a search is active
   const [searching, setSearching] = useState(false)
-  const [offered, setOffered] = useState([])      // free-form entries: { id, name }
+  // { id, name, qty, max?, wantKey?, set_code?, collector_number?, scryfall_id?, foil? }:
+  // a copy the visitor owns from the owner's wants, or a typed name.
+  const [offered, setOffered] = useState([])
+  const [ownedByName, setOwnedByName] = useState({})
   const [offerDraft, setOfferDraft] = useState('')
   const [note, setNote] = useState('')
   const [composing, setComposing] = useState(false)
@@ -103,13 +132,18 @@ export default function TradePage() {
   const postTotal = post?.haves_total ?? (post?.haves?.length || 0)
   const wants = post?.wants || []
 
-  // Prices in the visitor's own source. The post's built-in price is
-  // Cardmarket only, so it is a stand-in for that source while these load.
+  // Each card is priced in its owner's source: the post's cards in the post
+  // owner's (older servers send none, so Cardmarket), a copy the visitor offers
+  // in the visitor's. The post's built-in price is Cardmarket only, a stand-in
+  // for that source while these load.
+  const ownerPriceSource = post?.price_source || 'cardmarket_trend'
   const [priceMap, setPriceMap] = useState(null)
+  const offeredIdsKey = offered.map(o => o.scryfall_id).filter(Boolean).join(',')
   const priceIdsKey = useMemo(
     () => [...(searched ? searched.haves : (post?.haves || [])), ...(post?.wants || [])]
-      .map(c => c.scryfall_id).filter(Boolean).sort().join(','),
-    [searched, post],
+      .map(c => c.scryfall_id).concat(offeredIdsKey ? offeredIdsKey.split(',') : [])
+      .filter(Boolean).sort().join(','),
+    [searched, post, offeredIdsKey],
   )
   useEffect(() => {
     if (!priceIdsKey) return
@@ -119,29 +153,81 @@ export default function TradePage() {
       .catch(() => { /* keep the post's own prices */ })
     return () => { cancelled = true }
   }, [priceIdsKey])
-  const priceOf = (card) => {
+  const priceOf = (card, source = ownerPriceSource) => {
     const prices = priceMap?.get(card.scryfall_id)
-    if (prices) return getPrice({ prices }, card.foil, { price_source })
-    return price_source === 'cardmarket_trend' ? (card.price ?? null) : null
+    if (prices) return getPrice({ prices }, card.foil, { price_source: source })
+    return source === 'cardmarket_trend' ? (card.price ?? null) : null
   }
+
+  const isOwner = !!user && !!myNickname && !!post?.nickname
+    && myNickname.trim().toLowerCase() === post.nickname.trim().toLowerCase()
+
+  // Which of the owner's wants the visitor holds, any printing, so they can
+  // offer those with a tap instead of typing names.
+  const wantNamesKey = useMemo(
+    () => [...new Set((post?.wants || []).map(c => c.name).filter(Boolean))].sort().join('\n'),
+    [post],
+  )
+  useEffect(() => {
+    if (!user?.id || isOwner || !wantNamesKey) { setOwnedByName({}); return }
+    let cancelled = false
+    getMyCardsByNames(user.id, wantNamesKey.split('\n'))
+      .then(rows => { if (!cancelled) setOwnedByName(groupOwnedByName(rows)) })
+      .catch(() => { if (!cancelled) setOwnedByName({}) })
+    return () => { cancelled = true }
+  }, [user?.id, isOwner, wantNamesKey])
 
   const toggleRequested = (card) => {
     const key = cardKey(card)
     setRequested(prev => {
       const next = new Map(prev)
-      next.has(key) ? next.delete(key) : next.set(key, card)
+      next.has(key) ? next.delete(key) : next.set(key, { card, qty: 1 })
       return next
     })
+  }
+
+  const setRequestedQty = (key, qty) => {
+    setRequested(prev => {
+      const entry = prev.get(key)
+      if (!entry) return prev
+      const next = new Map(prev)
+      next.set(key, { ...entry, qty: Math.max(1, Math.min(entry.card.qty || 1, qty)) })
+      return next
+    })
+  }
+
+  const toggleOfferedWant = (want) => {
+    const key = cardKey(want)
+    if (offered.some(o => o.wantKey === key)) {
+      setOffered(prev => prev.filter(o => o.wantKey !== key))
+      return
+    }
+    const row = pickOfferRow(want, ownedByName[(want.name || '').trim().toLowerCase()])
+    if (!row) return
+    setOffered(prev => [...prev, {
+      id: `want-${key}`, wantKey: key, name: row.name, qty: 1, max: Math.max(1, row.qty || 1),
+      set_code: row.set_code, collector_number: row.collector_number, scryfall_id: row.scryfall_id, foil: !!row.foil,
+    }])
   }
 
   const addOffer = () => {
     const name = offerDraft.trim()
     if (!name) return
-    setOffered(prev => [...prev, { id: `${Date.now()}-${prev.length}`, name }])
+    setOffered(prev => [...prev, { id: `${Date.now()}-${prev.length}`, name, qty: 1, max: FREE_OFFER_MAX }])
     setOfferDraft('')
   }
 
-  const requestedCards = useMemo(() => [...requested.values()], [requested])
+  const setOfferedQty = (id, qty) => {
+    setOffered(prev => prev.map(o => (o.id === id ? { ...o, qty: Math.max(1, Math.min(o.max || FREE_OFFER_MAX, qty)) } : o)))
+  }
+
+  const requestedCards = useMemo(() => [...requested.entries()], [requested])
+  const requestedCopies = requestedCards.reduce((sum, [, e]) => sum + e.qty, 0)
+  const offeredCopies = offered.reduce((sum, o) => sum + (o.qty || 1), 0)
+  const offerableWants = useMemo(
+    () => (post?.wants || []).filter(w => ownedCopies(ownedByName, w.name) > 0).length,
+    [post, ownedByName],
+  )
 
   const canSubmit = !submitting && (requestedCards.length > 0 || offered.length > 0)
 
@@ -150,11 +236,16 @@ export default function TradePage() {
     setSubmitting(true)
     try {
       await proposeTrade(decodedUsername, {
-        requested: requestedCards.map(c => ({
+        requested: requestedCards.map(([, { card: c, qty }]) => ({
           name: c.name, set_code: c.set_code, collector_number: c.collector_number,
-          scryfall_id: c.scryfall_id, foil: c.foil,
+          scryfall_id: c.scryfall_id, foil: c.foil, qty,
         })),
-        offered: offered.map(o => ({ name: o.name })),
+        // A copy picked from the wants carries its printing, so settling can
+        // find it in the proposer's collection; a typed name is just a name.
+        offered: offered.map(o => (o.wantKey
+          ? { name: o.name, set_code: o.set_code, collector_number: o.collector_number,
+              scryfall_id: o.scryfall_id, foil: o.foil, qty: o.qty }
+          : { name: o.name, qty: o.qty })),
         note,
       })
       toast.success('Proposal sent. Track it under Trading → Trade Post.')
@@ -192,8 +283,6 @@ export default function TradePage() {
     )
   }
 
-  const isOwner = !!user && !!myNickname
-    && myNickname.trim().toLowerCase() === (post.nickname || '').trim().toLowerCase()
   const canPropose = !!user && !isOwner
 
   return (
@@ -216,25 +305,41 @@ export default function TradePage() {
             <button className={styles.iconBtn} onClick={() => setComposing(false)} aria-label="Cancel"><CloseIcon size={14} /></button>
           </div>
           <p className={styles.composerHint}>
-            Tap cards under <em>Trading away</em> to request them, list what you’d give, add a note, then send.
-            A proposal is a message — no cards move until you’ve met up and both of you confirm the trade.
+            Tap cards under <em>Trading away</em> to request them.
+            {offerableWants > 0
+              ? <> Tap cards under <em>Looking for</em> that you own to offer them, or type any card.</>
+              : ' Type the cards you’d give.'}
+            {' '}A proposal is a message — no cards move until you’ve met up and both of you confirm the trade.
           </p>
           <div className={styles.composerRow}>
-            <span className={styles.composerLabel}>You want ({requestedCards.length})</span>
+            <span className={styles.composerLabel}>You want ({requestedCopies})</span>
             <span className={styles.composerChips}>
               {requestedCards.length
-                ? requestedCards.map(c => <span key={cardKey(c)} className={styles.chip}>{c.name}{c.foil ? ' ✦' : ''}</span>)
+                ? requestedCards.map(([key, { card: c, qty }]) => (
+                    <QtyChip
+                      key={key}
+                      label={`${c.name}${c.foil ? ' ✦' : ''}${priceOf(c) != null ? ` · ${formatPrice(priceOf(c), ownerPriceSource)}` : ''}`}
+                      qty={qty}
+                      max={Math.max(1, c.qty || 1)}
+                      onChange={q => setRequestedQty(key, q)}
+                      onRemove={() => toggleRequested(c)}
+                    />
+                  ))
                 : <span className={styles.composerEmpty}>Tap cards below to add.</span>}
             </span>
           </div>
           <div className={styles.composerRow}>
-            <span className={styles.composerLabel}>You give ({offered.length})</span>
+            <span className={styles.composerLabel}>You give ({offeredCopies})</span>
             <span className={styles.composerChips}>
               {offered.map(o => (
-                <span key={o.id} className={styles.chip}>
-                  {o.name}
-                  <button className={styles.chipX} onClick={() => setOffered(prev => prev.filter(x => x.id !== o.id))} aria-label="Remove"><CloseIcon size={10} /></button>
-                </span>
+                <QtyChip
+                  key={o.id}
+                  label={`${o.name}${o.foil ? ' ✦' : ''}${o.scryfall_id && priceOf(o, myPriceSource) != null ? ` · ${formatPrice(priceOf(o, myPriceSource), myPriceSource)}` : ''}`}
+                  qty={o.qty || 1}
+                  max={o.max}
+                  onChange={q => setOfferedQty(o.id, q)}
+                  onRemove={() => setOffered(prev => prev.filter(x => x.id !== o.id))}
+                />
               ))}
             </span>
           </div>
@@ -300,7 +405,7 @@ export default function TradePage() {
                   key={`${cardKey(c)}-${i}`}
                   card={c}
                   price={priceOf(c)}
-                  priceSource={price_source}
+                  priceSource={ownerPriceSource}
                   selectable={composing}
                   selected={requested.has(cardKey(c))}
                   onToggle={() => toggleRequested(c)}
@@ -314,7 +419,21 @@ export default function TradePage() {
         <h2 className={styles.sectionTitle}>Looking for <span className={styles.count}>{wants.length}</span></h2>
         {wants.length
           ? <div className={styles.grid}>
-              {wants.map(c => <CardTile key={cardKey(c)} card={c} price={priceOf(c)} priceSource={price_source} />)}
+              {wants.map(c => {
+                const owned = ownedCopies(ownedByName, c.name)
+                return (
+                  <CardTile
+                    key={cardKey(c)}
+                    card={c}
+                    price={priceOf(c)}
+                    priceSource={ownerPriceSource}
+                    ownedQty={owned}
+                    selectable={composing && owned > 0}
+                    selected={offered.some(o => o.wantKey === cardKey(c))}
+                    onToggle={() => toggleOfferedWant(c)}
+                  />
+                )
+              })}
             </div>
           : <EmptyState>No wants listed.</EmptyState>}
       </section>

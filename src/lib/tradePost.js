@@ -126,3 +126,26 @@ export async function getTradePostPrices(scryfallIds) {
   }
   return out
 }
+
+const OWNED_NAME_CHUNK = 100
+
+/**
+ * The signed-in visitor's own cards with any of these names (any printing),
+ * so a trade post can offer what they hold from the owner's wants.
+ */
+export async function getMyCardsByNames(userId, names) {
+  const list = [...new Set((names || []).map(n => (n || '').trim()).filter(Boolean))]
+  if (!userId || !list.length) return []
+  const chunks = []
+  for (let i = 0; i < list.length; i += OWNED_NAME_CHUNK) chunks.push(list.slice(i, i + OWNED_NAME_CHUNK))
+  const results = await Promise.all(chunks.map(chunk => sb.from('owned_cards_view')
+    .select('id,name,set_code,collector_number,scryfall_id,foil,qty')
+    .eq('user_id', userId)
+    .in('name', chunk)))
+  const rows = []
+  for (const { data, error } of results) {
+    if (error) throw error
+    rows.push(...(data || []))
+  }
+  return rows
+}

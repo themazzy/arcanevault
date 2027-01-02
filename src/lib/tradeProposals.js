@@ -156,3 +156,39 @@ export function receiveCardNames(receiveCards) {
     .map(c => (c?.name || '').trim())
     .filter(Boolean))]
 }
+
+/**
+ * The visitor's own copies of the cards a trade post is looking for, by
+ * lowercased name: { [name]: rows[] }, most copies first. Any printing counts,
+ * because a want is a card the owner is after, not a specific copy.
+ */
+export function groupOwnedByName(rows) {
+  const byName = {}
+  for (const row of rows || []) {
+    const key = norm(row?.name)
+    if (!key) continue
+    ;(byName[key] ||= []).push(row)
+  }
+  for (const list of Object.values(byName)) list.sort((a, b) => (b.qty || 0) - (a.qty || 0))
+  return byName
+}
+
+/**
+ * Which owned copy to offer for one of the owner's wants: the exact printing
+ * and finish when the visitor has it, else the same printing, else the copy
+ * they hold most of.
+ */
+export function pickOfferRow(want, ownedRows) {
+  const rows = ownedRows || []
+  if (!rows.length) return null
+  const samePrint = r => (want?.scryfall_id && r.scryfall_id === want.scryfall_id)
+    || (norm(r.set_code) === norm(want?.set_code) && norm(r.collector_number) === norm(want?.collector_number) && !!want?.set_code)
+  return rows.find(r => samePrint(r) && !!r.foil === !!want?.foil)
+    || rows.find(samePrint)
+    || rows[0]
+}
+
+/** Copies of a name the visitor owns, across every printing. */
+export function ownedCopies(ownedByName, name) {
+  return (ownedByName?.[norm(name)] || []).reduce((sum, r) => sum + (r.qty || 0), 0)
+}

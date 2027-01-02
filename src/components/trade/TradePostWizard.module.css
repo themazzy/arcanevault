@@ -299,12 +299,15 @@
 }
 .noteBtn:hover { color: var(--text); border-color: var(--s-border3); }
 
-/* Binders and decks marked whole, above the card list. */
+/* Every binder and deck, tick to offer it whole, above the card list. A long
+   list scrolls on its own so the offered cards stay reachable. */
 .markedFolders {
   display: flex;
   flex-direction: column;
   gap: 6px;
   margin-top: 12px;
+  max-height: 260px;
+  overflow-y: auto;
 }
 .markedFoldersLabel {
   composes: labelSm from '../../styles/typography.module.css';
@@ -331,6 +334,17 @@
   font-weight: 600;
 }
 .markedFolderType { font-size: 0.7rem; color: var(--text-faint); }
+.folderToggle {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  flex-shrink: 0;
+}
+.folderToggle:hover { border-color: var(--s-border2); }
+.folderToggle:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.folderToggleOn { border-color: var(--gold); }
+.folderToggleOn .wishCheck { background: var(--gold); border-color: var(--gold); }
 .haveMore {
   padding: 6px 2px;
   font-size: 0.76rem;
