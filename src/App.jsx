@@ -117,6 +117,7 @@ const ProfilePage = lazy(() => import('./pages/Profile'))
 const RulebookPage = lazy(() => import('./pages/Rulebook'))
 const UpcomingSetsPage = lazy(() => import('./pages/UpcomingSets'))
 const SetSpoilerPage = lazy(() => import('./pages/SetSpoiler'))
+const AndroidAppPage = lazy(() => import('./pages/AndroidApp'))
 
 // A signed-out visitor on a builder deck URL: someone shared the editor link
 // instead of the /d/:id share link. A public deck goes to the public view; a
@@ -231,6 +232,7 @@ export default function App() {
                   <Route path="/credits" element={<CreditsPage />} />
                   <Route path="/sets" element={<UpcomingSetsPage />} />
                   <Route path="/sets/:code" element={<SetSpoilerPage />} />
+                  <Route path="/android" element={<AndroidAppPage />} />
                   <Route path="/delete-account" element={<DeleteAccountPage />} />
                   <Route path="/share/:token" element={<SharePage />} />
                   <Route path="/trade/:username" element={<TradePage />} />

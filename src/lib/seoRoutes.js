@@ -37,6 +37,13 @@ export const PUBLIC_PAGES = [
     changefreq: 'daily',
   },
   {
+    path: '/android',
+    title: 'DeckLoom for Android (beta) | DeckLoom',
+    description: 'The DeckLoom Android app: a faster camera card scanner, phone notifications and the same collection as the website. Free beta download.',
+    priority: '0.6',
+    changefreq: 'monthly',
+  },
+  {
     path: '/legal',
     title: 'Legal and transparency | DeckLoom',
     description: "How DeckLoom works: its privacy model, what the browser stores, the third-party sources it relies on, and how to request account deletion.",

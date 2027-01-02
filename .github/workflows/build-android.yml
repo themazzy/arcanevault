@@ -135,3 +135,13 @@ jobs:
             --content-disposition 'attachment; filename="DeckLoom.apk"' \
             --cache-control 'public, max-age=300'
           echo "Published build $GITHUB_RUN_NUMBER to https://download.deckloom.app/DeckLoom.apk"
+          # latest.json is what an installed app compares its own build number
+          # with (src/lib/androidUpdate.js). Written after the APK, so it never
+          # announces a build that can't be downloaded yet.
+          printf '{"build":%s,"sha":"%s","url":"https://download.deckloom.app/DeckLoom.apk","published_at":"%s"}\n' \
+            "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > latest.json
+          cat latest.json
+          npx --yes wrangler@4.177.0 r2 object put "deckloom-downloads/latest.json" --remote \
+            --file latest.json \
+            --content-type application/json \
+            --cache-control 'public, max-age=60'

@@ -2,6 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }))
 
@@ -23,7 +24,7 @@ describe('InstallAppPrompt', () => {
   it('shows Add to Home Screen steps on an iPhone after the delay, and snoozes on close', () => {
     setUA(IPHONE)
     const onVisible = vi.fn()
-    render(<InstallAppPrompt onVisibleChange={onVisible} />)
+    render(<MemoryRouter><InstallAppPrompt onVisibleChange={onVisible} /></MemoryRouter>)
     expect(screen.queryByRole('dialog')).toBeNull()
     act(() => { vi.advanceTimersByTime(SHOW_DELAY_MS) })
     expect(screen.getByRole('dialog').textContent).toMatch(/Add to Home Screen/)
@@ -44,12 +45,11 @@ describe('InstallAppPrompt', () => {
     event.userChoice = Promise.resolve({ outcome: 'accepted' })
     window.dispatchEvent(event)
 
-    render(<InstallAppPrompt />)
+    render(<MemoryRouter><InstallAppPrompt /></MemoryRouter>)
     act(() => { vi.advanceTimersByTime(SHOW_DELAY_MS) })
     expect(screen.getByRole('dialog').textContent).toMatch(/standalone Android app/)
-    // The standalone app's download sits beside the web-app install.
-    expect(screen.getByRole('link', { name: /test version/i }).getAttribute('href'))
-      .toBe('https://download.deckloom.app/DeckLoom.apk')
+    // The standalone app sits beside the web-app install, behind its own page.
+    expect(screen.getByRole('link', { name: /test version/i }).getAttribute('href')).toBe('/android')
 
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Install' })) })
     expect(event.prompt).toHaveBeenCalled()
@@ -60,7 +60,7 @@ describe('InstallAppPrompt', () => {
   it('shows nothing in an installed web app', () => {
     setUA(IPHONE)
     window.matchMedia = q => ({ matches: q === '(display-mode: standalone)' })
-    render(<InstallAppPrompt />)
+    render(<MemoryRouter><InstallAppPrompt /></MemoryRouter>)
     act(() => { vi.advanceTimersByTime(SHOW_DELAY_MS) })
     expect(screen.queryByRole('dialog')).toBeNull()
   })

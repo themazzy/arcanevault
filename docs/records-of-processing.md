@@ -94,6 +94,19 @@ Internal document. Not published on the site; produced to a supervisory authorit
   including by the controller.
 - **Retention:** daily rows pruned after 180 days by scheduled job; running totals retained.
 
+### 1.8a Android app downloads and use
+
+- **Purpose:** know how many people download and use the beta Android app and which builds are
+  still in use, so old builds can be changed or retired safely.
+- **Legal basis:** Art 6(1)(f) — legitimate interests. Balancing: limited to the account, a build
+  number and dates; no device identifier, IP address or location is stored, nothing is used for
+  profiling or shared; disclosed on /privacy.
+- **Personal data:** signed-in Download taps (user id, first/last tap, tap count, phone or
+  computer); Android app opens by a signed-in account (user id, build number, first/last seen,
+  number of days seen). Signed-out Download taps are a per-day count only.
+- **Access:** admins only, through the admin panel (`admin_android_app_summary`).
+- **Retention:** life of the account; deleted with it (foreign key cascade). Since 2027-01-02.
+
 ### 1.9 Account deletion requests
 
 - **Purpose:** receive, process and evidence erasure requests.
@@ -161,6 +174,7 @@ incorporated into their standard terms.
 | Game sessions | Pruned after 14 days (scheduled job) |
 | Game results | Life of the account |
 | Deck view daily rows | Pruned after 180 days (scheduled job); running totals retained |
+| Android app download and use records | Life of the account; per-day download counts retained |
 | Shared price snapshots | Today and yesterday only |
 | Feedback and attachments | As long as needed to review, respond and keep a minimal record |
 | Deletion requests | Minimal record retained to evidence handling |

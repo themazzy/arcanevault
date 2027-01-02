@@ -1213,3 +1213,18 @@
 .cohortTable tr:last-child td {
   border-bottom: 0;
 }
+
+/* Android App tab: the cohort table's look, with room for dates and emails. */
+.androidTableWrap {
+  overflow-x: auto;
+}
+
+.androidTable th + th,
+.androidTable td + td {
+  padding-left: 12px;
+  white-space: nowrap;
+}
+
+.androidTable td:first-child {
+  overflow-wrap: anywhere;
+}

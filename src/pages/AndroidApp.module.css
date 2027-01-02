@@ -1,0 +1,77 @@
+/* /android — layout comes from Legal.module.css; these are the download bits. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--control-height);
+  text-decoration: none;
+}
+
+.meta {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--font-sm);
+  line-height: 1.55;
+}
+
+.warning {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--s-border2);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+
+/* QR codes need a light quiet zone on every theme, so the white stays. */
+.qr {
+  display: block;
+  width: 180px;
+  height: 180px;
+  margin: 4px 0 12px;
+  border-radius: var(--radius-md);
+}
+
+.steps {
+  margin: 10px 0 0;
+  padding-left: 1.3em;
+  display: grid;
+  gap: 6px;
+  color: var(--text);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+
+.glyph {
+  display: inline-flex;
+  vertical-align: -3px;
+  color: var(--gold);
+}
+
+.featureTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.featureTitle svg { color: var(--gold); flex-shrink: 0; }
+
+.list {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 8px;
+  max-width: 70ch;
+  color: var(--text-dim);
+  font-size: 0.96rem;
+  line-height: 1.65;
+}

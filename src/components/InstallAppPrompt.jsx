@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { AddIcon, CloseIcon, IosShareIcon } from '../icons'
 import {
   detectPhonePlatform, hasInstallPrompt, isNativeShell, isStandaloneDisplay,
@@ -17,7 +18,7 @@ const WEB_APP_BODY = 'Add DeckLoom to your home screen. It opens full screen, li
 
 const COPY = {
   prompt: { title: 'Install DeckLoom', body: WEB_APP_BODY, action: 'Install' },
-  apk: { title: 'Get the DeckLoom app', body: 'The Android app has the faster camera scanner and phone notifications.', action: 'Download the app' },
+  apk: { title: 'Get the DeckLoom app', body: 'The Android app has the faster camera scanner and phone notifications.', action: 'See the app' },
   store: { title: 'Get the DeckLoom app', body: 'The iPhone app opens straight from your Home Screen.', action: 'Get the app' },
   homescreen: { title: 'Add DeckLoom to your Home Screen', body: 'It opens full screen, like an app, with no browser bars.' },
 }
@@ -67,7 +68,9 @@ export default function InstallAppPrompt({ onVisibleChange }) {
   }
 
   const copy = COPY[offer.kind]
-  const linkUrl = offer.kind === 'apk' || offer.kind === 'store' ? offer.url : null
+  // The APK is offered through /android, which explains the beta first and
+  // counts the download; the store link (none yet) would go straight out.
+  const linkUrl = offer.kind === 'store' ? offer.url : null
 
   return (
     <div className={styles.card} role="dialog" aria-label={copy.title}>
@@ -81,7 +84,7 @@ export default function InstallAppPrompt({ onVisibleChange }) {
         <p className={styles.note}>
           A standalone Android app with the faster camera scanner is on its way.
           {offer.apkUrl && (
-            <> <a href={offer.apkUrl} rel="noopener noreferrer" onClick={() => snoozeInstallPrompt()}>Try the test version</a>.</>
+            <> <Link to="/android" onClick={() => { snoozeInstallPrompt(); setOffer(null) }}>Try the test version</Link>.</>
           )}
         </p>
       )}
@@ -99,7 +102,15 @@ export default function InstallAppPrompt({ onVisibleChange }) {
         ) : (
           <>
             <button type="button" className={`${ui.btn} ${popup.later}`} onClick={close}>Not now</button>
-            {linkUrl ? (
+            {offer.kind === 'apk' ? (
+              <Link
+                className={`${ui.btn} ${popup.primary} ${styles.link}`}
+                to="/android"
+                onClick={() => { snoozeInstallPrompt(); setOffer(null) }}
+              >
+                {copy.action}
+              </Link>
+            ) : linkUrl ? (
               <a
                 className={`${ui.btn} ${popup.primary} ${styles.link}`}
                 href={linkUrl}
