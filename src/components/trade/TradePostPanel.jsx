@@ -5,9 +5,9 @@ import { useSettings } from '../SettingsContext'
 import { useToast } from '../ToastContext'
 import { Button, EmptyState } from '../UI'
 import { getPublicAppUrl } from '../../lib/publicUrl'
-import { ensureTradeBinder } from '../../lib/tradeBinder'
+import { getMyTradeHaves } from '../../lib/tradeMarks'
 import {
-  getTradeSettings, getTradeBinderCards,
+  getTradeSettings,
   respondToTradeProposal, cancelTradeProposal, completeTradeProposal,
 } from '../../lib/tradePost'
 import {
@@ -50,7 +50,7 @@ export function TradePostStatusSkeleton() {
 // Deliberately a summary, not a form. All the editing lives in TradePostWizard,
 // because the settings are three unrelated concerns (availability, which cards,
 // which wishlists) and stacking them in one column buried the wishlist picker
-// under every card in the For Trade binder.
+// under every card on offer.
 export function TradePostManager() {
   const { user } = useAuth()
   const { nickname } = useSettings()
@@ -63,12 +63,12 @@ export function TradePostManager() {
   const load = useCallback(async () => {
     if (!user?.id) return
     try {
-      const binder = await ensureTradeBinder(user.id)
-      const [{ trade_open, trade_wants }, binderCards] = await Promise.all([
+      const [{ trade_open, trade_wants }, offered] = await Promise.all([
         getTradeSettings(user.id),
-        binder ? getTradeBinderCards(binder.id) : Promise.resolve([]),
+        getMyTradeHaves(),
       ])
-      setState({ open: trade_open, wantCount: trade_wants.length, haveCount: binderCards.length })
+      const haveCount = offered.reduce((sum, h) => sum + (h.qty || 0), 0)
+      setState({ open: trade_open, wantCount: trade_wants.length, haveCount })
     } catch {
       toast.error('Could not load your trade post.')
       setState({ open: false, wantCount: 0, haveCount: 0 })
@@ -92,7 +92,7 @@ export function TradePostManager() {
   // What's missing, in the order the wizard asks for it.
   const blocker = !nickname ? 'Set a nickname to get a shareable link.'
     : !state.open ? 'You’re closed to trades — nobody can see your post.'
-    : state.haveCount === 0 ? 'Your For Trade binder is empty, so there’s nothing to trade away.'
+    : state.haveCount === 0 ? 'Nothing is marked for trade yet, so there’s nothing to trade away.'
     : null
 
   return (

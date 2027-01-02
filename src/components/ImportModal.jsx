@@ -51,7 +51,7 @@ const IMPORT_WRITE_BATCH = 500
 const IMPORT_LOOKUP_BATCH = 75
 const PLACEMENT_SELECTS = {
   deck_allocations: 'id,deck_id,user_id,card_id,qty',
-  folder_cards: 'id,folder_id,card_id,qty,updated_at',
+  folder_cards: 'id,folder_id,card_id,qty,trade_qty,updated_at',
 }
 
 function chunkRows(rows, size = IMPORT_WRITE_BATCH) {

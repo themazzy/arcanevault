@@ -63,6 +63,28 @@
 }
 .count { color: var(--gold); margin-left: 4px; }
 
+/* SearchInput renders its input unstyled: layout on the wrapper, field look
+   on the input. */
+.haveSearchWrap { max-width: 360px; margin-bottom: 10px; }
+.haveSearchInput {
+  width: 100%;
+  min-height: 32px;
+  background: var(--s3);
+  border: 1px solid var(--s-border2);
+  border-radius: 6px;
+  padding: 7px 10px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.86rem;
+  outline: none;
+}
+.haveSearchInput:focus { border-color: var(--gold); }
+.haveLimitNote {
+  margin: 0 0 10px;
+  font-size: 0.8rem;
+  color: var(--text-faint);
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

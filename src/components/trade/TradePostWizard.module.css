@@ -292,6 +292,45 @@
 }
 .noteBtn:hover { color: var(--text); border-color: var(--s-border3); }
 
+/* Binders and decks marked whole, above the card list. */
+.markedFolders {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+.markedFoldersLabel {
+  composes: labelSm from '../../styles/typography.module.css';
+  color: var(--text-faint);
+}
+.markedFolder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--s2);
+  border: 1px solid var(--s-border);
+  border-radius: 8px;
+  color: var(--gold);
+}
+.markedFolderName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.markedFolderType { font-size: 0.7rem; color: var(--text-faint); }
+.haveMore {
+  padding: 6px 2px;
+  font-size: 0.76rem;
+  color: var(--text-faint);
+  text-align: center;
+}
+
 /* ── Step 3: wishlists ──────────────────────────────────────────────────── */
 .wishGrid {
   display: grid;

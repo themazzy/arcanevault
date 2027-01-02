@@ -1,0 +1,132 @@
+import { sb } from './supabase'
+
+// Trade marks: what a user offers on their Trade Post, without moving anything.
+//
+// Two scopes and one override, read together by private.trade_have_rows():
+//   * a folder   — folders.for_trade, every copy in that binder or collection
+//                  deck, including cards added later;
+//   * everything — user_settings.trade_all;
+//   * a copy     — folder_cards.trade_qty / deck_allocations.trade_qty. null
+//                  follows the scopes; a number overrides them for that one
+//                  placement: 2 offers two copies of an unmarked binder, 0
+//                  excludes a card from a marked binder or collection.
+//
+// The helpers below mirror that rule for the client (tile badges, counts), so
+// the two must stay in step with the SQL in 20270102120000_trade_marks.sql.
+
+export const TRADE_MARK_LIMIT = 5000
+
+/** Folder types that can carry a trade mark: binders and collection decks. */
+export function canMarkFolderForTrade(folder) {
+  if (!folder) return false
+  if (folder.type !== 'binder' && folder.type !== 'deck') return false
+  try {
+    return JSON.parse(folder.description || '{}')?.isGroup !== true
+  } catch {
+    return true
+  }
+}
+
+export function isFolderForTrade(folder) {
+  return !!folder?.for_trade && canMarkFolderForTrade(folder)
+}
+
+/**
+ * Copies of one placement on offer: its own override when it has one (0 is an
+ * exclusion), else all of them when the folder or collection is marked.
+ */
+export function placementTradeQty({ qty, tradeQty = null, folderForTrade = false, tradeAll = false }) {
+  const held = Math.max(0, Number(qty) || 0)
+  if (tradeQty != null) return Math.min(held, Math.max(0, Number(tradeQty) || 0))
+  return tradeAll || folderForTrade ? held : 0
+}
+
+/**
+ * The override to store for one placement when the user marks (`forTrade`) or
+ * unmarks a selection. Inside a marked scope, offering every copy is just
+ * following the scope (null) and unmarking is an exclusion (0); outside one,
+ * a mark is a count and unmarking clears it.
+ */
+export function tradeOverrideFor({ forTrade, selectedQty, placementQty, scopeActive }) {
+  const held = Math.max(1, Number(placementQty) || 1)
+  if (!forTrade) return scopeActive ? 0 : null
+  const want = Math.min(held, Math.max(1, Math.floor(Number(selectedQty) || 1)))
+  return scopeActive && want >= held ? null : want
+}
+
+/**
+ * Rows for set_trade_marks from a selection. `entries` are
+ * { folderId, cardId, qty } with qty = the override (null follows the scope,
+ * 0 excludes). Duplicate folder+card pairs keep the last one.
+ */
+export function buildTradeMarkRows(entries) {
+  const byKey = new Map()
+  for (const entry of entries || []) {
+    if (!entry?.folderId || !entry?.cardId) continue
+    const q = entry.qty == null ? null : Math.max(0, Math.floor(Number(entry.qty) || 0))
+    byKey.set(`${entry.folderId}:${entry.cardId}`, { f: entry.folderId, c: entry.cardId, q })
+  }
+  return [...byKey.values()]
+}
+
+export async function setTradeMarks(entries) {
+  const rows = buildTradeMarkRows(entries)
+  if (!rows.length) return 0
+  let changed = 0
+  for (let i = 0; i < rows.length; i += TRADE_MARK_LIMIT) {
+    const { data, error } = await sb.rpc('set_trade_marks', { p_marks: rows.slice(i, i + TRADE_MARK_LIMIT) })
+    if (error) throw error
+    changed += Number(data) || 0
+  }
+  return changed
+}
+
+// Marking a folder or the whole collection drops the positive copy counts
+// inside it server-side (the scope covers them); exclusions stay.
+export async function setFolderForTrade(folderId, forTrade) {
+  if (!folderId) return
+  const { error } = await sb.rpc('set_trade_scope', { p_folder_id: folderId, p_on: !!forTrade })
+  if (error) throw error
+}
+
+export async function setTradeAll(forTrade) {
+  const { error } = await sb.rpc('set_trade_scope', { p_folder_id: null, p_on: !!forTrade })
+  if (error) throw error
+}
+
+// One note per owned card row, written to every placement of it so the joined
+// note the post shows is exactly this text.
+export async function setTradeNote(cardId, note) {
+  if (!cardId) return
+  const value = (note || '').trim().slice(0, 500) || null
+  const [fc, da] = await Promise.all([
+    sb.from('folder_cards').update({ trade_note: value }).eq('card_id', cardId),
+    sb.from('deck_allocations').update({ trade_note: value }).eq('card_id', cardId),
+  ])
+  if (fc.error) throw fc.error
+  if (da.error) throw da.error
+}
+
+// The caller's own offered cards: [{ card_id, qty, note }], the same rows the
+// public post lists.
+export async function getMyTradeHaves() {
+  const { data, error } = await sb.rpc('get_my_trade_haves')
+  if (error) throw error
+  return (data || []).map(row => ({ cardId: row.card_id, qty: Number(row.qty) || 0, note: row.note || '' }))
+}
+
+/**
+ * Copies on offer for a Collection-style tile: `placement` is the tile's
+ * folder entry ({ qty, tradeQty, forTrade }) or null for a card without one.
+ */
+export function tileTradeQty(card, placement, tradeAll) {
+  if (placement) {
+    return placementTradeQty({
+      qty: placement.qty,
+      tradeQty: placement.tradeQty,
+      folderForTrade: placement.forTrade,
+      tradeAll,
+    })
+  }
+  return tradeAll ? Math.max(0, Number(card?.qty) || 0) : 0
+}

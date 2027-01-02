@@ -263,7 +263,7 @@ export async function fetchFolders(userId, { includeGroups = false } = {}) {
   assertOnline()
 
   const { data, error } = await sb.from('folders')
-    .select('id,name,type,description,updated_at')
+    .select('id,name,type,description,for_trade,updated_at')
     .eq('user_id', userId)
     .order('name')
 
@@ -280,7 +280,7 @@ export async function fetchFolderCardsPaged(folderIds) {
   let from = 0
   while (true) {
     const { data, error } = await sb.from('folder_cards')
-      .select('id,card_id,folder_id,qty,updated_at')
+      .select('id,card_id,folder_id,qty,trade_qty,updated_at')
       .in('folder_id', folderIds)
       .order('id')
       .range(from, from + PAGE - 1)
@@ -301,7 +301,7 @@ export async function fetchDeckAllocationsPaged(deckIds, userId) {
   let from = 0
   while (true) {
     const { data, error } = await sb.from('deck_allocations')
-      .select('id,card_id,deck_id,qty,user_id,updated_at')
+      .select('id,card_id,deck_id,qty,user_id,trade_qty,updated_at')
       .eq('user_id', userId)
       .in('deck_id', deckIds)
       .order('id')

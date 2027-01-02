@@ -5086,7 +5086,7 @@ export default function DeckBuilderPage() {
     if (uniqueFolderIds.length) {
       const { data: freshFc } = await sb
         .from('folder_cards')
-        .select('id, folder_id, card_id, qty, updated_at')
+        .select('id, folder_id, card_id, qty, trade_qty, updated_at')
         .in('folder_id', uniqueFolderIds)
       await replaceLocalFolderCards(uniqueFolderIds, freshFc || []).catch(() => {})
     }

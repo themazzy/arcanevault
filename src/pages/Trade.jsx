@@ -4,13 +4,15 @@ import PublicPageFooter from '../components/PublicPageFooter'
 import GuestCta from '../components/GuestCta'
 import { useAuth } from '../components/Auth'
 import { useToast } from '../components/ToastContext'
-import { EmptyState, Button } from '../components/UI'
+import { EmptyState, Button, SearchInput } from '../components/UI'
 import { getTradePost, proposeTrade } from '../lib/tradePost'
 import { CloseIcon, AddIcon } from '../icons'
 import styles from './Trade.module.css'
 
 // Public, per-user Trade Post at /trade/:username. Anyone can view the owner's
-// "haves" (cards in their For Trade binder) and "wants" (featured wishlists).
+// "haves" (every card they marked for trade) and "wants" (featured wishlists).
+// A post can hold a whole collection, so the server returns the first
+// `haves_limit` by name and a search reaches the rest.
 // Signed-in viewers (other than the owner) can submit a trade proposal.
 
 function eur(value) {
@@ -56,7 +58,11 @@ export default function TradePage() {
   const [post, setPost] = useState(undefined) // undefined = loading, null = not found
   const [error, setError] = useState('')
 
-  const [requested, setRequested] = useState(() => new Set())
+  // key -> card, so a requested card survives the list changing under a search.
+  const [requested, setRequested] = useState(() => new Map())
+  const [haveQuery, setHaveQuery] = useState('')
+  const [searched, setSearched] = useState(null) // { query, haves, total } while a search is active
+  const [searching, setSearching] = useState(false)
   const [offered, setOffered] = useState([])      // free-form entries: { id, name }
   const [offerDraft, setOfferDraft] = useState('')
   const [note, setNote] = useState('')
@@ -75,14 +81,33 @@ export default function TradePage() {
     return () => { cancelled = true }
   }, [decodedUsername])
 
-  const haves = post?.haves || []
+  useEffect(() => {
+    const q = haveQuery.trim()
+    if (!q || !post?.open) { setSearched(null); setSearching(false); return }
+    let cancelled = false
+    setSearching(true)
+    const timer = setTimeout(() => {
+      getTradePost(decodedUsername, q)
+        .then(data => {
+          if (cancelled) return
+          setSearched({ query: q, haves: data?.haves || [], total: data?.haves_total ?? 0 })
+        })
+        .catch(() => { if (!cancelled) setSearched({ query: q, haves: [], total: 0 }) })
+        .finally(() => { if (!cancelled) setSearching(false) })
+    }, 300)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [haveQuery, decodedUsername, post?.open])
+
+  const haves = searched ? searched.haves : (post?.haves || [])
+  const havesTotal = searched ? searched.total : (post?.haves_total ?? haves.length)
+  const postTotal = post?.haves_total ?? (post?.haves?.length || 0)
   const wants = post?.wants || []
 
   const toggleRequested = (card) => {
     const key = cardKey(card)
     setRequested(prev => {
-      const next = new Set(prev)
-      next.has(key) ? next.delete(key) : next.add(key)
+      const next = new Map(prev)
+      next.has(key) ? next.delete(key) : next.set(key, card)
       return next
     })
   }
@@ -94,10 +119,7 @@ export default function TradePage() {
     setOfferDraft('')
   }
 
-  const requestedCards = useMemo(
-    () => haves.filter(c => requested.has(cardKey(c))),
-    [haves, requested]
-  )
+  const requestedCards = useMemo(() => [...requested.values()], [requested])
 
   const canSubmit = !submitting && (requestedCards.length > 0 || offered.length > 0)
 
@@ -114,7 +136,7 @@ export default function TradePage() {
         note,
       })
       toast.success('Proposal sent — track it under Trading → Proposals → Sent.')
-      setRequested(new Set())
+      setRequested(new Map())
       setOffered([])
       setNote('')
       setComposing(false)
@@ -223,12 +245,30 @@ export default function TradePage() {
       )}
 
       <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>Trading away <span className={styles.count}>{haves.length}</span></h2>
-        {haves.length
+        <h2 className={styles.sectionTitle}>Trading away <span className={styles.count}>{postTotal}</span></h2>
+        {postTotal > 24 && (
+          <SearchInput
+            wrapClassName={styles.haveSearchWrap}
+            className={styles.haveSearchInput}
+            value={haveQuery}
+            onChange={e => setHaveQuery(e.target.value)}
+            onClear={() => setHaveQuery('')}
+            placeholder={`Search ${postTotal} cards…`}
+            aria-label="Search cards for trade"
+          />
+        )}
+        {havesTotal > haves.length && (
+          <p className={styles.haveLimitNote}>
+            Showing the first {haves.length} of {havesTotal}{searched ? ` matching “${searched.query}”` : ''} by name. Search to find a card.
+          </p>
+        )}
+        {searching && !searched
+          ? <EmptyState>Searching…</EmptyState>
+          : haves.length
           ? <div className={styles.grid}>
-              {haves.map(c => (
+              {haves.map((c, i) => (
                 <CardTile
-                  key={cardKey(c)}
+                  key={`${cardKey(c)}-${i}`}
                   card={c}
                   selectable={composing}
                   selected={requested.has(cardKey(c))}
@@ -236,7 +276,7 @@ export default function TradePage() {
                 />
               ))}
             </div>
-          : <EmptyState>No cards listed for trade yet.</EmptyState>}
+          : <EmptyState>{searched ? `No cards match “${searched.query}”.` : 'No cards listed for trade yet.'}</EmptyState>}
       </section>
 
       <section className={styles.section}>

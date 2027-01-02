@@ -55,7 +55,7 @@ async function pagedSelectByIds(ids, makeQuery) {
 
 async function fetchAllFolders(userId) {
   const { data, error } = await sb.from('folders')
-    .select('id,name,type,description')
+    .select('id,name,type,description,for_trade')
     .eq('user_id', userId)
     .order('name')
   if (error) throw error
@@ -73,7 +73,7 @@ function fetchOwnedCards(userId) {
 
 function fetchFolderCardsFull(folderIds) {
   return pagedSelectByIds(folderIds, (ids, from, to) => sb.from('folder_cards')
-    .select('folder_id,card_id,qty,trade_note')
+    .select('folder_id,card_id,qty,trade_qty,trade_note')
     .in('folder_id', ids)
     .order('id')
     .range(from, to))
@@ -81,7 +81,7 @@ function fetchFolderCardsFull(folderIds) {
 
 function fetchDeckAllocationsFull(deckIds, userId) {
   return pagedSelectByIds(deckIds, (ids, from, to) => sb.from('deck_allocations')
-    .select('deck_id,card_id,qty')
+    .select('deck_id,card_id,qty,trade_qty,trade_note')
     .eq('user_id', userId)
     .in('deck_id', ids)
     .order('id')
@@ -208,12 +208,25 @@ export function validateBackupFile(data) {
 
 // ── Restore: pure row/id-mapping builders (unit-tested without touching Supabase) ─
 
+function isLegacyTradeBinder(folder) {
+  if (folder?.type !== 'binder' || !folder.description) return false
+  try { return JSON.parse(folder.description)?.isTradeBinder === true } catch { return false }
+}
+
 export function buildFolderInsertRows(folders, userId, genId = () => crypto.randomUUID()) {
   const idMap = new Map()
   const rows = (folders || []).map(f => {
     const newId = genId()
     idMap.set(f.id, newId)
-    return { id: newId, user_id: userId, name: f.name, type: f.type, description: f.description ?? null }
+    // Trade marks travel with the backup. A file from before 2027-01-02 marks
+    // its For Trade binder with isTradeBinder instead, which restores as a
+    // binder marked for trade, the same thing the migration did. Every row
+    // carries every key: a bulk insert fills a missing key with null, not the
+    // column default.
+    return {
+      id: newId, user_id: userId, name: f.name, type: f.type, description: f.description ?? null,
+      for_trade: !!f.for_trade || isLegacyTradeBinder(f),
+    }
   })
   return { rows, idMap }
 }
@@ -261,10 +274,12 @@ export function buildFolderCardInsertRows(folderCards, folderIdMap, cardIdMap, g
     const folderId = folderIdMap.get(fc.folder_id)
     const cardId = cardIdMap.get(fc.card_id)
     if (!folderId || !cardId) continue
+    const qty = fc.qty || 1
     rows.push({
-      id: genId(), folder_id: folderId, card_id: cardId, qty: fc.qty || 1,
+      id: genId(), folder_id: folderId, card_id: cardId, qty,
       // trade_any_version was dropped 2026-08-02; older backup files may still
       // carry it, and ignoring it here is what makes them restorable.
+      trade_qty: fc.trade_qty == null ? null : Math.min(Math.max(0, Number(fc.trade_qty) || 0), qty),
       trade_note: fc.trade_note || null,
     })
   }
@@ -277,7 +292,12 @@ export function buildDeckAllocationInsertRows(deckAllocations, folderIdMap, card
     const deckId = folderIdMap.get(da.deck_id)
     const cardId = cardIdMap.get(da.card_id)
     if (!deckId || !cardId) continue
-    rows.push({ id: genId(), deck_id: deckId, user_id: userId, card_id: cardId, qty: da.qty || 1 })
+    const qty = da.qty || 1
+    rows.push({
+      id: genId(), deck_id: deckId, user_id: userId, card_id: cardId, qty,
+      trade_qty: da.trade_qty == null ? null : Math.min(Math.max(0, Number(da.trade_qty) || 0), qty),
+      trade_note: da.trade_note || null,
+    })
   }
   return rows
 }

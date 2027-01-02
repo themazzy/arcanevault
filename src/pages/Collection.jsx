@@ -31,6 +31,8 @@ import { invalidateOwnedCollectionQueries } from '../lib/queryInvalidation'
 import { getSelectedDisplayQuantity } from '../lib/collectionDisplay'
 import { useLibraryBrowserPreferences } from '../hooks/useLibraryBrowserPreferences'
 import { useCardDetailNav, cardPeek } from '../hooks/useCardDetailNav'
+import { isFolderForTrade, setTradeMarks, tileTradeQty, tradeOverrideFor } from '../lib/tradeMarks'
+import { getTradeSettings } from '../lib/tradePost'
 
 const DEBOUNCE_MS = 300
 const FOLDER_CARDS_STALE_MS = 10 * 60 * 1000
@@ -56,7 +58,11 @@ function buildCardFolderMap(folderRows, linkRows) {
     const folder = folderById[folderId]
     if (!folder) continue
     if (!map[row.card_id]) map[row.card_id] = []
-    map[row.card_id].push({ id: folder.id, name: folder.name, type: folder.type, qty: row.qty || 1 })
+    map[row.card_id].push({
+      id: folder.id, name: folder.name, type: folder.type, qty: row.qty || 1,
+      // Trade marks ride along so a tile can badge its own copies on offer.
+      tradeQty: row.trade_qty ?? null, forTrade: isFolderForTrade(folder),
+    })
   }
   return map
 }
@@ -98,7 +104,7 @@ function OrphanModal({ cards, folders, userId, onAssigned, onDeleted }) {
 
       const { data: savedRows, error: err } = await sb.from(table)
         .upsert(rows, { onConflict: `${fk},card_id` })
-        .select(isDeck ? 'id,deck_id,user_id,card_id,qty' : 'id,folder_id,card_id,qty,updated_at')
+        .select(isDeck ? 'id,deck_id,user_id,card_id,qty' : 'id,folder_id,card_id,qty,trade_qty,updated_at')
       if (err) throw err
       if (isDeck) await putDeckAllocations(savedRows || [])
       else await putFolderCards(savedRows || [])
@@ -259,6 +265,15 @@ export default function CollectionPage() {
     staleTime: FOLDER_CARDS_STALE_MS,
     enabled: !!user?.id,
   })
+
+  // "Offer my whole collection" (Trade Post setup) badges every tile.
+  const tradeSettingsQuery = useQuery({
+    queryKey: ['tradeSettings', user?.id],
+    queryFn: () => getTradeSettings(user.id),
+    staleTime: FOLDER_CARDS_STALE_MS,
+    enabled: !!user?.id,
+  })
+  const tradeAll = !!tradeSettingsQuery.data?.trade_all
 
   // Which card keys the last metadata fetch was ASKED for — not which it
   // returned. That distinction is what keeps the refetch below from looping:
@@ -848,6 +863,56 @@ export default function CollectionPage() {
     toast.success(`Deleted ${selectedQty} ${selectedQty === 1 ? 'card' : 'cards'}.`)
   }
 
+  // Marks (or unmarks) the selected copies for the Trade Post. Nothing moves:
+  // each tile is one placement, and its mark is an override on that placement
+  // (inside a marked binder/deck or collection, unmarking is an exclusion).
+  const handleMarkForTrade = async (forTrade) => {
+    if (blockOfflineChange()) return
+    const entries = []
+    for (const key of selected) {
+      const card = displayCards.find(c => (c._displayKey || c.id) === key)
+      const placement = card?._displayFolder
+      if (!placement) continue
+      entries.push({
+        folderId: placement.id,
+        cardId: card.id,
+        selected: splitState.get(key) ?? 1,
+        qty: tradeOverrideFor({
+          forTrade,
+          selectedQty: splitState.get(key) ?? 1,
+          placementQty: placement.qty,
+          scopeActive: tradeAll || !!placement.forTrade,
+        }),
+      })
+    }
+    if (!entries.length) return
+    try {
+      await setTradeMarks(entries)
+      const byKey = new Map(entries.map(e => [`${e.folderId}:${e.cardId}`, e]))
+      setCardFolderMap(prev => {
+        const next = { ...prev }
+        for (const entry of entries) {
+          const list = next[entry.cardId]
+          if (!list) continue
+          next[entry.cardId] = list.map(f => {
+            const hit = byKey.get(`${f.id}:${entry.cardId}`)
+            if (!hit) return f
+            return { ...f, tradeQty: hit.qty == null ? null : Math.min(hit.qty, f.qty || 1) }
+          })
+        }
+        return next
+      })
+      const copies = entries.reduce((sum, e) => sum + e.selected, 0)
+      toast.success(forTrade
+        ? `Marked ${copies} ${copies === 1 ? 'copy' : 'copies'} for trade.`
+        : `Stopped offering ${entries.length} ${entries.length === 1 ? 'card' : 'cards'}.`)
+      clearSelect()
+      queryClient.invalidateQueries({ queryKey: ['folderPlacements', user.id] })
+    } catch (e) {
+      toast.error(e?.message || 'Could not update trade marks.')
+    }
+  }
+
   const handleMoveToFolder = async (folder) => {
     if (blockOfflineChange()) return
     const selectedRows = []
@@ -921,7 +986,7 @@ export default function CollectionPage() {
     if (payload.length) {
       const selectColumns = folder.type === 'deck'
         ? 'id, deck_id, card_id, user_id, qty'
-        : 'id, folder_id, card_id, qty, updated_at'
+        : 'id, folder_id, card_id, qty, trade_qty, updated_at'
       const { data: upsertedRows, error: moveErr } = await sb
         .from(placementTable)
         .upsert(payload, { onConflict: `${placementKey},card_id` })
@@ -1000,7 +1065,7 @@ export default function CollectionPage() {
     const sourceBinderIds = [...new Set(sourceMoves.filter(r => r.sourceFolder.type !== 'deck').map(r => r.sourceFolder.id))]
     const sourceDeckIds = [...new Set(sourceMoves.filter(r => r.sourceFolder.type === 'deck').map(r => r.sourceFolder.id))]
     if (sourceBinderIds.length) {
-      const { data: freshFc } = await sb.from('folder_cards').select('id, folder_id, card_id, qty, updated_at').in('folder_id', sourceBinderIds)
+      const { data: freshFc } = await sb.from('folder_cards').select('id, folder_id, card_id, qty, trade_qty, updated_at').in('folder_id', sourceBinderIds)
       await replaceLocalFolderCards(sourceBinderIds, freshFc || []).catch(() => {})
     }
     if (sourceDeckIds.length) {
@@ -1240,6 +1305,7 @@ export default function CollectionPage() {
             _displayKey: `${card.id}:${f.type}:${f.id}`,
             _displayFolder: f,
             _folder_qty: f.qty || 1,
+            _trade_qty: tileTradeQty(card, f, tradeAll),
             _multiFolder: true,
           })
         })
@@ -1250,12 +1316,13 @@ export default function CollectionPage() {
           _displayKey: card.id,
           _displayFolder: folders?.[0] || null,
           _folder_qty: folderQty,
+          _trade_qty: tileTradeQty(card, folders?.[0] || null, tradeAll),
         })
       }
     }
     endDisplay()
     return result
-  }, [filtered, cardFolderMap, filters])
+  }, [filtered, cardFolderMap, filters, tradeAll])
 
   const selectedQty = useMemo(
     () => getSelectedDisplayQuantity(displayCards, selected, splitState),
@@ -1458,6 +1525,7 @@ export default function CollectionPage() {
             onDeselectAll={clearSelect}
             onDelete={handleBulkDelete}
             onMoveToFolder={handleMoveToFolder}
+            onMarkForTrade={handleMarkForTrade}
             folders={folders}
             onCreateFolder={async (type, name) => {
               const { data: newFolder } = await sb.from('folders')

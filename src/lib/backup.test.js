@@ -54,11 +54,21 @@ describe('buildFolderInsertRows', () => {
     ]
     const { rows, idMap } = buildFolderInsertRows(folders, 'user-1', genId)
     expect(rows).toEqual([
-      { id: 'new-0', user_id: 'user-1', name: 'Binder A', type: 'binder', description: null },
-      { id: 'new-1', user_id: 'user-1', name: 'Deck B', type: 'deck', description: '{}' },
+      { id: 'new-0', user_id: 'user-1', name: 'Binder A', type: 'binder', description: null, for_trade: false },
+      { id: 'new-1', user_id: 'user-1', name: 'Deck B', type: 'deck', description: '{}', for_trade: false },
     ])
     expect(idMap.get('old-1')).toBe('new-0')
     expect(idMap.get('old-2')).toBe('new-1')
+  })
+
+  it('keeps trade marks, and restores a pre-2027 For Trade binder as a marked binder', () => {
+    counter = 0
+    const { rows } = buildFolderInsertRows([
+      { id: 'a', name: 'Trades', type: 'binder', description: null, for_trade: true },
+      { id: 'b', name: 'For Trade', type: 'binder', description: '{"isTradeBinder":true}' },
+      { id: 'c', name: 'Deck', type: 'deck', description: '{"isTradeBinder":true}' },
+    ], 'user-1', genId)
+    expect(rows.map(r => r.for_trade)).toEqual([true, true, false])
   })
 })
 
@@ -133,7 +143,7 @@ describe('buildFolderCardInsertRows', () => {
       { folder_id: 'missing-folder', card_id: 'c-old', qty: 1 },
     ], folderIdMap, cardIdMap, genId)
     expect(rows).toEqual([
-      { id: 'new-0', folder_id: 'f-new', card_id: 'c-new', qty: 3, trade_note: 'note' },
+      { id: 'new-0', folder_id: 'f-new', card_id: 'c-new', qty: 3, trade_qty: null, trade_note: 'note' },
     ])
   })
 
@@ -155,7 +165,16 @@ describe('buildDeckAllocationInsertRows', () => {
     const folderIdMap = new Map([['d-old', 'd-new']])
     const cardIdMap = new Map([['c-old', 'c-new']])
     const rows = buildDeckAllocationInsertRows([{ deck_id: 'd-old', card_id: 'c-old', qty: 2 }], folderIdMap, cardIdMap, 'user-1', genId)
-    expect(rows).toEqual([{ id: 'new-0', deck_id: 'd-new', user_id: 'user-1', card_id: 'c-new', qty: 2 }])
+    expect(rows).toEqual([{ id: 'new-0', deck_id: 'd-new', user_id: 'user-1', card_id: 'c-new', qty: 2, trade_qty: null, trade_note: null }])
+  })
+
+  it('keeps a trade mark, never above the copies restored', () => {
+    counter = 0
+    const rows = buildDeckAllocationInsertRows(
+      [{ deck_id: 'd-old', card_id: 'c-old', qty: 2, trade_qty: 5, trade_note: 'NM' }],
+      new Map([['d-old', 'd-new']]), new Map([['c-old', 'c-new']]), 'user-1', genId)
+    expect(rows[0].trade_qty).toBe(2)
+    expect(rows[0].trade_note).toBe('NM')
   })
 })
 

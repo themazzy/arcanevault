@@ -83,6 +83,12 @@ describe('matchGiveToOwnedRows', () => {
     expect(matched[0].row.id).toBe('trade')
   })
 
+  it('prefers a copy marked for trade when a card sits in several folders', () => {
+    const rows = [row({ id: 'other', sourceId: 'binder-a' }), row({ id: 'marked', sourceId: 'binder-b', forTrade: true })]
+    const { matched } = matchGiveToOwnedRows([BOLT], rows, { preferRow: r => r.forTrade })
+    expect(matched[0].row.id).toBe('marked')
+  })
+
   it('falls back to a name match when the entry is free text', () => {
     const freeText = { name: 'lightning bolt' }
     const { matched, unmatched } = matchGiveToOwnedRows([freeText], [row()])

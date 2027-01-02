@@ -95,7 +95,7 @@ export default function PrivacyPage() {
                 </tr>
                 <tr>
                   <td>Public profile and trade post</td>
-                  <td>Nickname, profile bio and layout, showcased decks, the contents of your &quot;For Trade&quot; binder and any wishlists you feature</td>
+                  <td>Nickname, profile bio and layout, showcased decks, the cards you mark for trade (with any trade notes) and any wishlists you feature</td>
                   <td>To render your public profile and trade post pages, which are readable by anyone with the link and are only created when you opt in.</td>
                 </tr>
                 <tr>

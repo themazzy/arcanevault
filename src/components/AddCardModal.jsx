@@ -679,7 +679,7 @@ function AddFlow({ userId, onClose, onSaved, folderMode = false, defaultFolderTy
           if (links.length) {
             const linkReturnColumns = folderType === 'deck'
               ? 'id,deck_id,user_id,card_id,qty'
-              : 'id,folder_id,card_id,qty,updated_at'
+              : 'id,folder_id,card_id,qty,trade_qty,updated_at'
             const { data: linkRows, error: linkSaveErr } = await sb.from(placementTable)
               .upsert(links, { onConflict: `${placementKey},card_id` })
               .select(linkReturnColumns)

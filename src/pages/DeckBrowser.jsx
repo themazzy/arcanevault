@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { sb } from '../lib/supabase'
 import { getPrice, formatPrice, getScryfallKey } from '../lib/scryfall'
 import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
@@ -10,7 +11,7 @@ import { useToast } from '../components/ToastContext'
 import { CardDetail, FilterBar, BulkActionBar, EMPTY_FILTERS } from '../components/CardComponents'
 import { EmptyState, LibraryEmptyState, Button, ConfirmModal, DropdownMenu, DropdownTrigger } from '../components/UI'
 import { BrowserSkeleton } from '../components/Skeletons'
-import { ChevronLeftIcon, EditIcon, ImageIcon, ImportIcon, ExportIcon, AddIcon, BuilderIcon, DeckIcon, RemoveIcon, SettingsIcon, DeleteIcon } from '../icons'
+import { ChevronLeftIcon, EditIcon, ImageIcon, ImportIcon, ExportIcon, AddIcon, BuilderIcon, DeckIcon, RemoveIcon, SettingsIcon, DeleteIcon, TradingIcon } from '../icons'
 import AddCardModal from '../components/AddCardModal'
 import CardArtPicker from '../components/CardArtPicker'
 import ExportModal from '../components/ExportModal'
@@ -36,6 +37,8 @@ import { CAT_ORDER, getCardCategoryFromCard } from '../lib/cardCategory'
 import { boardForCard } from '../lib/attractions'
 import { useLibraryBrowserPreferences } from '../hooks/useLibraryBrowserPreferences'
 import { useAllFolders } from '../hooks/useAllFolders'
+import { isFolderForTrade, placementTradeQty, setFolderForTrade, setTradeMarks, tradeOverrideFor } from '../lib/tradeMarks'
+import { getTradeSettings } from '../lib/tradePost'
 
 // Keep in sync with `.floatingImg` in DeckBrowser.module.css — CardImg picks the
 // image tier from the width the preview actually paints at.
@@ -105,7 +108,7 @@ async function addPlacementRows(targetFolder, userId, rows) {
         const { data, error: updateErr } = await sb.from('folder_cards')
           .update({ qty: (existing.qty || 0) + (row.qty || 0) })
           .eq('id', existing.id)
-          .select('id,folder_id,card_id,qty,updated_at')
+          .select('id,folder_id,card_id,qty,trade_qty,updated_at')
           .single()
       if (updateErr) throw updateErr
       if (data) saved.push(data)
@@ -114,7 +117,7 @@ async function addPlacementRows(targetFolder, userId, rows) {
     }
   }
   if (inserts.length) {
-    const { data, error: insertErr } = await sb.from('folder_cards').insert(inserts).select('id,folder_id,card_id,qty,updated_at')
+    const { data, error: insertErr } = await sb.from('folder_cards').insert(inserts).select('id,folder_id,card_id,qty,trade_qty,updated_at')
     if (insertErr) throw insertErr
     saved.push(...(data || []))
   }
@@ -138,6 +141,17 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
   const allFolders = useMemo(() => ownedFolders.filter(f => !isGroupFolder(f)), [ownedFolders])
   const setAllFolders = setOwnedFolders
   const [linkedDirty, setLinkedDirty] = useState(false)
+  // The deck's own trade mark (everything in it, now and later) and the
+  // account-wide "whole collection" mark from the Trade Post setup.
+  const [deckForTrade, setDeckForTrade] = useState(() => isFolderForTrade(folder))
+  useEffect(() => { setDeckForTrade(isFolderForTrade(folder)) }, [folder])
+  const tradeSettingsQuery = useQuery({
+    queryKey: ['tradeSettings', user?.id],
+    queryFn: () => getTradeSettings(user.id),
+    staleTime: 5 * 60 * 1000,
+    enabled: !!user?.id,
+  })
+  const tradeAll = !!tradeSettingsQuery.data?.trade_all
   const [folderDescription, setFolderDescription] = useState(folder?.description || '{}')
   const [showArtPicker, setShowArtPicker] = useState(false)
   const [creatingBuilderLink, setCreatingBuilderLink] = useState(false)
@@ -406,7 +420,7 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
       const cardById = Object.fromEntries(localCards.map(c => [c.id, c]))
       const cardList = allocs
         .filter(a => cardById[a.card_id])
-        .map(a => ({ ...cardById[a.card_id], _folder_qty: a.qty, _allocation_id: a.id }))
+        .map(a => ({ ...cardById[a.card_id], _folder_qty: a.qty, _allocation_id: a.id, _trade_mark: a.trade_qty ?? null }))
       setCards(cardList)
       // Drop the spinner as soon as cards are on screen — remote reconcile can run async.
       setLoading(false)
@@ -429,6 +443,7 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
           user_id: row.user_id,
           card_id: row.card_id,
           qty: row.qty,
+          trade_qty: row.trade_qty ?? null,
           updated_at: row.updated_at,
         })))
         const remoteCardList = remote.map(row => ({
@@ -444,10 +459,11 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
           purchase_price: row.purchase_price,
           _folder_qty: row.qty,
           _allocation_id: row.id,
+          _trade_mark: row.trade_qty ?? null,
         }))
         // Only re-render if remote differs from what's already shown
         setCards(prev => {
-          const sig = l => l.map(c => `${c.id}|${c._folder_qty ?? c.qty}|${c._allocation_id}`).sort().join(',')
+          const sig = l => l.map(c => `${c.id}|${c._folder_qty ?? c.qty}|${c._allocation_id}|${c._trade_mark ?? "-"}`).sort().join(',')
           return sig(prev) === sig(remoteCardList) ? prev : remoteCardList
         })
         const map = await loadCardMapWithSharedPrices(remoteCardList)
@@ -638,7 +654,7 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
       } else {
         await addPlacementRows(targetFolder, user.id, insertRows)
         const { data: freshDestFc } = await sb.from('folder_cards')
-          .select('id, folder_id, card_id, qty, updated_at')
+          .select('id, folder_id, card_id, qty, trade_qty, updated_at')
           .eq('folder_id', targetFolder.id)
           .in('card_id', insertRows.map(r => r.card_id))
         if (freshDestFc?.length) await putFolderCards(freshDestFc).catch(() => {})
@@ -693,7 +709,66 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
     return m
   }, [cards])
 
-  const filtered = useFilterWorker({ cards, sfMap, search, sort, filters, priceSource: price_source })
+  const tradeCards = useMemo(() => cards.map(c => {
+    const tradeQty = placementTradeQty({
+      qty: c._folder_qty ?? c.qty,
+      tradeQty: c._trade_mark,
+      folderForTrade: deckForTrade,
+      tradeAll,
+    })
+    return c._trade_qty === tradeQty ? c : { ...c, _trade_qty: tradeQty }
+  }), [cards, deckForTrade, tradeAll])
+
+  const handleMarkForTrade = async (forTrade) => {
+    const qtyById = new Map(cards.map(c => [c.id, c._folder_qty ?? c.qty ?? 1]))
+    const entries = [...selectedCards].map(id => ({
+      folderId: folder.id,
+      cardId: id,
+      selected: splitState.get(id) ?? 1,
+      qty: tradeOverrideFor({
+        forTrade,
+        selectedQty: splitState.get(id) ?? 1,
+        placementQty: qtyById.get(id),
+        scopeActive: tradeAll || deckForTrade,
+      }),
+    }))
+    if (!entries.length) return
+    try {
+      await setTradeMarks(entries)
+      const byId = new Map(entries.map(e => [e.cardId, e.qty]))
+      setCards(prev => prev.map(c => {
+        if (!byId.has(c.id)) return c
+        const q = byId.get(c.id)
+        return { ...c, _trade_mark: q == null ? null : Math.min(q, c._folder_qty ?? c.qty ?? 1) }
+      }))
+      const copies = entries.reduce((sum, e) => sum + e.selected, 0)
+      toast.success(forTrade
+        ? `Marked ${copies} ${copies === 1 ? 'copy' : 'copies'} for trade.`
+        : `Stopped offering ${entries.length} ${entries.length === 1 ? 'card' : 'cards'}.`)
+      clearSelect()
+      void invalidatePlacementCaches()
+    } catch (e) {
+      toast.error(e?.message || 'Could not update trade marks.')
+    }
+  }
+
+  const toggleDeckForTrade = async () => {
+    const next = !deckForTrade
+    try {
+      await setFolderForTrade(folder.id, next)
+      setDeckForTrade(next)
+      // The server drops positive copy counts the new mark covers; exclusions stay.
+      if (next) setCards(prev => prev.map(c => (c._trade_mark > 0 ? { ...c, _trade_mark: null } : c)))
+      toast.success(next
+        ? `Everything in ${deckName} is now offered on your trade post.`
+        : `${deckName} is no longer offered for trade.`)
+      void invalidatePlacementCaches({ includeFolders: true })
+    } catch (e) {
+      toast.error(e?.message || 'Could not update the trade mark.')
+    }
+  }
+
+  const filtered = useFilterWorker({ cards: tradeCards, sfMap, search, sort, filters, priceSource: price_source })
 
   const availableSets = useMemo(() => {
     const seen = {}
@@ -845,6 +920,12 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
               </h1>
             )}
             <div className={styles.headerMeta}>
+              {deckForTrade && (
+                <>
+                  <span className={styles.tradeTag}><TradingIcon size={10} /> For trade</span>
+                  <span className={styles.metaSep} aria-hidden="true">·</span>
+                </>
+              )}
               <span>{totalQty} cards</span>
               <span className={styles.metaSep} aria-hidden="true">·</span>
               <span className={styles.deckValue}>{formatPrice(totalValue, price_source)}</span>
@@ -868,6 +949,7 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
                 {({ close }) => (
                   <div className={uiStyles.responsiveMenuList}>
                     <button className={uiStyles.responsiveMenuAction} onClick={() => { startRenameDeck(); close() }}><span><EditIcon size={13} /> Rename</span></button>
+                    <button className={uiStyles.responsiveMenuAction} onClick={() => { toggleDeckForTrade(); close() }}><span><TradingIcon size={13} /> {deckForTrade ? 'Stop offering for trade' : 'Mark all for trade'}</span></button>
                     {onSetBackground && (
                       <button className={uiStyles.responsiveMenuAction} onClick={() => { setShowArtPicker(true); close() }}><span><ImageIcon size={13} /> Set background art</span></button>
                     )}
@@ -931,6 +1013,7 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
           onExport={() => setShowExport(true)}
           onDelete={onDelete ? () => onDelete(totalQty === 0) : undefined}
           deleteLabel="Delete deck"
+          tradeAction={{ label: deckForTrade ? 'Stop offering for trade' : 'Mark all for trade', onClick: toggleDeckForTrade }}
           bulkBarVisible={selectMode && selectedCards.size > 0}
         />
       </div>}
@@ -951,6 +1034,7 @@ export default function DeckBrowser({ folder, onBack, onDelete, onSetBackground 
           onDeselectAll={() => clearSelect()}
           onDelete={handleBulkDelete}
           onMoveToFolder={handleMoveToFolder}
+          onMarkForTrade={handleMarkForTrade}
           folders={allFolders.filter(f => f.id !== folder.id)}
           floatingMobile
           onCreateFolder={async (type, name) => {

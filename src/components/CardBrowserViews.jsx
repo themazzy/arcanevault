@@ -9,7 +9,7 @@ import { countActive } from './CardComponents'
 import uiStyles from './UI.module.css'
 import { useBottomBarClearance, MOBILE_TOOLBAR_HEIGHT, HEADER_TOOLBAR_QUERY } from './bottomBarClearance'
 import styles from '../pages/DeckBrowser.module.css'
-import { AddIcon, CheckIcon, DeleteIcon, ExportIcon, FilterIcon, GridViewIcon, ImportIcon, SettingsIcon, SortIcon, StacksViewIcon, TextViewIcon, TableViewIcon } from '../icons'
+import { AddIcon, CheckIcon, DeleteIcon, ExportIcon, FilterIcon, GridViewIcon, ImportIcon, SettingsIcon, SortIcon, StacksViewIcon, TextViewIcon, TableViewIcon, TradingIcon } from '../icons'
 import { CAT_ORDER, CAT_COLORS, getCardCategoryFromCard } from '../lib/cardCategory'
 import { TYPE_GROUPS, classifyCardType } from '../lib/cardTypeGroup'
 import {
@@ -653,6 +653,11 @@ function StackCard({ card, sf, idx, isPushedDown, priceSource, stackWidth, selec
           : <div className={styles.stackCardPlaceholder}>{card.name}</div>}
         {totalQty > 1 && !isSelected && <div className={styles.stackQty}>×{totalQty}</div>}
         {card.foil && <div className={styles.stackFoil}><Badge variant="foil">Foil</Badge></div>}
+        {card._trade_qty > 0 && (
+          <div className={styles.tradeMark} aria-label={`${card._trade_qty} for trade`}>
+            Trade{card._trade_qty < totalQty ? ` ×${card._trade_qty}` : ''}
+          </div>
+        )}
         {selectMode && isSelected && totalQty > 1 && (
           <div className={styles.qtyOverlay}>
             <button className={styles.qtyOverlayBtn} onClick={e => { e.stopPropagation(); onAdjustQty?.(key, +1, totalQty) }}>+</button>
@@ -797,6 +802,11 @@ function GridCard({ card, sf, priceSource, selectMode, isSelected, onSelect, onT
         {img ? <CardImg url={img} width={spec.px} alt={card.name} className={styles.gridImg} loading="lazy" {...NON_DRAGGABLE_IMG_PROPS} /> : <div className={styles.gridImgPlaceholder}>{card.name}</div>}
         {totalQty > 1 && !isSelected && <div className={styles.gridQty}>×{totalQty}</div>}
         {card.foil && <div className={styles.gridFoil}><Badge variant="foil">Foil</Badge></div>}
+        {card._trade_qty > 0 && (
+          <div className={styles.tradeMark} aria-label={`${card._trade_qty} for trade`}>
+            Trade{card._trade_qty < totalQty ? ` ×${card._trade_qty}` : ''}
+          </div>
+        )}
         {selectMode && isSelected && totalQty > 1 && (
           <div className={styles.qtyOverlay}>
             <button className={styles.qtyOverlayBtn} onClick={e => { e.stopPropagation(); onAdjustQty?.(key, +1, totalQty) }}>+</button>
@@ -972,6 +982,8 @@ export function CardBrowserViewControls({
   onExport,
   onDelete,
   deleteLabel = 'Delete',
+  // { label, onClick }: the folder's own trade mark, e.g. "Mark binder for trade".
+  tradeAction = null,
   bulkBarVisible = false,
 }) {
   const activeFilters = countActive(filters)
@@ -1069,6 +1081,11 @@ export function CardBrowserViewControls({
           >
             {({ close }) => (
               <div className={uiStyles.responsiveMenuList}>
+                {tradeAction && (
+                  <button className={uiStyles.responsiveMenuAction} onClick={() => { tradeAction.onClick(); close() }}>
+                    <span><TradingIcon size={14} /> {tradeAction.label}</span>
+                  </button>
+                )}
                 {onImport && (
                   <button className={uiStyles.responsiveMenuAction} onClick={() => { onImport(); close() }}>
                     <span><ImportIcon size={14} /> Import</span>

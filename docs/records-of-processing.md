@@ -50,8 +50,8 @@ Internal document. Not published on the site; produced to a supervisory authorit
 
 - **Purpose:** publish content the user has chosen to make public.
 - **Legal basis:** Art 6(1)(a) — consent, given by the act of publishing; withdrawn by unpublishing.
-- **Personal data:** nickname, bio, showcased decks, "For Trade" binder contents, featured
-  wishlists, join date, deck count.
+- **Personal data:** nickname, bio, showcased decks, the cards marked for trade (with any trade
+  notes), featured wishlists, join date, deck count.
 - **Recipients:** the public internet, including search engines and social link crawlers.
 - **Retention:** until the user unpublishes or deletes the account. Third-party caches (social
   preview caches, search indexes) may persist beyond that and are outside the controller's control.

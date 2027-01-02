@@ -773,9 +773,9 @@ export default function HelpPage() {
             <article className={styles.infoCard}>
               <h3>Trade Post</h3>
               <p>
-                A public page at your trade link showing the cards in your protected <strong>For Trade</strong>
-                binder (your haves) and the wishlists you choose to feature (your wants). Toggle “open to
-                trades” when you’re ready to share it.
+                A public page at your trade link showing the cards you mark for trade (your haves) and the
+                wishlists you choose to feature (your wants). Toggle “open to trades” when you’re ready to
+                share it.
               </p>
             </article>
             <article className={styles.infoCard}>
@@ -788,10 +788,12 @@ export default function HelpPage() {
             </article>
           </div>
 
-          <Callout kind="tip" title="Cards you trade away stay in your collection">
-            Your “For Trade” binder is a normal, protected binder: the cards in it are still owned and
-            counted in your collection. It just marks what you’re willing to trade. Add or remove cards
-            from it in Binders.
+          <Callout kind="tip" title="Marking a card for trade never moves it">
+            Cards stay in the binder or deck they live in. Select cards in Collection, a binder or a deck
+            and tap <strong>Trade…</strong> to mark some copies, or use a binder’s or deck’s menu to
+            <strong> Mark all for trade</strong> (cards added later are offered too). To offer everything
+            you own, switch on <strong>Offer my whole collection</strong> in the Trade Post setup. Inside
+            a marked binder, deck or collection, <strong>Trade… → Stop offering</strong> leaves a card out.
           </Callout>
 
           <Callout kind="note" title="Prices are informational">
@@ -1097,8 +1099,8 @@ export default function HelpPage() {
 
           <Callout kind="tip" title="Want to share what you trade?">
             Wishlists are no longer shared on their own. Instead, open a <strong>Trade Post</strong> from
-            the Trading page: it publishes the cards in your “For Trade” binder plus the wishlists you
-            choose to feature, and other players can send you trade proposals from it.
+            the Trading page: it publishes the cards you mark for trade plus the wishlists you choose to
+            feature, and other players can send you trade proposals from it.
           </Callout>
 
           <Callout kind="note" title="Privacy is opt-in">

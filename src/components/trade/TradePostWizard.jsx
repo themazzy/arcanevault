@@ -6,19 +6,17 @@ import { useSettings } from '../SettingsContext'
 import { useToast } from '../ToastContext'
 import { Button, Modal, EmptyState, SearchInput } from '../UI'
 import CardImg from '../CardImg'
-import { isGroupFolder } from '../../lib/collectionFetchers'
+import { isGroupFolder, loadOwnedCardsByIds } from '../../lib/collectionFetchers'
 import { getPublicAppUrl } from '../../lib/publicUrl'
-import { ensureTradeBinder } from '../../lib/tradeBinder'
-import {
-  getTradeSettings, setTradeSettings,
-  getTradeBinderCards, setTradeCardOptions,
-} from '../../lib/tradePost'
-import { CheckIcon, EditIcon } from '../../icons'
+import { getTradeSettings, setTradeSettings } from '../../lib/tradePost'
+import { getMyTradeHaves, setFolderForTrade, setTradeAll as saveTradeAll, setTradeNote } from '../../lib/tradeMarks'
+import { queryClient } from '../../lib/queryClient'
+import { CheckIcon, EditIcon, TradingIcon } from '../../icons'
 import styles from './TradePostWizard.module.css'
 
 // Guided setup for a Trade Post, modelled on the deck Build Assistant: a node
 // stepper with one concern per step. The previous single-page version stacked
-// availability, every card in the For Trade binder, and the wishlist picker in
+// availability, every card on offer, and the wishlist picker in
 // one column — so choosing which wishlists to feature meant scrolling past a
 // hundred card rows to reach them. Each of those is now its own step.
 
@@ -28,6 +26,28 @@ const STEPS = [
   { id: 'wants', label: 'Looking for' },
   { id: 'share', label: 'Share' },
 ]
+
+// The list is for notes and a quick check; the public post itself pages past
+// this, so a whole collection doesn't render thousands of rows here.
+const HAVES_SHOWN = 200
+
+// Offered card rows with display fields, sorted by name.
+async function loadHaves(userId) {
+  const offered = await getMyTradeHaves()
+  if (!offered.length) return []
+  const owned = await loadOwnedCardsByIds(userId, offered.map(h => h.cardId))
+  const byId = new Map(owned.map(c => [c.id, c]))
+  return offered
+    .map(h => {
+      const c = byId.get(h.cardId) || {}
+      return {
+        ...h,
+        name: c.name, set_code: c.set_code, collector_number: c.collector_number,
+        foil: !!c.foil, image_uri: c.image_uri,
+      }
+    })
+    .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+}
 
 export default function TradePostWizard({ onClose, onSaved }) {
   const { user } = useAuth()
@@ -40,6 +60,8 @@ export default function TradePostWizard({ onClose, onSaved }) {
   const [wantIds, setWantIds] = useState([])
   const [wishlists, setWishlists] = useState([])
   const [haves, setHaves] = useState([])
+  const [tradeAll, setTradeAll] = useState(false)
+  const [tradeFolders, setTradeFolders] = useState([])
   const [haveQuery, setHaveQuery] = useState('')
   const [editingNote, setEditingNote] = useState(null)
   const [copied, setCopied] = useState(false)
@@ -51,11 +73,12 @@ export default function TradePostWizard({ onClose, onSaved }) {
     ;(async () => {
       setLoading(true)
       try {
-        const binder = await ensureTradeBinder(user.id)
-        const [{ trade_open, trade_wants }, listRes, binderCards] = await Promise.all([
+        const [{ trade_open, trade_wants, trade_all }, listRes, markedRes, offered] = await Promise.all([
           getTradeSettings(user.id),
           sb.from('folders').select('id,name,type,description').eq('user_id', user.id).eq('type', 'list'),
-          binder ? getTradeBinderCards(binder.id) : Promise.resolve([]),
+          sb.from('folders').select('id,name,type,description').eq('user_id', user.id)
+            .in('type', ['binder', 'deck']).eq('for_trade', true).order('name'),
+          loadHaves(user.id),
         ])
         if (cancelled) return
         const lists = (listRes.data || []).filter(f => !isGroupFolder(f))
@@ -74,9 +97,11 @@ export default function TradePostWizard({ onClose, onSaved }) {
         if (cancelled) return
 
         setOpen(trade_open)
+        setTradeAll(trade_all)
         setWantIds(trade_wants)
         setWishlists(lists.map((l, i) => ({ ...l, itemCount: counts[i] })))
-        setHaves(binderCards)
+        setTradeFolders((markedRes.data || []).filter(f => !isGroupFolder(f)))
+        setHaves(offered)
       } catch {
         if (!cancelled) toast.error('Could not load your trade post.')
       } finally {
@@ -113,10 +138,45 @@ export default function TradePostWizard({ onClose, onSaved }) {
     await persist({ trade_wants: next })
   }
 
-  const saveNote = (folderCardId, note) => {
-    setHaves(prev => prev.map(h => h.folderCardId === folderCardId ? { ...h, note } : h))
+  const refreshHaves = useCallback(async () => {
+    try {
+      setHaves(await loadHaves(user.id))
+    } catch {
+      toast.error('Could not load the cards you offer.')
+    }
+  }, [user?.id, toast])
+
+  const toggleTradeAll = async () => {
+    const next = !tradeAll
+    setTradeAll(next)
+    try {
+      await saveTradeAll(next)
+      onSaved?.()
+    } catch {
+      setTradeAll(!next)
+      toast.error('Could not save trade settings.')
+      return
+    }
+    queryClient.invalidateQueries({ queryKey: ['tradeSettings', user.id] })
+    queryClient.invalidateQueries({ queryKey: ['folderPlacements', user.id] })
+    refreshHaves()
+  }
+
+  const stopOfferingFolder = async (folder) => {
+    try {
+      await setFolderForTrade(folder.id, false)
+      setTradeFolders(prev => prev.filter(f => f.id !== folder.id))
+      onSaved?.()
+      refreshHaves()
+    } catch {
+      toast.error('Could not update the trade mark.')
+    }
+  }
+
+  const saveNote = (cardId, note) => {
+    setHaves(prev => prev.map(h => h.cardId === cardId ? { ...h, note } : h))
     setEditingNote(null)
-    setTradeCardOptions(folderCardId, { trade_note: note || null })
+    setTradeNote(cardId, note)
       .catch(() => toast.error('Could not save the note.'))
   }
 
@@ -135,6 +195,8 @@ export default function TradePostWizard({ onClose, onSaved }) {
     return haves.filter(h =>
       `${h.name || ''} ${h.set_code || ''} ${h.collector_number || ''}`.toLowerCase().includes(q))
   }, [haves, haveQuery])
+  const shownHaves = filteredHaves.slice(0, HAVES_SHOWN)
+  const offeredCopies = useMemo(() => haves.reduce((sum, h) => sum + (h.qty || 0), 0), [haves])
 
   const done = useMemo(() => ({
     availability: open && !!nickname,
@@ -226,10 +288,42 @@ export default function TradePostWizard({ onClose, onSaved }) {
           ) : step.id === 'haves' ? (
             <>
               <p className={styles.stepDesc}>
-                These are the exact copies in your <strong>For Trade</strong> binder — a specific printing and
-                finish out of your collection. Add or remove them in Binders; here you can leave a note about
-                condition or language.
+                Marking a card for trade never moves it. Mark single copies in Collection or any binder or
+                deck (<strong>Select → Trade…</strong>), or a whole binder or deck from its menu — cards you add
+                to it later are offered too.
               </p>
+
+              <button
+                type="button"
+                className={`${styles.bigToggle}${tradeAll ? ' ' + styles.bigToggleOn : ''}`}
+                aria-pressed={tradeAll}
+                onClick={toggleTradeAll}
+              >
+                <span className={styles.toggleTrack}><span className={styles.knob} /></span>
+                <span className={styles.toggleText}>
+                  <span className={styles.toggleTitle}>{tradeAll ? 'Offering my whole collection' : 'Offer my whole collection'}</span>
+                  <span className={styles.toggleSub}>
+                    {tradeAll
+                      ? 'Every card you own is listed, decks included, and new cards join automatically.'
+                      : 'Lists every card you own, decks included, without marking anything.'}
+                  </span>
+                </span>
+              </button>
+
+              {!tradeAll && tradeFolders.length > 0 && (
+                <div className={styles.markedFolders}>
+                  <span className={styles.markedFoldersLabel}>Marked binders and decks</span>
+                  {tradeFolders.map(f => (
+                    <div key={f.id} className={styles.markedFolder}>
+                      <TradingIcon size={12} />
+                      <span className={styles.markedFolderName}>{f.name}</span>
+                      <span className={styles.markedFolderType}>{f.type === 'deck' ? 'Deck' : 'Binder'}</span>
+                      <button type="button" className={styles.noteBtn} onClick={() => stopOfferingFolder(f)}>Stop</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className={styles.stepBar}>
                 {/* SearchInput puts `className` on a bare <input> with no base
                     styles — the field look and the flex sizing are separate. */}
@@ -241,19 +335,20 @@ export default function TradePostWizard({ onClose, onSaved }) {
                   onClear={() => setHaveQuery('')}
                   placeholder={`Filter ${haves.length} card${haves.length === 1 ? '' : 's'}…`}
                 />
-                <Link className={styles.manageLink} to="/binders">Manage in Binders →</Link>
+                <Link className={styles.manageLink} to="/collection">Mark in Collection →</Link>
               </div>
 
               {!haves.length ? (
                 <EmptyState>
-                  Your For Trade binder is empty. Add owned cards to it in Binders and they’ll be listed here.
+                  Nothing is marked for trade yet. Mark cards in Collection, a binder or a deck, or offer your whole
+                  collection above.
                 </EmptyState>
               ) : !filteredHaves.length ? (
                 <EmptyState>No cards match “{haveQuery}”.</EmptyState>
               ) : (
                 <div className={styles.haveList}>
-                  {filteredHaves.map(h => (
-                    <div key={h.folderCardId} className={styles.haveRow}>
+                  {shownHaves.map(h => (
+                    <div key={h.cardId} className={styles.haveRow}>
                       {h.image_uri
                         ? <CardImg className={styles.haveThumb} url={h.image_uri} forceTier="small" loading="lazy" />
                         : <div className={styles.haveThumbEmpty} />}
@@ -262,37 +357,42 @@ export default function TradePostWizard({ onClose, onSaved }) {
                         <div className={styles.haveSet}>
                           {(h.set_code || '').toUpperCase()} #{h.collector_number}{h.qty > 1 ? ` · ×${h.qty}` : ''}
                         </div>
-                        {editingNote === h.folderCardId ? (
+                        {editingNote === h.cardId ? (
                           <input
                             className={styles.haveNote}
                             autoFocus
                             defaultValue={h.note}
                             maxLength={160}
                             placeholder="Condition, language…"
-                            onBlur={e => saveNote(h.folderCardId, e.target.value.trim())}
+                            onBlur={e => saveNote(h.cardId, e.target.value.trim())}
                             onKeyDown={e => {
                               if (e.key === 'Enter') e.currentTarget.blur()
                               if (e.key === 'Escape') setEditingNote(null)
                             }}
                           />
                         ) : h.note ? (
-                          <button type="button" className={styles.noteText} onClick={() => setEditingNote(h.folderCardId)}>
+                          <button type="button" className={styles.noteText} onClick={() => setEditingNote(h.cardId)}>
                             “{h.note}”
                           </button>
                         ) : null}
                       </div>
-                      {editingNote !== h.folderCardId && !h.note && (
+                      {editingNote !== h.cardId && !h.note && (
                         <button
                           type="button"
                           className={styles.noteBtn}
-                          onClick={() => setEditingNote(h.folderCardId)}
-                          title="Add a note"
+                          onClick={() => setEditingNote(h.cardId)}
+                          aria-label={`Add a note to ${h.name || 'this card'}`}
                         >
                           <EditIcon size={12} /> Note
                         </button>
                       )}
                     </div>
                   ))}
+                  {filteredHaves.length > shownHaves.length && (
+                    <div className={styles.haveMore}>
+                      Showing {shownHaves.length} of {filteredHaves.length}. Filter to find a card.
+                    </div>
+                  )}
                 </div>
               )}
             </>
@@ -343,7 +443,7 @@ export default function TradePostWizard({ onClose, onSaved }) {
                   <span>Status</span><strong>{open ? 'Open to trades' : 'Closed'}</strong>
                 </div>
                 <div className={styles.summaryRow}>
-                  <span>Trading away</span><strong>{haves.length} card{haves.length === 1 ? '' : 's'}</strong>
+                  <span>Trading away</span><strong>{offeredCopies} card{offeredCopies === 1 ? '' : 's'}</strong>
                 </div>
                 <div className={styles.summaryRow}>
                   <span>Wishlists featured</span><strong>{wantIds.length}</strong>

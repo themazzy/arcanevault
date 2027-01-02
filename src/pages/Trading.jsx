@@ -33,7 +33,7 @@ import {
   deriveProposalSides, matchGiveToOwnedRows, pickPrintingForReceive, receiveCardNames,
   countActionable,
 } from '../lib/tradeProposals'
-import { isTradeBinder } from '../lib/tradeBinder'
+import { isFolderForTrade, placementTradeQty } from '../lib/tradeMarks'
 import styles from './Trading.module.css'
 import uiStyles from '../components/UI.module.css'
 
@@ -209,6 +209,9 @@ function buildCardFolderMap(folderRows, linkRows) {
       name: folder.name,
       type: folder.type,
       qty: row.qty || 1,
+      forTrade: placementTradeQty({
+        qty: row.qty, tradeQty: row.trade_qty ?? null, folderForTrade: isFolderForTrade(folder),
+      }) > 0,
     })
   }
   return map
@@ -639,7 +642,7 @@ export default function TradingPage() {
       }
 
       const { data: fetchedFolders, error: foldersError } = await sb.from('folders')
-        .select('id,name,type,description,updated_at,user_id')
+        .select('id,name,type,description,for_trade,updated_at,user_id')
         .eq('user_id', user.id)
         .order('name')
       if (foldersError) throw foldersError
@@ -651,7 +654,7 @@ export default function TradingPage() {
       let folderCardFrom = 0
       while (binderOrListIds.length) {
         const { data, error } = await sb.from('folder_cards')
-          .select('id,card_id,folder_id,qty,updated_at')
+          .select('id,card_id,folder_id,qty,trade_qty,updated_at')
           .in('folder_id', binderOrListIds)
           .range(folderCardFrom, folderCardFrom + 999)
         if (error) throw error
@@ -665,7 +668,7 @@ export default function TradingPage() {
       let deckAllocationFrom = 0
       while (deckIds.length) {
         const { data, error } = await sb.from('deck_allocations')
-          .select('id,card_id,deck_id,qty,user_id,updated_at')
+          .select('id,card_id,deck_id,qty,user_id,trade_qty,updated_at')
           .eq('user_id', user.id)
           .in('deck_id', deckIds)
           .range(deckAllocationFrom, deckAllocationFrom + 999)
@@ -773,6 +776,7 @@ export default function TradingPage() {
           sourceType: source.type,
           sourceName: source.name || '',
           qty: source.qty || 1,
+          forTrade: !!source.forTrade,
         })
       }
     }
@@ -1149,10 +1153,9 @@ export default function TradingPage() {
         const { give, receive } = deriveProposalSides(proposal)
 
         // Give side: resolve against the exact owned placements. Prefer copies
-        // sitting in the For Trade binder when a card is in several folders.
-        const tradeBinderId = folders.find(isTradeBinder)?.id || null
+        // marked for trade when a card is in several folders.
         const { matched, unmatched } = matchGiveToOwnedRows(give, tradeSearchRows, {
-          preferSourceId: tradeBinderId,
+          preferRow: row => row.forTrade,
         })
 
         const matchedCards = [...new Map(

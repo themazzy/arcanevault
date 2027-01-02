@@ -490,7 +490,7 @@ async function batchSaveCards({ userId, cards, folderId, folderType }) {
       .upsert(links, { onConflict: `${fk},card_id` })
       .select(destinationType === 'deck'
         ? 'id,deck_id,user_id,card_id,qty'
-        : 'id,folder_id,card_id,qty,updated_at')
+        : 'id,folder_id,card_id,qty,trade_qty,updated_at')
     if (linkErr) {
       if (insertedCardIds.length) await pruneUnplacedCards(insertedCardIds)
       throw new Error(linkErr.message)

@@ -308,7 +308,10 @@ function MoveToDialog({ folders, onMoveToFolder, onCreateFolder, onClose, allowe
 }
 
 // ── BulkActionBar ─────────────────────────────────────────────────────────────
-export function BulkActionBar({ selected, total, onSelectAll, onDeselectAll, onDelete, onMoveToFolder, folders, onCreateFolder, selectedQty, allowedFolderTypes = ['binder', 'deck'], floatingMobile = false }) {
+// `onMarkForTrade(forTrade)` is optional: surfaces whose selection is made of
+// owned placements pass it, and get a Trade menu that marks the selected copies
+// for the Trade Post (or clears them) without moving anything.
+export function BulkActionBar({ selected, total, onSelectAll, onDeselectAll, onDelete, onMoveToFolder, folders, onCreateFolder, selectedQty, allowedFolderTypes = ['binder', 'deck'], floatingMobile = false, onMarkForTrade = null }) {
   const [showMoveDialog, setShowMoveDialog] = useState(false)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const count = selectedQty ?? selected.size
@@ -331,6 +334,27 @@ export function BulkActionBar({ selected, total, onSelectAll, onDeselectAll, onD
         <button className={styles.bulkLink} onClick={onDeselectAll}>Deselect all</button>
       </div>
       <div className={styles.bulkActions}>
+        {onMarkForTrade && (
+          <DropdownMenu
+            title="Trade"
+            portal
+            direction="up"
+            trigger={({ toggle }) => (
+              <button type="button" className={styles.bulkBtn} onClick={toggle}>Trade…</button>
+            )}
+          >
+            {({ close }) => (
+              <div className={uiStyles.responsiveMenuList}>
+                <button type="button" className={uiStyles.responsiveMenuAction} onClick={() => { onMarkForTrade(true); close() }}>
+                  <span>Mark {count} for trade</span>
+                </button>
+                <button type="button" className={uiStyles.responsiveMenuAction} onClick={() => { onMarkForTrade(false); close() }}>
+                  <span>Stop offering {count === 1 ? 'it' : 'them'}</span>
+                </button>
+              </div>
+            )}
+          </DropdownMenu>
+        )}
         <button className={styles.bulkBtn} onClick={() => setShowMoveDialog(true)}>Move to…</button>
         <button className={`${styles.bulkBtn} ${styles.bulkDelete}`} onClick={() => setShowDeleteDialog(true)}>
           Delete {count}

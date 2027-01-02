@@ -111,6 +111,11 @@ function CardItem({ card, sfCard, loading, onClick, selectMode, isSelected, tota
         }
         {card.foil && <Badge variant="foil">Foil</Badge>}
         {displayQty > 1 && <div className={styles.qty}>x{displayQty}</div>}
+        {card._trade_qty > 0 && (
+          <div className={styles.tradeMark} aria-label={`${card._trade_qty} for trade`}>
+            Trade{card._trade_qty < displayQty ? ` ×${card._trade_qty}` : ''}
+          </div>
+        )}
         {selectMode && isSelected && totalQty > 1 && (
           <div className={styles.qtyOverlay}>
             <button className={styles.qtyBtn} onClick={e => { e.stopPropagation(); onAdjustQty?.(displayKey, +1, totalQty) }}>+</button>

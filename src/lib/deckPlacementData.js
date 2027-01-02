@@ -157,7 +157,7 @@ async function fetchFolderRows({ cardIds, folderIds }) {
   const rows = []
   if (cardIds?.length) {
     for (const chunk of chunks(cardIds)) {
-      const { data, error } = await sb.from('folder_cards').select('id,folder_id,card_id,qty,updated_at').in('card_id', chunk)
+      const { data, error } = await sb.from('folder_cards').select('id,folder_id,card_id,qty,trade_qty,updated_at').in('card_id', chunk)
       if (error) throw error
       rows.push(...(data || []))
     }
@@ -165,7 +165,7 @@ async function fetchFolderRows({ cardIds, folderIds }) {
   }
 
   for (const chunk of chunks(folderIds || [])) {
-    const { data, error } = await sb.from('folder_cards').select('id,folder_id,card_id,qty,updated_at').in('folder_id', chunk)
+    const { data, error } = await sb.from('folder_cards').select('id,folder_id,card_id,qty,trade_qty,updated_at').in('folder_id', chunk)
     if (error) throw error
     rows.push(...(data || []))
   }

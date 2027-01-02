@@ -66,15 +66,16 @@ const norm = (v) => (v == null ? '' : String(v)).trim().toLowerCase()
  * Match cards the viewer is giving away against their owned placement rows
  * (the `tradeSearchRows` shape from Trading.jsx: one row per card-per-folder).
  *
- * Proposal cards from the owner's For Trade binder carry a full print identity,
+ * Proposal cards from the owner's trade post carry a full print identity,
  * but a proposer's `offered` entries are free text — so this degrades from exact
  * print match down to a name match, and reports anything it could not place
  * instead of silently dropping it.
  *
- * `preferSourceId` biases toward a specific folder (the For Trade binder) when
- * the same card sits in several places.
+ * `preferSourceId` biases toward a specific folder, and `preferRow(row)` toward
+ * any row it returns true for (placements marked for trade), when the same card
+ * sits in several places.
  */
-export function matchGiveToOwnedRows(giveCards, rows, { preferSourceId = null } = {}) {
+export function matchGiveToOwnedRows(giveCards, rows, { preferSourceId = null, preferRow = null } = {}) {
   const matched = []
   const unmatched = []
   // Rows are consumed as they're used so two copies of a card in one proposal
@@ -93,6 +94,7 @@ export function matchGiveToOwnedRows(giveCards, rows, { preferSourceId = null } 
     if (sameName) s += 2
     if (sameFoil) s += 1
     if (preferSourceId && row.sourceId === preferSourceId) s += 8
+    else if (preferRow && preferRow(row)) s += 8
     return s
   }
 

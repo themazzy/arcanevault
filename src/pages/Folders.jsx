@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { sb } from '../lib/supabase'
 import { getScryfallKey, getPrice, formatPrice } from '../lib/scryfall'
 import { loadCardMapWithSharedPrices } from '../lib/sharedCardPrices'
@@ -10,7 +11,8 @@ import { useToast } from '../components/ToastContext'
 import { CardDetail, FilterBar, BulkActionBar, EMPTY_FILTERS } from '../components/CardComponents'
 import { EmptyState, LibraryEmptyState, SectionHeader, Button, Input, Modal, ResponsiveHeaderActions, DropdownMenu, DropdownTrigger, Select, SearchInput } from '../components/UI'
 import { BrowserSkeleton, TileGridSkeleton, ValueSkeleton } from '../components/Skeletons'
-import { isTradeBinder } from '../lib/tradeBinder'
+import { canMarkFolderForTrade, isFolderForTrade, placementTradeQty, setFolderForTrade as saveFolderForTrade, setTradeMarks, tradeOverrideFor } from '../lib/tradeMarks'
+import { getTradeSettings } from '../lib/tradePost'
 import { parseFolderBgUrl, withFolderBgUrl } from '../lib/folderBackground'
 import { getPublicAppUrl } from '../lib/publicUrl'
 import AddCardModal from '../components/AddCardModal'
@@ -21,7 +23,7 @@ import { CardBrowserViewControls, CardBrowserContent } from '../components/CardB
 import CardImg from '../components/CardImg'
 import DeckBrowser from './DeckBrowser'
 import styles from './Folders.module.css'
-import { CloseIcon, CheckIcon, AddIcon, ChevronLeftIcon, SettingsIcon, DeleteIcon, EditIcon, BinderIcon, DeckIcon, ImageIcon, ImportIcon, ExportIcon, RemoveIcon, SearchIcon, ShareIcon, SortIcon, StacksViewIcon } from '../icons'
+import { CloseIcon, CheckIcon, AddIcon, ChevronLeftIcon, SettingsIcon, DeleteIcon, EditIcon, BinderIcon, DeckIcon, ImageIcon, ImportIcon, ExportIcon, RemoveIcon, SearchIcon, ShareIcon, SortIcon, StacksViewIcon, TradingIcon } from '../icons'
 import uiStyles from '../components/UI.module.css'
 import { useLongPress } from '../hooks/useLongPress'
 import { useFilterWorker } from '../hooks/useFilterWorker'
@@ -104,11 +106,11 @@ function isGroupFolder(f) {
 async function fetchFolderPlacementRows(folder) {
   if (!folder) return []
   if (folder.type === 'deck') {
-    const { data, error } = await sb.from('deck_allocations').select('id, card_id, qty').eq('deck_id', folder.id)
+    const { data, error } = await sb.from('deck_allocations').select('id, card_id, qty, trade_qty').eq('deck_id', folder.id)
     if (error) throw error
     return (data || []).map(row => ({ ...row, table: 'deck_allocations' }))
   }
-  const { data, error } = await sb.from('folder_cards').select('id, card_id, qty').eq('folder_id', folder.id)
+  const { data, error } = await sb.from('folder_cards').select('id, card_id, qty, trade_qty').eq('folder_id', folder.id)
   if (error) throw error
   return (data || []).map(row => ({ ...row, table: 'folder_cards' }))
 }
@@ -122,10 +124,10 @@ async function fetchPlacementRowsForFolders(type, folderIds) {
   while (true) {
     const query = type === 'deck'
       ? sb.from('deck_allocations')
-        .select('id, deck_id, user_id, card_id, qty, updated_at')
+        .select('id, deck_id, user_id, card_id, qty, trade_qty, updated_at')
         .in('deck_id', ids)
       : sb.from('folder_cards')
-        .select('id, folder_id, card_id, qty, updated_at')
+        .select('id, folder_id, card_id, qty, trade_qty, updated_at')
         .in('folder_id', ids)
     const { data, error } = await query.range(from, from + 999)
     if (error) throw error
@@ -189,7 +191,7 @@ async function upsertPlacementRows(targetFolder, rows) {
       const { data: updated, error: updateErr } = await sb.from('folder_cards')
         .update({ qty: (existing.qty || 0) + (row.qty || 0) })
         .eq('id', existing.id)
-        .select('id,folder_id,card_id,qty,updated_at')
+        .select('id,folder_id,card_id,qty,trade_qty,updated_at')
         .single()
       if (updateErr) throw updateErr
       if (updated) savedRows.push(updated)
@@ -198,7 +200,7 @@ async function upsertPlacementRows(targetFolder, rows) {
     }
   }
   if (inserts.length) {
-    const { data: inserted, error: insertErr } = await sb.from('folder_cards').insert(inserts).select('id,folder_id,card_id,qty,updated_at')
+    const { data: inserted, error: insertErr } = await sb.from('folder_cards').insert(inserts).select('id,folder_id,card_id,qty,trade_qty,updated_at')
     if (insertErr) throw insertErr
     savedRows.push(...(inserted || []))
   }
@@ -209,7 +211,7 @@ async function upsertPlacementRows(targetFolder, rows) {
 // ── GroupSection ──────────────────────────────────────────────────────────────
 function GroupSection({ group, folders, folderMeta, priceSource, pricesPending, selectMode, selectedIds,
   onToggleSelect, onEnterSelectMode, onOpenFolder, onDeleteGroup, onRenameGroup,
-  onDeleteFolder, onEditBg, onClearBg, onMoveToGroup, onMoveUp, onMoveDown, isFirst, isLast }) {
+  onDeleteFolder, onEditBg, onClearBg, onMoveToGroup, onToggleTrade, onMoveUp, onMoveDown, isFirst, isLast }) {
   const [collapsed, setCollapsed] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [renameVal, setRenameVal] = useState('')
@@ -286,6 +288,7 @@ function GroupSection({ group, folders, folderMeta, priceSource, pricesPending, 
               onToggleSelect={() => onToggleSelect(folder.id)}
               onEnterSelectMode={onEnterSelectMode}
               onMoveToGroup={() => onMoveToGroup(folder)}
+              onToggleTrade={onToggleTrade ? () => onToggleTrade(folder) : undefined}
             />
           ))}
         </div>
@@ -296,11 +299,12 @@ function GroupSection({ group, folders, folderMeta, priceSource, pricesPending, 
 
 // ── FolderCard ────────────────────────────────────────────────────────────────
 function FolderCard({ folder, meta, priceSource, pricesPending, onClick, onDelete, onEditBg, onClearBg,
-  onRename, selectMode, selected, onToggleSelect, onEnterSelectMode, onMoveToGroup }) {
+  onRename, selectMode, selected, onToggleSelect, onEnterSelectMode, onMoveToGroup, onToggleTrade }) {
   const value  = meta?.value
   const qty    = meta?.totalQty ?? meta?.count ?? 0
   const bgUrl  = useMemo(() => parseFolderBgUrl(folder.description), [folder.description])
-  const tradeBinder = isTradeBinder(folder)
+  const forTrade = isFolderForTrade(folder)
+  const canTrade = !!onToggleTrade && canMarkFolderForTrade(folder)
   const syncState = folder.type === 'deck' ? getSyncState(folder) : null
   // Gate on an actual link, matching Builder.jsx's tile: with no counterpart there is
   // nothing to sync, so a leftover flag would show a badge that can never clear.
@@ -312,7 +316,7 @@ function FolderCard({ folder, meta, priceSource, pricesPending, onClick, onDelet
   const renameRef = useRef(null)
 
   const longPress = useLongPress(() => {
-    if (selectMode || tradeBinder) return
+    if (selectMode) return
     onEnterSelectMode?.()
     onToggleSelect?.()
   }, { delay: 500 })
@@ -377,10 +381,14 @@ function FolderCard({ folder, meta, priceSource, pricesPending, onClick, onDelet
         >
           {({ close }) => (
             <div className={uiStyles.responsiveMenuList}>
-              {!tradeBinder && (
+              <button className={uiStyles.responsiveMenuAction}
+                onClick={e => { e.stopPropagation(); startRename(); close() }}>
+                <span className={styles.cogMenuItemIcon}><EditIcon size={12} /> Rename</span>
+              </button>
+              {canTrade && (
                 <button className={uiStyles.responsiveMenuAction}
-                  onClick={e => { e.stopPropagation(); startRename(); close() }}>
-                  <span className={styles.cogMenuItemIcon}><EditIcon size={12} /> Rename</span>
+                  onClick={e => { e.stopPropagation(); onToggleTrade(); close() }}>
+                  <span className={styles.cogMenuItemIcon}><TradingIcon size={12} /> {forTrade ? 'Stop offering for trade' : 'Mark all for trade'}</span>
                 </button>
               )}
               <button className={uiStyles.responsiveMenuAction}
@@ -393,18 +401,14 @@ function FolderCard({ folder, meta, priceSource, pricesPending, onClick, onDelet
                   <span className={styles.cogMenuItemIcon}><RemoveIcon size={12} /> Clear background</span>
                 </button>
               )}
-              {!tradeBinder && (
-                <button className={uiStyles.responsiveMenuAction}
-                  onClick={e => { e.stopPropagation(); onMoveToGroup?.(); close() }}>
-                  <span className={styles.cogMenuItemIcon}><BinderIcon size={12} /> Move to Group</span>
-                </button>
-              )}
-              {!tradeBinder && (
-                <button className={`${uiStyles.responsiveMenuAction} ${uiStyles.responsiveMenuActionDanger}`}
-                  onClick={e => { e.stopPropagation(); onDelete(); close() }}>
-                  <span className={styles.cogMenuItemIcon}><DeleteIcon size={12} /> Delete</span>
-                </button>
-              )}
+              <button className={uiStyles.responsiveMenuAction}
+                onClick={e => { e.stopPropagation(); onMoveToGroup?.(); close() }}>
+                <span className={styles.cogMenuItemIcon}><BinderIcon size={12} /> Move to Group</span>
+              </button>
+              <button className={`${uiStyles.responsiveMenuAction} ${uiStyles.responsiveMenuActionDanger}`}
+                onClick={e => { e.stopPropagation(); onDelete(); close() }}>
+                <span className={styles.cogMenuItemIcon}><DeleteIcon size={12} /> Delete</span>
+              </button>
             </div>
           )}
         </DropdownMenu>
@@ -428,7 +432,7 @@ function FolderCard({ folder, meta, priceSource, pricesPending, onClick, onDelet
       ) : (
         <div className={styles.folderName}>
           {folder.name}
-          {tradeBinder && <span className={styles.tradeTag}><ShareIcon size={10} /> Trade</span>}
+          {forTrade && <span className={styles.tradeTag}><TradingIcon size={10} /> For trade</span>}
           {unsynced && <span className={styles.unsyncedTag}>Unsynced</span>}
         </div>
       )}
@@ -495,7 +499,17 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
   const { price_source, default_sort, grid_density, nickname, new_decks_public, save: saveSettings } = useSettings()
   const { user } = useAuth()
   const toast = useToast()
-  const tradeBinder = isTradeBinder(folder)
+  // The binder's own trade mark, mirrored locally so the header and menu follow
+  // a toggle at once; the index reloads its folders on Back.
+  const [folderForTrade, setFolderForTradeState] = useState(() => isFolderForTrade(folder))
+  useEffect(() => { setFolderForTradeState(isFolderForTrade(folder)) }, [folder])
+  const tradeSettingsQuery = useQuery({
+    queryKey: ['tradeSettings', user?.id],
+    queryFn: () => getTradeSettings(user.id),
+    staleTime: 5 * 60 * 1000,
+    enabled: !!user?.id,
+  })
+  const tradeAll = !!tradeSettingsQuery.data?.trade_all
   const [nicknamePrompt, setNicknamePrompt] = useState(false)
   const [nicknameDraft, setNicknameDraft]   = useState('')
   const [savingNickname, setSavingNickname]  = useState(false)
@@ -626,7 +640,7 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
       const cardById = Object.fromEntries(localCards.map(c => [c.id, c]))
       setCards(fcRows
         .filter(r => cardById[r.card_id])
-        .map(r => ({ ...cardById[r.card_id], _folder_qty: r.qty })))
+        .map(r => ({ ...cardById[r.card_id], _folder_qty: r.qty, _trade_mark: r.trade_qty ?? null })))
       setLoading(false)
     }
     load()
@@ -649,6 +663,7 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
         .map(r => ({
           ...cardById[r.card_id],
           _folder_qty: r.qty,
+          _trade_mark: r.trade_qty ?? null,
           _folderName: folderNameById[r.folder_id] || '',
           _sourceFolderId: r.folder_id,
           _displayKey: `${r.folder_id}:${r.card_id}`,
@@ -679,7 +694,7 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
         const cardById = Object.fromEntries(localCards.map(c => [c.id, c]))
         setCards(rows
           .filter(row => cardById[row.card_id])
-          .map(row => ({ ...cardById[row.card_id], _folder_qty: row.qty }))
+          .map(row => ({ ...cardById[row.card_id], _folder_qty: row.qty, _trade_mark: row.trade_qty ?? null }))
         )
       } catch (err) {
         console.warn('[Folders] placement reconcile unavailable:', err?.message || err)
@@ -716,7 +731,21 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
     return () => { cancelled = true }
   }, [cards])
 
-  const filtered = useFilterWorker({ cards, sfMap, search, sort, filters, priceSource: price_source })
+  // Copies on offer per tile: the binder's own mark (or, in the all-binders view,
+  // each row's binder), else that placement's count, else the whole collection.
+  const tradeFolderIds = useMemo(() => new Set(folders.filter(isFolderForTrade).map(f => f.id)), [folders])
+  const tradeCards = useMemo(() => cards.map(c => {
+    const inTradeFolder = isAllView ? tradeFolderIds.has(c._sourceFolderId) : folderForTrade
+    const tradeQty = placementTradeQty({
+      qty: c._folder_qty ?? c.qty,
+      tradeQty: c._trade_mark,
+      folderForTrade: inTradeFolder,
+      tradeAll,
+    })
+    return c._trade_qty === tradeQty ? c : { ...c, _trade_qty: tradeQty }
+  }), [cards, folderForTrade, isAllView, tradeAll, tradeFolderIds])
+
+  const filtered = useFilterWorker({ cards: tradeCards, sfMap, search, sort, filters, priceSource: price_source })
 
   const availableSets = useMemo(() => {
     const seen = {}
@@ -788,7 +817,7 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
       }
 
       const { data: freshFc } = await sb.from('folder_cards')
-        .select('id, folder_id, card_id, qty, updated_at')
+        .select('id, folder_id, card_id, qty, trade_qty, updated_at')
         .eq('folder_id', folder.id)
       await replaceLocalFolderCards([folder.id], freshFc || []).catch(() => {})
       await invalidatePlacementCaches({ includeCards: true })
@@ -881,7 +910,7 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
     )]
     if (sourceFolderIds.length) {
       const { data: freshFc } = await sb.from('folder_cards')
-        .select('id, folder_id, card_id, qty, updated_at')
+        .select('id, folder_id, card_id, qty, trade_qty, updated_at')
         .in('folder_id', sourceFolderIds)
       await replaceLocalFolderCards(sourceFolderIds, freshFc || []).catch(() => {})
     }
@@ -896,6 +925,58 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
     clearSelect()
     toast.success(`Deleted ${selectedQty} ${selectedQty === 1 ? 'card' : 'cards'}.`)
   })
+
+  const handleMarkForTrade = async (forTrade) => {
+    const entries = []
+    for (const key of selectedCards) {
+      const card = cardByKey.get(key)
+      const folderId = isAllView ? card?._sourceFolderId : folder?.id
+      if (!card || !folderId) continue
+      const inTradeFolder = isAllView ? tradeFolderIds.has(folderId) : folderForTrade
+      const selectedQty = splitState.get(key) ?? 1
+      entries.push({
+        folderId, cardId: card.id, key, selected: selectedQty,
+        qty: tradeOverrideFor({
+          forTrade, selectedQty, placementQty: card._folder_qty ?? card.qty, scopeActive: tradeAll || inTradeFolder,
+        }),
+      })
+    }
+    if (!entries.length) return
+    try {
+      await setTradeMarks(entries)
+      const byKey = new Map(entries.map(e => [e.key, e]))
+      setCards(prev => prev.map(c => {
+        const hit = byKey.get(getCardKey(c))
+        if (!hit) return c
+        return { ...c, _trade_mark: hit.qty == null ? null : Math.min(hit.qty, c._folder_qty ?? c.qty ?? 1) }
+      }))
+      const copies = entries.reduce((sum, e) => sum + e.selected, 0)
+      toast.success(forTrade
+        ? `Marked ${copies} ${copies === 1 ? 'copy' : 'copies'} for trade.`
+        : `Stopped offering ${entries.length} ${entries.length === 1 ? 'card' : 'cards'}.`)
+      clearSelect()
+      void invalidatePlacementCaches()
+    } catch (e) {
+      toast.error(e?.message || 'Could not update trade marks.')
+    }
+  }
+
+  const toggleFolderForTrade = async () => {
+    if (!folder?.id) return
+    const next = !folderForTrade
+    try {
+      await saveFolderForTrade(folder.id, next)
+      setFolderForTradeState(next)
+      // The server drops positive copy counts the new mark covers; exclusions stay.
+      if (next) setCards(prev => prev.map(c => (c._trade_mark > 0 ? { ...c, _trade_mark: null } : c)))
+      toast.success(next
+        ? `Everything in ${folderName} is now offered on your trade post.`
+        : `${folderName} is no longer offered for trade.`)
+      void invalidatePlacementCaches()
+    } catch (e) {
+      toast.error(e?.message || 'Could not update the trade mark.')
+    }
+  }
 
   const handleMoveToFolder = (targetFolder) => trackActivity(async () => {
     const toDelete = [], toUpdate = []
@@ -932,17 +1013,17 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
     )]
     if (sourceFolderIds.length) {
       const { data: freshFc } = await sb.from('folder_cards')
-        .select('id, folder_id, card_id, qty, updated_at').in('folder_id', sourceFolderIds)
+        .select('id, folder_id, card_id, qty, trade_qty, updated_at').in('folder_id', sourceFolderIds)
       await replaceLocalFolderCards(sourceFolderIds, freshFc || []).catch(() => {})
     }
     // Sync IDB for target (binder or deck)
     if (targetIsDeck) {
       const { data: freshDa } = await sb.from('deck_allocations')
-        .select('id, deck_id, user_id, card_id, qty, updated_at').eq('deck_id', targetFolder.id)
+        .select('id, deck_id, user_id, card_id, qty, trade_qty, updated_at').eq('deck_id', targetFolder.id)
       await replaceDeckAllocations([targetFolder.id], freshDa || []).catch(() => {})
     } else {
       const { data: freshFc } = await sb.from('folder_cards')
-        .select('id, folder_id, card_id, qty, updated_at').eq('folder_id', targetFolder.id)
+        .select('id, folder_id, card_id, qty, trade_qty, updated_at').eq('folder_id', targetFolder.id)
       await replaceLocalFolderCards([targetFolder.id], freshFc || []).catch(() => {})
     }
     await invalidatePlacementCaches()
@@ -995,6 +1076,12 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
             </h2>
           )}
           <div className={styles.binderMeta}>
+            {folderForTrade && (
+              <>
+                <span className={styles.tradeTag}><TradingIcon size={10} /> For trade</span>
+                <span className={styles.metaSep} aria-hidden="true">·</span>
+              </>
+            )}
             <span>{totalQty} cards</span>
             <span className={styles.metaSep} aria-hidden="true">·</span>
             <span className={styles.binderValue}>{formatPrice(totalValue, price_source)}</span>
@@ -1014,7 +1101,8 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
               >
                 {({ close }) => (
                   <div className={uiStyles.responsiveMenuList}>
-                    {tradeBinder && (
+                    <button className={uiStyles.responsiveMenuAction} onClick={() => { toggleFolderForTrade(); close() }}><span><TradingIcon size={13} /> {folderForTrade ? 'Stop offering for trade' : 'Mark all for trade'}</span></button>
+                    {folderForTrade && (
                       <button className={uiStyles.responsiveMenuAction} onClick={() => { handleTradeLink(); close() }}><span><ShareIcon size={13} /> Copy trade link</span></button>
                     )}
                     <button className={uiStyles.responsiveMenuAction} onClick={() => { startRenameFolder(); close() }}><span><EditIcon size={13} /> Rename</span></button>
@@ -1079,6 +1167,10 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
           onExport={() => setShowExport(true)}
           onDelete={!isAllView && onDelete ? () => onDelete(totalQty === 0) : undefined}
           deleteLabel={`Delete ${noun.toLowerCase()}`}
+          tradeAction={!isAllView && folder ? {
+            label: folderForTrade ? 'Stop offering for trade' : 'Mark all for trade',
+            onClick: toggleFolderForTrade,
+          } : null}
         />
       </div>}
 
@@ -1098,6 +1190,7 @@ function FolderBrowser({ folder = null, folders = [], title = '', noun = 'Binder
           onDeselectAll={clearSelect}
           onDelete={handleBulkDelete}
           onMoveToFolder={handleMoveToFolder}
+          onMarkForTrade={handleMarkForTrade}
           folders={moveFolders}
           floatingMobile
           onCreateFolder={async (type, name) => {
@@ -1584,6 +1677,7 @@ function BulkDeleteModal({ nonEmpty, empty, userId, onDone, onCancel }) {
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function FoldersPage({ type }) {
   const { user }                        = useAuth()
+  const toast                           = useToast()
   const { price_source, default_sort,
           binder_sort, deck_sort, list_sort, new_decks_public, save: saveSettings } = useSettings()
   const sortSettingKey = type === 'deck' ? 'deck_sort' : type === 'list' ? 'list_sort' : 'binder_sort'
@@ -1688,6 +1782,23 @@ export default function FoldersPage({ type }) {
   // deck opened long enough to be paired with a builder deck has a description
   // newer than this page's copy, and merging onto the stale one would drop the
   // link.
+  // A folder's trade mark offers everything in it on the Trade Post, cards added
+  // later included, without moving a card.
+  const toggleFolderTrade = useCallback(async (folder) => {
+    const next = !isFolderForTrade(folder)
+    try {
+      await saveFolderForTrade(folder.id, next)
+      setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, for_trade: next } : f))
+      setActiveFolder(prev => prev?.id === folder.id ? { ...prev, for_trade: next } : prev)
+      toast.success(next
+        ? `Everything in ${folder.name} is now offered on your trade post.`
+        : `${folder.name} is no longer offered for trade.`)
+      await invalidateFolderIndexCaches({ includePlacements: false })
+    } catch (e) {
+      toast.error(e?.message || 'Could not update the trade mark.')
+    }
+  }, [invalidateFolderIndexCaches, toast])
+
   const saveFolderBg = useCallback(async (folder, url) => {
     const { data: current } = await sb.from('folders').select('description').eq('id', folder.id).maybeSingle()
     const descStr = withFolderBgUrl(current?.description ?? folder.description, url)
@@ -1890,7 +2001,6 @@ export default function FoldersPage({ type }) {
   }
 
   const renameFolderRow = useCallback(async (folder, newName) => {
-    if (isTradeBinder(folder)) return // the For Trade binder name is protected
     // Renames both halves of a linked deck pair; a no-op extra for binders.
     await renameFolder(folder.id, newName)
     setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, name: newName } : f))
@@ -2289,6 +2399,7 @@ export default function FoldersPage({ type }) {
           onEditBg={setBgTarget}
           onClearBg={(f) => saveFolderBg(f, null)}
           onMoveToGroup={setMoveToGroupTarget}
+          onToggleTrade={toggleFolderTrade}
           onMoveUp={() => reorderGroup(group, 'up')}
           onMoveDown={() => reorderGroup(group, 'down')}
           isFirst={idx === 0}
@@ -2318,6 +2429,7 @@ export default function FoldersPage({ type }) {
                 onToggleSelect={() => toggleSelected(folder.id)}
                 onEnterSelectMode={() => setSelectMode(true)}
                 onMoveToGroup={() => setMoveToGroupTarget(folder)}
+                onToggleTrade={() => toggleFolderTrade(folder)}
               />
             ))}
           </div>

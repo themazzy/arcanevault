@@ -60,6 +60,20 @@
 }
 .headerMeta { display: flex; align-items: baseline; gap: 7px; color: var(--text-dim); font-size: 0.85rem; flex-wrap: wrap; }
 .metaSep { color: var(--text-faint); }
+.tradeTag {
+  composes: labelSm from '../styles/typography.module.css';
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  line-height: 1;
+  white-space: nowrap;
+  align-self: center;
+  color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gold) 30%, transparent);
+}
 .deckValue { color: var(--green); font-family: var(--font-display); font-size: 1rem; font-weight: 600; }
 .headerActionsDesktop {
   composes: pageActions from '../components/UI.module.css';
@@ -551,6 +565,14 @@
 }
 .gridFoil {
   position: absolute; top: 5px; left: 5px;
+}
+/* Copies of this tile offered on the Trade Post (grid and stacks). */
+.tradeMark {
+  position: absolute; bottom: 5px; left: 5px;
+  background: var(--glass-medium); border: 1px solid var(--s-border2);
+  color: var(--green); font-family: var(--font-display); font-size: 0.62rem; font-weight: 700;
+  letter-spacing: 0.02em; padding: 2px 6px; border-radius: 10px;
+  z-index: 2; pointer-events: none;
 }
 .gridInfo { padding: 6px 3px 3px; }
 .gridNameRow {
