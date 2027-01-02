@@ -71,15 +71,10 @@ function InAppStatus() {
   }
   return (
     <>
-      <p className={styles.meta}>
-        A new version is ready: build {state.latest.build}. You have build {state.installed}.
-        Install it over this one and your data stays.
-      </p>
+      <p className={styles.meta}>Update available.</p>
       {needsUninstallFirst(state.installed) && (
         <p className={styles.warning}>
-          Your build was signed before the beta moved to one shared signing key, so Android
-          won&apos;t install the new one over it. Uninstall this app first, then install the download.
-          Your collection is kept on your account, so nothing is lost.
+          Uninstall this app first, then install the download. Your version is too old to update in place.
         </p>
       )}
       <div className={styles.actions}><DownloadButton source="android" label="Download the update" /></div>
@@ -168,7 +163,7 @@ export default function AndroidAppPage() {
           <h2>About the beta</h2>
           <ul className={styles.list}>
             <li>The first time, Android asks you to allow installs from your browser. That is normal for an app that doesn&apos;t come from Google Play.</li>
-            <li>When a new version is out, the app tells you and links back here. Install it over the old one and everything stays as it was.</li>
+            <li>When an update of the app itself is needed, the app tells you. Everything else updates on its own.</li>
             <li>It may still have rough edges. If something breaks, tell us through Bug / Feature Request in the menu.</li>
             <li>The website keeps working as before, on every device. The app is an extra, not a replacement.</li>
           </ul>

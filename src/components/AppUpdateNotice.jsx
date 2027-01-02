@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { CloseIcon } from '../icons'
 import {
   CHECK_EVERY_MS, UPDATE_SNOOZE_KEY, checkAndroidUpdate, getInstalledBuild,
   isUpdateSnoozed, snoozeUpdate,
 } from '../lib/androidUpdate'
-import { recordAndroidAppOpen } from '../lib/androidAppStats'
+import { recordAndroidAppOpen, recordAndroidDownload } from '../lib/androidAppStats'
 import ui from './UI.module.css'
 import popup from './Popup.module.css'
 import styles from './InstallAppPrompt.module.css'
@@ -17,12 +16,11 @@ function readSnooze() {
 /**
  * Android app only (Layout lazy-loads it there). Reports this phone's build
  * for the admin panel, checks download.deckloom.app/latest.json, tells Layout
- * whether an update exists (for the menu entry), and shows a bottom card
- * pointing at /android. "Later" hides the card for that build for 3 days; a
+ * whether an update exists (for the menu entry), and shows a small
+ * "Update available" card whose button downloads the APK. "Later" hides the card for that build for 3 days; a
  * newer build shows it again at once.
  */
 export default function AppUpdateNotice({ userId, hidden, onStatus, onVisibleChange }) {
-  const navigate = useNavigate()
   const [status, setStatus] = useState(null)
   const [snoozed, setSnoozed] = useState(false)
 
@@ -51,21 +49,25 @@ export default function AppUpdateNotice({ userId, hidden, onStatus, onVisibleCha
   if (!visible) return null
 
   const later = () => { snoozeUpdate(status.latest); setSnoozed(true) }
-  const open = () => { snoozeUpdate(status.latest); setSnoozed(true); navigate('/android') }
+  // Straight to the download: someone inside the app already knows what it is.
+  const open = () => { recordAndroidDownload('android'); snoozeUpdate(status.latest); setSnoozed(true) }
 
   return (
-    <div className={styles.card} role="dialog" aria-label="A new version of the app is ready">
+    <div className={styles.card} role="dialog" aria-label="Update available">
       <button type="button" className={styles.close} onClick={later} aria-label="Dismiss">
         <CloseIcon size={16} />
       </button>
-      <h2 className={popup.title}>A new version of the app is ready</h2>
-      <p className={popup.body}>
-        Build {status.latest.build} is out. You have build {status.installed}. Install it over
-        this one and your data stays.
-      </p>
+      <h2 className={popup.title}>Update available</h2>
       <div className={popup.actions}>
         <button type="button" className={`${ui.btn} ${popup.later}`} onClick={later}>Later</button>
-        <button type="button" className={`${ui.btn} ${popup.primary}`} onClick={open}>See the update</button>
+        <a
+          className={`${ui.btn} ${popup.primary} ${styles.link}`}
+          href={status.latest.url}
+          rel="noopener noreferrer"
+          onClick={open}
+        >
+          Update
+        </a>
       </div>
     </div>
   )

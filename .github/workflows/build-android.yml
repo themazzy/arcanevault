@@ -2,6 +2,11 @@ name: Build Android APK
 
 on:
   workflow_dispatch:   # Manual trigger from GitHub Actions UI
+    inputs:
+      announce_build:
+        description: 'Pin the build latest.json announces (e.g. the oldest installed build that already has the current native code). Leave empty for the automatic rule.'
+        required: false
+        default: ''
   push:
     branches: ["main"]
     paths:
@@ -122,6 +127,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_R2_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ANNOUNCE_BUILD: ${{ inputs.announce_build }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::warning::CLOUDFLARE_R2_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set, so the APK was not published."
@@ -156,7 +162,10 @@ jobs:
           fi
           PREV_HASH=$(echo "$PREV" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).native_hash||'')}catch{}})")
           PREV_BUILD=$(echo "$PREV" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(String(JSON.parse(s).build||''))}catch{}})")
-          if [ -n "$PREV_BUILD" ] && [ "$PREV_HASH" = "$NATIVE_HASH" ]; then
+          if [ -n "$ANNOUNCE_BUILD" ]; then
+            case "$ANNOUNCE_BUILD" in *[!0-9]*) echo "::error::announce_build must be a number"; exit 1;; esac
+            BUILD="$ANNOUNCE_BUILD"; echo "Announced build pinned to $BUILD by the manual run."
+          elif [ -n "$PREV_BUILD" ] && [ "$PREV_HASH" = "$NATIVE_HASH" ]; then
             BUILD="$PREV_BUILD"; echo "Native side unchanged since build $PREV_BUILD: not announcing an update."
           else
             BUILD="$GITHUB_RUN_NUMBER"; echo "Native side changed: announcing build $BUILD."
