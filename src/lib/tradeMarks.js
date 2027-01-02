@@ -107,6 +107,47 @@ export async function setTradeNote(cardId, note) {
   if (da.error) throw da.error
 }
 
+/**
+ * Rows for set_trade_marks that stop offering every copy of the given cards.
+ * `placements` are { folderId, cardId, folderForTrade }; an exclusion (0) is
+ * stored only where a scope would otherwise offer the copy, so unmarking a
+ * card never leaves an exclusion behind that a later *Mark all* would keep.
+ */
+export function stopOfferingRows(placements, tradeAll = false) {
+  return (placements || []).map(p => ({
+    folderId: p.folderId,
+    cardId: p.cardId,
+    qty: tradeOverrideFor({ forTrade: false, scopeActive: tradeAll || !!p.folderForTrade }),
+  }))
+}
+
+/** Stop offering the given owned card rows, wherever they are placed. */
+export async function stopOfferingCards(cardIds, { tradeAll = false } = {}) {
+  const ids = [...new Set((cardIds || []).filter(Boolean))]
+  if (!ids.length) return 0
+  const [fc, da] = await Promise.all([
+    sb.from('folder_cards').select('folder_id,card_id').in('card_id', ids),
+    sb.from('deck_allocations').select('deck_id,card_id').in('card_id', ids),
+  ])
+  if (fc.error) throw fc.error
+  if (da.error) throw da.error
+  const rows = [
+    ...(fc.data || []).map(r => ({ folderId: r.folder_id, cardId: r.card_id })),
+    ...(da.data || []).map(r => ({ folderId: r.deck_id, cardId: r.card_id })),
+  ]
+  const folderIds = [...new Set(rows.map(r => r.folderId))]
+  const marked = new Set()
+  if (folderIds.length) {
+    const { data, error } = await sb.from('folders').select('id').in('id', folderIds).eq('for_trade', true)
+    if (error) throw error
+    for (const f of data || []) marked.add(f.id)
+  }
+  return setTradeMarks(stopOfferingRows(
+    rows.map(r => ({ ...r, folderForTrade: marked.has(r.folderId) })),
+    tradeAll,
+  ))
+}
+
 // The caller's own offered cards: [{ card_id, qty, note }], the same rows the
 // public post lists.
 export async function getMyTradeHaves() {

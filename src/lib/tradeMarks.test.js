@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  stopOfferingRows,
   buildTradeMarkRows, canMarkFolderForTrade, isFolderForTrade, placementTradeQty, tileTradeQty,
   tradeOverrideFor,
 } from './tradeMarks'
@@ -71,5 +72,23 @@ describe('tileTradeQty', () => {
     expect(tileTradeQty({ qty: 5 }, { qty: 2, tradeQty: 0, forTrade: true }, false)).toBe(0)
     expect(tileTradeQty({ qty: 5 }, null, true)).toBe(5)
     expect(tileTradeQty({ qty: 5 }, null, false)).toBe(0)
+  })
+})
+
+describe('stopOfferingRows', () => {
+  it('excludes only where a scope would still offer the copy', () => {
+    const rows = stopOfferingRows([
+      { folderId: 'marked', cardId: 'c1', folderForTrade: true },
+      { folderId: 'plain', cardId: 'c1', folderForTrade: false },
+    ])
+    expect(rows).toEqual([
+      { folderId: 'marked', cardId: 'c1', qty: 0 },
+      { folderId: 'plain', cardId: 'c1', qty: null },
+    ])
+  })
+
+  it('excludes everywhere while the whole collection is offered', () => {
+    const rows = stopOfferingRows([{ folderId: 'plain', cardId: 'c1', folderForTrade: false }], true)
+    expect(rows[0].qty).toBe(0)
   })
 })

@@ -659,6 +659,14 @@ export default function CollectionPage() {
     cardsByIdRef.current = m
   }, [cards])
 
+  // "For trade" depends on the placement each tile shows, which only exists
+  // after the worker answers, so displayCards applies it instead.
+  const workerFilters = useMemo(() => (
+    filters.specials?.includes('for_trade')
+      ? { ...filters, specials: filters.specials.filter(id => id !== 'for_trade') }
+      : filters
+  ), [filters])
+
   // Send the heavy snapshot only when the underlying data changes (not on filter changes).
   useEffect(() => {
     worker.postMessage({
@@ -673,8 +681,8 @@ export default function CollectionPage() {
     if (!cards.length) { setFiltered([]); return }
     const id = ++workerReqId.current
     // Filter-only message — tiny payload, reuses the worker's cached snapshot.
-    worker.postMessage({ id, search, sort, filters, priceSource: price_source })
-  }, [cards.length, workerSnapshot, search, sort, filters, price_source, cardFolderMap])
+    worker.postMessage({ id, search, sort, filters: workerFilters, priceSource: price_source })
+  }, [cards.length, workerSnapshot, search, sort, workerFilters, price_source, cardFolderMap])
 
   useEffect(() => {
     const handler = (e) => {
@@ -1280,6 +1288,7 @@ export default function CollectionPage() {
       }
       return true
     }
+    const tradeOnly = filters.specials?.includes('for_trade')
     const result = []
     const seenCardIds = new Set()
     for (const card of filtered) {
@@ -1300,29 +1309,40 @@ export default function CollectionPage() {
       if (folders && folders.length > 1) {
         // One tile per folder membership — badge hidden, each tile is independently selectable
         folders.forEach((f) => {
+          const tradeQty = tileTradeQty(card, f, tradeAll)
+          if (tradeOnly && tradeQty <= 0) return
           result.push({
             ...card,
             _displayKey: `${card.id}:${f.type}:${f.id}`,
             _displayFolder: f,
             _folder_qty: f.qty || 1,
-            _trade_qty: tileTradeQty(card, f, tradeAll),
+            _trade_qty: tradeQty,
             _multiFolder: true,
           })
         })
       } else {
         const folderQty = folders?.[0]?.qty || card.qty
+        const tradeQty = tileTradeQty(card, folders?.[0] || null, tradeAll)
+        if (tradeOnly && tradeQty <= 0) continue
         result.push({
           ...card,
           _displayKey: card.id,
           _displayFolder: folders?.[0] || null,
           _folder_qty: folderQty,
-          _trade_qty: tileTradeQty(card, folders?.[0] || null, tradeAll),
+          _trade_qty: tradeQty,
         })
       }
     }
     endDisplay()
     return result
   }, [filtered, cardFolderMap, filters, tradeAll])
+
+  // displayCards can drop rows the worker kept (the For trade filter), so the
+  // header counts what is actually shown.
+  const shownUniqueCount = useMemo(
+    () => (filters.specials?.includes('for_trade') ? new Set(displayCards.map(c => c.id)).size : filtered.length),
+    [displayCards, filtered.length, filters.specials],
+  )
 
   const selectedQty = useMemo(
     () => getSelectedDisplayQuantity(displayCards, selected, splitState),
@@ -1496,7 +1516,7 @@ export default function CollectionPage() {
 
       {cards.length > 0 && <>
         <div className={`${styles.gridHeader}${gridScrolled ? ' ' + styles.gridHeaderHidden : ''}`}>
-          <span>Showing {filtered.length} of {cards.length} unique · {totalQty} total cards</span>
+          <span>Showing {shownUniqueCount} of {cards.length} unique · {totalQty} total cards</span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             {!enriching && <span>Value: <strong style={{ color: 'var(--green)' }}>{formatPrice(totalValue, price_source)}</strong></span>}
             <span className={styles.collectionViewToggle} aria-label="Collection view">
@@ -1564,7 +1584,7 @@ export default function CollectionPage() {
           )}
         </div>
 
-        {filtered.length === 0 && !enriching && <EmptyState>No cards match your filters.</EmptyState>}
+        {shownUniqueCount === 0 && !enriching && <EmptyState>No cards match your filters.</EmptyState>}
 
         {!(selectMode && selected.size > 0) && (
           /* Bottom-pinned below 980px — clearance registered by

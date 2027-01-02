@@ -9,7 +9,9 @@ import CardImg from '../CardImg'
 import { isGroupFolder, loadOwnedCardsByIds } from '../../lib/collectionFetchers'
 import { getPublicAppUrl } from '../../lib/publicUrl'
 import { getTradeSettings, setTradeSettings } from '../../lib/tradePost'
-import { getMyTradeHaves, setFolderForTrade, setTradeAll as saveTradeAll, setTradeNote } from '../../lib/tradeMarks'
+import {
+  getMyTradeHaves, setFolderForTrade, setTradeAll as saveTradeAll, setTradeNote, stopOfferingCards,
+} from '../../lib/tradeMarks'
 import { queryClient } from '../../lib/queryClient'
 import { CheckIcon, EditIcon, TradingIcon } from '../../icons'
 import styles from './TradePostWizard.module.css'
@@ -173,6 +175,20 @@ export default function TradePostWizard({ onClose, onSaved }) {
     }
   }
 
+  // Drops the card from the post without touching where it is: an exclusion
+  // inside a marked binder, deck or whole collection, else the mark cleared.
+  const stopOfferingCard = async (have) => {
+    setHaves(prev => prev.filter(h => h.cardId !== have.cardId))
+    try {
+      await stopOfferingCards([have.cardId], { tradeAll })
+      onSaved?.()
+      queryClient.invalidateQueries({ queryKey: ['folderPlacements', user.id] })
+    } catch {
+      toast.error('Could not update the trade mark.')
+      refreshHaves()
+    }
+  }
+
   const saveNote = (cardId, note) => {
     setHaves(prev => prev.map(h => h.cardId === cardId ? { ...h, note } : h))
     setEditingNote(null)
@@ -290,7 +306,8 @@ export default function TradePostWizard({ onClose, onSaved }) {
               <p className={styles.stepDesc}>
                 Marking a card for trade never moves it. Mark single copies in Collection or any binder or
                 deck (<strong>Select → Trade…</strong>), or a whole binder or deck from its menu — cards you add
-                to it later are offered too.
+                to it later are offered too. <strong>Stop</strong> on a card below takes it off your post and
+                leaves it where it is.
               </p>
 
               <button
@@ -362,7 +379,7 @@ export default function TradePostWizard({ onClose, onSaved }) {
                             className={styles.haveNote}
                             autoFocus
                             defaultValue={h.note}
-                            maxLength={160}
+                            maxLength={500}
                             placeholder="Condition, language…"
                             onBlur={e => saveNote(h.cardId, e.target.value.trim())}
                             onKeyDown={e => {
@@ -376,16 +393,26 @@ export default function TradePostWizard({ onClose, onSaved }) {
                           </button>
                         ) : null}
                       </div>
-                      {editingNote !== h.cardId && !h.note && (
+                      <div className={styles.haveActions}>
+                        {editingNote !== h.cardId && !h.note && (
+                          <button
+                            type="button"
+                            className={styles.noteBtn}
+                            onClick={() => setEditingNote(h.cardId)}
+                            aria-label={`Add a note to ${h.name || 'this card'}`}
+                          >
+                            <EditIcon size={12} /> Note
+                          </button>
+                        )}
                         <button
                           type="button"
                           className={styles.noteBtn}
-                          onClick={() => setEditingNote(h.cardId)}
-                          aria-label={`Add a note to ${h.name || 'this card'}`}
+                          onClick={() => stopOfferingCard(h)}
+                          aria-label={`Stop offering ${h.name || 'this card'}`}
                         >
-                          <EditIcon size={12} /> Note
+                          Stop
                         </button>
-                      )}
+                      </div>
                     </div>
                   ))}
                   {filteredHaves.length > shownHaves.length && (

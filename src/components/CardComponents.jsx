@@ -1606,6 +1606,7 @@ const LEGALITY_FORMATS = [
 const SPECIAL_OPTS = [
   { id: 'altered',  label: 'Altered' },
   { id: 'misprint', label: 'Misprint' },
+  { id: 'for_trade', label: 'For trade' },
 ]
 
 export const EMPTY_FILTERS = {

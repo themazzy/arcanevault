@@ -4,8 +4,10 @@ import PublicPageFooter from '../components/PublicPageFooter'
 import GuestCta from '../components/GuestCta'
 import { useAuth } from '../components/Auth'
 import { useToast } from '../components/ToastContext'
+import { useSettings } from '../components/SettingsContext'
 import { EmptyState, Button, SearchInput } from '../components/UI'
-import { getTradePost, proposeTrade } from '../lib/tradePost'
+import { getTradePost, getTradePostPrices, proposeTrade } from '../lib/tradePost'
+import { formatPrice, getPrice } from '../lib/scryfall'
 import { CloseIcon, AddIcon } from '../icons'
 import styles from './Trade.module.css'
 
@@ -15,16 +17,11 @@ import styles from './Trade.module.css'
 // `haves_limit` by name and a search reaches the rest.
 // Signed-in viewers (other than the owner) can submit a trade proposal.
 
-function eur(value) {
-  if (value == null) return null
-  return `€${Number(value).toFixed(2)}`
-}
-
 function cardKey(c) {
   return `${c.scryfall_id || `${c.set_code}-${c.collector_number}`}-${c.foil ? 'f' : 'n'}`
 }
 
-function CardTile({ card, selectable, selected, onToggle }) {
+function CardTile({ card, price, priceSource, selectable, selected, onToggle }) {
   return (
     <button
       type="button"
@@ -41,7 +38,7 @@ function CardTile({ card, selectable, selected, onToggle }) {
         <span className={styles.cardMeta}>
           {(card.set_code || '').toUpperCase()}
           {card.qty > 1 ? ` · ×${card.qty}` : ''}
-          {card.price != null ? ` · ${eur(card.price)}` : ''}
+          {price != null ? ` · ${formatPrice(price, priceSource)}` : ''}
         </span>
         {card.note ? <span className={styles.cardNote}>{card.note}</span> : null}
       </div>
@@ -53,6 +50,9 @@ function CardTile({ card, selectable, selected, onToggle }) {
 export default function TradePage() {
   const { username } = useParams()
   const { user } = useAuth()
+  // Signed-in visitors get their own settings (SignedInSettings in App.jsx);
+  // signed-out ones the defaults, i.e. Cardmarket in euros.
+  const { price_source, nickname: myNickname } = useSettings()
   const toast = useToast()
 
   const [post, setPost] = useState(undefined) // undefined = loading, null = not found
@@ -103,6 +103,28 @@ export default function TradePage() {
   const postTotal = post?.haves_total ?? (post?.haves?.length || 0)
   const wants = post?.wants || []
 
+  // Prices in the visitor's own source. The post's built-in price is
+  // Cardmarket only, so it is a stand-in for that source while these load.
+  const [priceMap, setPriceMap] = useState(null)
+  const priceIdsKey = useMemo(
+    () => [...(searched ? searched.haves : (post?.haves || [])), ...(post?.wants || [])]
+      .map(c => c.scryfall_id).filter(Boolean).sort().join(','),
+    [searched, post],
+  )
+  useEffect(() => {
+    if (!priceIdsKey) return
+    let cancelled = false
+    getTradePostPrices(priceIdsKey.split(','))
+      .then(map => { if (!cancelled) setPriceMap(prev => new Map([...(prev || []), ...map])) })
+      .catch(() => { /* keep the post's own prices */ })
+    return () => { cancelled = true }
+  }, [priceIdsKey])
+  const priceOf = (card) => {
+    const prices = priceMap?.get(card.scryfall_id)
+    if (prices) return getPrice({ prices }, card.foil, { price_source })
+    return price_source === 'cardmarket_trend' ? (card.price ?? null) : null
+  }
+
   const toggleRequested = (card) => {
     const key = cardKey(card)
     setRequested(prev => {
@@ -135,7 +157,7 @@ export default function TradePage() {
         offered: offered.map(o => ({ name: o.name })),
         note,
       })
-      toast.success('Proposal sent — track it under Trading → Proposals → Sent.')
+      toast.success('Proposal sent. Track it under Trading → Trade Post.')
       setRequested(new Map())
       setOffered([])
       setNote('')
@@ -170,7 +192,9 @@ export default function TradePage() {
     )
   }
 
-  const canPropose = !!user
+  const isOwner = !!user && !!myNickname
+    && myNickname.trim().toLowerCase() === (post.nickname || '').trim().toLowerCase()
+  const canPropose = !!user && !isOwner
 
   return (
     <div className={styles.page} style={post.accent ? { '--trade-accent': post.accent } : undefined}>
@@ -243,6 +267,11 @@ export default function TradePage() {
       {!user && (
         <div className={styles.signInNote}>Sign in to propose a trade.</div>
       )}
+      {isOwner && (
+        <div className={styles.signInNote}>
+          This is your trade post, as visitors see it. <Link to="/trading">Edit it in Trading →</Link>
+        </div>
+      )}
 
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>Trading away <span className={styles.count}>{postTotal}</span></h2>
@@ -270,6 +299,8 @@ export default function TradePage() {
                 <CardTile
                   key={`${cardKey(c)}-${i}`}
                   card={c}
+                  price={priceOf(c)}
+                  priceSource={price_source}
                   selectable={composing}
                   selected={requested.has(cardKey(c))}
                   onToggle={() => toggleRequested(c)}
@@ -283,7 +314,7 @@ export default function TradePage() {
         <h2 className={styles.sectionTitle}>Looking for <span className={styles.count}>{wants.length}</span></h2>
         {wants.length
           ? <div className={styles.grid}>
-              {wants.map(c => <CardTile key={cardKey(c)} card={c} />)}
+              {wants.map(c => <CardTile key={cardKey(c)} card={c} price={priceOf(c)} priceSource={price_source} />)}
             </div>
           : <EmptyState>No wants listed.</EmptyState>}
       </section>

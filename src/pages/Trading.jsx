@@ -25,10 +25,11 @@ import {
 } from '../lib/db'
 import { useAuth } from '../components/Auth'
 import { useSettings } from '../components/SettingsContext'
+import { useQuery } from '@tanstack/react-query'
 import { EmptyState, Modal, ProgressBar, SectionHeader, SearchInput } from '../components/UI'
 import { RowsSkeleton } from '../components/Skeletons'
 import { TradePostManager, ProposalsInbox } from '../components/trade/TradePostPanel'
-import { getTradeProposals, markTradeSettled } from '../lib/tradePost'
+import { getTradeProposals, getTradeSettings, markTradeSettled } from '../lib/tradePost'
 import {
   deriveProposalSides, matchGiveToOwnedRows, pickPrintingForReceive, receiveCardNames,
   countActionable,
@@ -209,9 +210,10 @@ function buildCardFolderMap(folderRows, linkRows) {
       name: folder.name,
       type: folder.type,
       qty: row.qty || 1,
-      forTrade: placementTradeQty({
-        qty: row.qty, tradeQty: row.trade_qty ?? null, folderForTrade: isFolderForTrade(folder),
-      }) > 0,
+      // Raw inputs; tradeSearchRows resolves them with the whole-collection
+      // scope, which lives in user_settings rather than on the placement.
+      tradeQty: row.trade_qty ?? null,
+      folderForTrade: isFolderForTrade(folder),
     })
   }
   return map
@@ -412,7 +414,7 @@ function OptionPickerModal({ title, options, onClose, onSelect, mode, priceSourc
                   {mode === 'offer' && option.availableQty != null && (
                     <FieldBlock
                       label="Quantity"
-                      value={`${option.availableQty} available`}
+                      value={`${option.availableQty} available${option.tradeQty > 0 ? ` · ${option.tradeQty} for trade` : ''}`}
                       accent
                     />
                   )}
@@ -760,11 +762,22 @@ export default function TradingPage() {
     }
   }, [wantedQuery])
 
+  const tradeSettingsQuery = useQuery({
+    queryKey: ['tradeSettings', user?.id],
+    queryFn: () => getTradeSettings(user.id),
+    staleTime: 5 * 60 * 1000,
+    enabled: !!user?.id,
+  })
+  const tradeAll = !!tradeSettingsQuery.data?.trade_all
+
   const tradeSearchRows = useMemo(() => {
     const rows = []
     for (const card of cards) {
       const sources = (cardFolderMap[card.id] || []).filter(source => (source.qty || 0) > 0)
       for (const source of sources) {
+        const tradeQty = placementTradeQty({
+          qty: source.qty, tradeQty: source.tradeQty, folderForTrade: source.folderForTrade, tradeAll,
+        })
         rows.push({
           id: `${card.id}:${source.type}:${source.id}`,
           cardId: card.id,
@@ -776,12 +789,13 @@ export default function TradingPage() {
           sourceType: source.type,
           sourceName: source.name || '',
           qty: source.qty || 1,
-          forTrade: !!source.forTrade,
+          tradeQty,
+          forTrade: tradeQty > 0,
         })
       }
     }
     return rows
-  }, [cardFolderMap, cards])
+  }, [cardFolderMap, cards, tradeAll])
 
   const offerSearchResults = useMemo(() => {
     if (!collectionLoaded) return []
@@ -821,6 +835,7 @@ export default function TradingPage() {
           qty: row.qty,
         },
         availableQty: row.qty,
+        tradeQty: row.tradeQty,
         sourceId: row.sourceId,
         sourceType: row.sourceType,
         sourceName: row.sourceName,
@@ -831,6 +846,7 @@ export default function TradingPage() {
         existing.options.push(option)
         existing.printingKeys.add(`${row.setCode}-${row.collectorNumber}`)
         existing.sourceCount += 1
+        existing.tradeQty += row.tradeQty
         if (!existing.image && option.image) existing.image = option.image
       } else {
         grouped.set(groupKey, {
@@ -840,16 +856,20 @@ export default function TradingPage() {
           options: [option],
           printingKeys: new Set([`${row.setCode}-${row.collectorNumber}`]),
           sourceCount: 1,
+          tradeQty: row.tradeQty,
         })
       }
     }
 
+    // Cards marked for trade first, in the group and in the picker: they are
+    // the copies the owner already said they'd part with.
     return [...grouped.values()]
       .map(group => ({
         ...group,
+        options: [...group.options].sort((a, b) => (b.tradeQty > 0) - (a.tradeQty > 0)),
         printingCount: group.printingKeys.size,
       }))
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => (b.tradeQty > 0) - (a.tradeQty > 0) || a.name.localeCompare(b.name))
   }, [cardsById, collectionLoaded, debouncedCollectionQuery, sfMap, tradeSearchRows])
 
   const offerQtyById = useMemo(
@@ -1493,7 +1513,7 @@ export default function TradingPage() {
           <div className={styles.panelHead}>
             <div>
               <h3 className={styles.panelTitle}>You give</h3>
-              <div className={styles.panelDesc}>Each result is tied to a specific binder, list, or collection deck source.</div>
+              <div className={styles.panelDesc}>Each result is a copy in a specific binder or collection deck. Cards you marked for trade come first.</div>
             </div>
             {offerItems.length > 0 && (
               <button className={styles.clearBtn} onClick={() => setOfferItems([])} type="button">Clear</button>
@@ -1546,6 +1566,7 @@ export default function TradingPage() {
                           <span>{group.printingCount} printing{group.printingCount !== 1 ? 's' : ''}</span>
                           <span>{group.sourceCount} location{group.sourceCount !== 1 ? 's' : ''}</span>
                           {foilCount > 0 && <span className={styles.foilBadge}>✦ {foilCount === group.options.length ? 'Foil' : `${foilCount} foil`}</span>}
+                          {group.tradeQty > 0 && <span className={styles.tradeBadge}>{group.tradeQty} for trade</span>}
                         </div>
                       </div>
                       <div className={styles.selectorAside}>

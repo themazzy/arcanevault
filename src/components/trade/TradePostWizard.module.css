@@ -276,6 +276,13 @@
 }
 .noteText:hover { color: var(--text); }
 
+.haveActions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
 .noteBtn {
   flex: 0 0 auto;
   display: inline-flex;

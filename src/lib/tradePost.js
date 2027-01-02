@@ -1,4 +1,5 @@
 import { sb } from './supabase'
+import { PRICE_SELECT, priceRowToPrices } from './priceColumns'
 
 // Client wrappers for the Trade Post RPCs + the user_settings fields that drive
 // it (trade_open opt-in flag, trade_wants = featured wishlist folder ids,
@@ -86,4 +87,42 @@ export async function completeTradeProposal(id) {
 export async function markTradeSettled(id) {
   const { error } = await sb.rpc('mark_trade_settled', { p_id: id })
   if (error) throw error
+}
+
+const POST_PRICE_CHUNK = 200
+
+function utcDate(daysOffset = 0) {
+  const d = new Date()
+  d.setUTCHours(0, 0, 0, 0)
+  d.setUTCDate(d.getUTCDate() + daysOffset)
+  return d.toISOString().slice(0, 10)
+}
+
+/**
+ * Shared market prices for the cards a trade post shows, so a visitor sees
+ * them in their own price source: Map scryfall_id -> Scryfall-shaped `prices`.
+ * Today's snapshot wins, else yesterday's (the price sync runs at 03:20 UTC).
+ */
+export async function getTradePostPrices(scryfallIds) {
+  const ids = [...new Set((scryfallIds || []).filter(Boolean))]
+  const today = utcDate(0)
+  const yesterday = utcDate(-1)
+  const out = new Map()
+  const chunks = []
+  for (let i = 0; i < ids.length; i += POST_PRICE_CHUNK) chunks.push(ids.slice(i, i + POST_PRICE_CHUNK))
+  const results = await Promise.all(chunks.map(chunk => sb.from('card_prices')
+    .select(`scryfall_id,snapshot_date,${PRICE_SELECT}`)
+    .in('scryfall_id', chunk)
+    .in('snapshot_date', [today, yesterday])))
+  const dateOf = new Map()
+  for (const { data, error } of results) {
+    if (error) throw error
+    for (const row of data || []) {
+      const seen = dateOf.get(row.scryfall_id)
+      if (seen && seen >= row.snapshot_date) continue
+      dateOf.set(row.scryfall_id, row.snapshot_date)
+      out.set(row.scryfall_id, priceRowToPrices(row))
+    }
+  }
+  return out
 }

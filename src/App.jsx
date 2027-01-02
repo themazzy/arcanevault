@@ -151,7 +151,9 @@ function RouteHeadSync() {
   return null
 }
 
-// /d/<id> is public, so it sits outside PrivateApp and its SettingsProvider.
+// /d/<id> and /trade/<name> are public, so they sit outside PrivateApp and its
+// SettingsProvider. /trade uses it for the visitor's price source and to spot
+// the owner viewing their own post.
 // A signed-in viewer still needs their own settings there: Tune a Copy picks
 // printings and labels costs by price_source, and copies follow
 // new_decks_public. Signed-out visitors keep the context defaults.
@@ -233,7 +235,7 @@ export default function App() {
                   <Route path="/sets/:code" element={<SetSpoilerPage />} />
                   <Route path="/delete-account" element={<DeleteAccountPage />} />
                   <Route path="/share/:token" element={<SharePage />} />
-                  <Route path="/trade/:username" element={<TradePage />} />
+                  <Route path="/trade/:username" element={<SignedInSettings><TradePage /></SignedInSettings>} />
                   <Route path="/d/:id" element={<SignedInSettings><DeckViewPage /></SignedInSettings>} />
                   <Route path="/join/:code" element={<JoinGamePage />} />
                   <Route path="/join-tournament/:code" element={<JoinTournamentPage />} />

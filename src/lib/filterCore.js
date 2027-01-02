@@ -130,6 +130,9 @@ export function applyFilterSort(cards, sfMap, {
   if (quantity === 'single') r = r.filter(c => qtyOf(c) === 1)
   if (specials.includes('altered'))  r = r.filter(c => c.altered)
   if (specials.includes('misprint')) r = r.filter(c => c.misprint)
+  // Binder and deck browsers stamp _trade_qty before filtering. Collection
+  // resolves it per placement tile afterwards and applies this one itself.
+  if (specials.includes('for_trade')) r = r.filter(c => (c._trade_qty || 0) > 0)
 
   if (location === 'binder') r = r.filter(c => (cardFolderMap[c.id] || []).some(f => f.type === 'binder'))
   if (location === 'deck')   r = r.filter(c => (cardFolderMap[c.id] || []).some(f => f.type === 'deck'))
