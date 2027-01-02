@@ -619,12 +619,28 @@ function planBracketAnchors({ target, pairCount, totals, rows, pools, spent, spe
     let money = spent
     const picks = []
     const open = [...free]
-    for (const c of candidates) {
+    const eligible = candidates.filter(c => route.key !== 'pfm' || c.facts.pfm)
+    const costs = new Map(eligible.map(c => [c, costOf(c)]))
+    for (let i = 0; i < eligible.length; i++) {
+      const c = eligible[i]
       if (bracketFromTotals(t, pairCount) >= target) break
-      if (route.key === 'pfm' && !c.facts.pfm) continue
       if (breachesBracketTarget(target, t, c.facts)) continue
-      const cost = costOf(c)
+      const cost = costs.get(c)
       if (!fitsSpendLimit(spendLimit, money, cost)) { overBudget = true; continue }
+      // Strongest first, but never so dear that the rest of the route can't be
+      // paid for: keep back what the cheapest remaining picks would cost.
+      if (spendLimit != null) {
+        const after = { ...t, gc: t.gc + 1, pfm: t.pfm + (c.facts.pfm ? 1 : 0) }
+        const still = bracketFromTotals(after, pairCount) >= target ? 0 : Math.max(0, route.need - after[route.key])
+        if (still > 0) {
+          const rest = eligible.slice(i + 1).map(x => costs.get(x))
+            .filter(v => v != null && Number.isFinite(v)).sort((a, b) => a - b)
+          if (rest.length < still || !fitsSpendLimit(spendLimit, money + cost, rest.slice(0, still).reduce((s, v) => s + v, 0))) {
+            overBudget = true
+            continue
+          }
+        }
+      }
       const at = open.findIndex(r => r.role === c.role)
       const idx = at >= 0 ? at : (open.length ? 0 : -1)
       if (idx < 0) break

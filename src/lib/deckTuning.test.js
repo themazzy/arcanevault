@@ -301,6 +301,30 @@ describe('planDeckTuning — stronger and move up', () => {
       expect(p.message).toMatch(/spending limit/)
     })
 
+    it('keeps budget back for the rest of the route instead of spending it on one card', () => {
+      const pools = { Ramp: [cand('Dear GC', 'Ramp', 99, GC, { owned: false }),
+        ...['A', 'B', 'C', 'D'].map((x, i) => cand(`Cheap GC ${x}`, 'Ramp', 80 - i, GC, { owned: false }))] }
+      const p = planDeckTuning({
+        goal: TUNE_GOALS.UP, current: 2, target: 4, rows: deck(), pools, spendLimit: 10,
+        priceOf: c => (c.name === 'Dear GC' ? 10 : 2),
+      })
+      expect(p.swaps.filter(s => s.reason === 'Reach Bracket 4').map(s => s.in.name))
+        .toEqual(['Cheap GC A', 'Cheap GC B', 'Cheap GC C', 'Cheap GC D'])
+      expect(p.spent).toBe(8)
+      expect(after(p)).toBe(4)
+    })
+
+    it('still takes the strongest card when the budget covers the whole route', () => {
+      const pools = { Ramp: [cand('Dear GC', 'Ramp', 99, GC, { owned: false }),
+        ...['A', 'B', 'C', 'D'].map((x, i) => cand(`Cheap GC ${x}`, 'Ramp', 80 - i, GC, { owned: false }))] }
+      const p = planDeckTuning({
+        goal: TUNE_GOALS.UP, current: 2, target: 4, rows: deck(), pools, spendLimit: 16,
+        priceOf: c => (c.name === 'Dear GC' ? 10 : 2),
+      })
+      expect(p.swaps.filter(s => s.reason === 'Reach Bracket 4').map(s => s.in.name))
+        .toEqual(['Dear GC', 'Cheap GC A', 'Cheap GC B', 'Cheap GC C'])
+    })
+
     it('a deck already at the target gets plain upgrades only', () => {
       const rows = [...deck(), row('Demonic Tutor', 'Draw', 96, GC)]
       const p = planDeckTuning({ goal: TUNE_GOALS.UP, current: 2, target: 3, rows, pools: gcPool() })
