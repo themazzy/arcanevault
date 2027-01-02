@@ -226,7 +226,10 @@ export default function TradePostWizard({ onClose, onSaved }) {
   const placementsReady = !!cardsQuery.data && !!placementsQuery.data
   const folderCopies = useMemo(() => {
     const m = new Map()
-    for (const r of placementRows) m.set(r.folderId, (m.get(r.folderId) || 0) + r.qty)
+    for (const r of placementRows) {
+      const cur = m.get(r.folderId) || { copies: 0, offered: 0 }
+      m.set(r.folderId, { copies: cur.copies + r.qty, offered: cur.offered + r.offered })
+    }
     return m
   }, [placementRows])
 
@@ -486,7 +489,7 @@ export default function TradePostWizard({ onClose, onSaved }) {
                         ) : (
                           <div className={styles.folderList}>
                             {shownFolders.map(f => {
-                              const copies = folderCopies.get(f.id) || 0
+                              const { copies, offered } = folderCopies.get(f.id) || { copies: 0, offered: 0 }
                               return (
                                 <button
                                   key={f.id}
@@ -501,7 +504,11 @@ export default function TradePostWizard({ onClose, onSaved }) {
                                     <span className={styles.wishCount}>
                                       {f.type === 'deck' ? 'Deck' : 'Binder'}
                                       {placementsReady ? ` · ${copies} card${copies === 1 ? '' : 's'}` : ''}
-                                      {f.for_trade ? ' · all offered' : ''}
+                                      {/* A ticked binder can still offer less than all of it:
+                                          cards stopped one by one stay excluded. */}
+                                      {placementsReady && (f.for_trade || offered > 0)
+                                        ? (offered >= copies && copies > 0 ? ' · all offered' : ` · ${offered} offered`)
+                                        : ''}
                                     </span>
                                   </span>
                                 </button>
