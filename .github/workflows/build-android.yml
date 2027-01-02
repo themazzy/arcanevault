@@ -138,8 +138,31 @@ jobs:
           # latest.json is what an installed app compares its own build number
           # with (src/lib/androidUpdate.js). Written after the APK, so it never
           # announces a build that can't be downloaded yet.
-          printf '{"build":%s,"sha":"%s","url":"https://download.deckloom.app/DeckLoom.apk","published_at":"%s"}\n' \
-            "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > latest.json
+          #
+          # Every push to src/** rebuilds the APK, but the app loads the live
+          # web bundle, so most rebuilds change nothing a phone would notice.
+          # "build" therefore only moves when the native side changed (android/,
+          # the Capacitor config, the background runner, @capacitor/* versions);
+          # otherwise the previous announced build is kept and nobody is nagged.
+          NATIVE_HASH=$( {
+            git ls-files -s android capacitor.config.json public/runners
+            node -e "const l=require('./package-lock.json').packages||{};for(const k of Object.keys(l).sort())if(/node_modules\/@capacitor(-community)?\//.test(k))console.log(k,l[k].version)"
+          } | sha256sum | cut -c1-16)
+          # Read through the R2 API, not the public URL: Cloudflare can challenge
+          # GitHub's runners, and a failed read would announce every build.
+          PREV='{}'
+          if npx --yes wrangler@4.177.0 r2 object get "deckloom-downloads/latest.json" --remote --file prev-latest.json; then
+            PREV=$(cat prev-latest.json)
+          fi
+          PREV_HASH=$(echo "$PREV" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).native_hash||'')}catch{}})")
+          PREV_BUILD=$(echo "$PREV" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(String(JSON.parse(s).build||''))}catch{}})")
+          if [ -n "$PREV_BUILD" ] && [ "$PREV_HASH" = "$NATIVE_HASH" ]; then
+            BUILD="$PREV_BUILD"; echo "Native side unchanged since build $PREV_BUILD: not announcing an update."
+          else
+            BUILD="$GITHUB_RUN_NUMBER"; echo "Native side changed: announcing build $BUILD."
+          fi
+          printf '{"build":%s,"native_hash":"%s","uploaded_build":%s,"sha":"%s","url":"https://download.deckloom.app/DeckLoom.apk","published_at":"%s"}\n' \
+            "$BUILD" "$NATIVE_HASH" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > latest.json
           cat latest.json
           npx --yes wrangler@4.177.0 r2 object put "deckloom-downloads/latest.json" --remote \
             --file latest.json \
